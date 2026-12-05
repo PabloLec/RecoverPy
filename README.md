@@ -46,7 +46,7 @@ RecoverPy does not attempt to interpret filesystem structures or restore filenam
 ### Requirements
 
 - Linux
-- Python 3.9+
+- Python 3.11+
 
 Accessing raw block devices typically requires `sudo`.
 

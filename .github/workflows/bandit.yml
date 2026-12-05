@@ -8,19 +8,29 @@ on:
   schedule:
     - cron: '17 22 * * 1'
 
+permissions: {}
+
 jobs:
   bandit:
     permissions:
       contents: read
       security-events: write
-      actions: read 
-      
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Bandit Scan
-        uses: shundor/python-bandit-scan@9cc5aa4a006482b8a7f91134412df6772dbda22c
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          exit_zero: true # optional, default is DEFAULT
-          excluded_paths: tests
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} 
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Bandit Scan
+        run: uvx --no-build --from 'bandit[sarif]==1.9.4' bandit -r recoverpy -f sarif -o bandit.sarif --exit-zero
+
+      - name: Upload results
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: bandit.sarif
+          category: bandit

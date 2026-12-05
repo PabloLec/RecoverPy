@@ -1,7 +1,6 @@
 from unittest.mock import MagicMock
 
 import pytest
-import pytest_asyncio
 
 from recoverpy.lib.search.search_engine import SearchEngine
 from recoverpy.lib.storage.block_device_metadata import DeviceInfo
@@ -11,7 +10,7 @@ from .fixtures import mock_block_reader, mock_device_discovery, mock_scan_hits
 TEST_BLOCK_SIZE = 4096
 
 
-@pytest_asyncio.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session", autouse=True)
 def system_calls_mock(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.search.search_engine.iter_scan_hits",
@@ -62,7 +61,7 @@ def search_engine():
     return SearchEngine(partition="/dev/sda1", searched_string="Lorem ipsum")
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_root(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
@@ -70,7 +69,7 @@ def mock_root(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_not_root(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
@@ -78,7 +77,7 @@ def mock_not_root(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_valid_version(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_version_supported",
@@ -86,7 +85,7 @@ def mock_valid_version(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_invalid_version(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_version_supported",
@@ -94,7 +93,7 @@ def mock_invalid_version(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_linux(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_linux",
@@ -102,7 +101,7 @@ def mock_linux(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_not_linux(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_linux",
