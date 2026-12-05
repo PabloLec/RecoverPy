@@ -1,14 +1,25 @@
 name: Run tests
 
-on: [ push, pull_request ]
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
-    # Pinned: ubuntu-latest (26.04) has no Python 3.9 build.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: [ "3.9", "3.10", "3.11", "3.12", "3.13", "3.14" ]
+        # Non end-of-life Python versions supported by Textual.
+        python-version: [ "3.11", "3.12", "3.13", "3.14" ]
       fail-fast: false
     env:
       IS_GITHUB_RUNNER: "true"
@@ -16,22 +27,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Install uv
+      - name: Install uv and Python
         uses: astral-sh/setup-uv@v7
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Setup Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-          architecture: x64
-
       - name: Install dependencies
-        shell: bash
         run: |
-          uv sync
-          sudo apt install progress -y
+          uv sync --locked
+          sudo apt-get install -y progress
 
       - name: Run tests
         run: uv run pytest
