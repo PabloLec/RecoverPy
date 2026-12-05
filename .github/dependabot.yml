@@ -1,14 +1,21 @@
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  # "uv" updates both pyproject.toml and uv.lock (the "pip" ecosystem left uv.lock stale).
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "daily"
+    # Wait a few days before proposing a fresh release (limits exposure to compromised releases).
+    # Security updates are not delayed.
+    cooldown:
+      default-days: 7
     assignees:
       - "PabloLec"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 7
     assignees:
       - "PabloLec"
