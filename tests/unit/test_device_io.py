@@ -25,7 +25,7 @@ def test_get_device_info_block_device_ioctl_success(mocker):
     fd = 42
     mocker.patch("os.open", return_value=fd)
     mocker.patch("os.close")
-    mocker.patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFBLK))
+    mocker.patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFBLK, st_size=0))
 
     def fake_ioctl(_fd, request, data, _mutate):
         if request == BLKGETSIZE64:
@@ -53,7 +53,7 @@ def test_get_device_info_block_device_physical_ioctl_fallback(mocker):
     fd = 33
     mocker.patch("os.open", return_value=fd)
     mocker.patch("os.close")
-    mocker.patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFBLK))
+    mocker.patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFBLK, st_size=0))
 
     def fake_ioctl(_fd, request, data, _mutate):
         if request == BLKGETSIZE64:
@@ -88,7 +88,7 @@ def test_get_logical_block_size_ioctl_error(mocker):
     fd = 44
     mocker.patch("os.open", return_value=fd)
     mocker.patch("os.close")
-    mocker.patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFBLK))
+    mocker.patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFBLK, st_size=0))
     mocker.patch("fcntl.ioctl", side_effect=OSError(errno.EIO, "i/o"))
 
     with pytest.raises(DeviceIOError) as error:

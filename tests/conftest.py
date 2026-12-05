@@ -61,7 +61,7 @@ def search_engine():
     return SearchEngine(partition="/dev/sda1", searched_string="Lorem ipsum")
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_root(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
@@ -69,7 +69,7 @@ def mock_root(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_not_root(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
@@ -77,7 +77,7 @@ def mock_not_root(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_valid_version(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_version_supported",
@@ -85,7 +85,7 @@ def mock_valid_version(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_invalid_version(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_version_supported",
@@ -93,7 +93,7 @@ def mock_invalid_version(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_linux(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_linux",
@@ -101,7 +101,7 @@ def mock_linux(session_mocker):
     )
 
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def mock_not_linux(session_mocker):
     session_mocker.patch(
         "recoverpy.lib.env_check._is_linux",
