@@ -1,14 +1,16 @@
-/* RecoverPy design tokens — DO NOT use raw hex elsewhere */
+/* RecoverPy design system — shared tokens and primitives.
+   Colors come from the active Textual theme (see recoverpy/ui/theme.py):
+   never hard-code hex values in screen stylesheets. */
+
 $rp-bg: $background;
 $rp-surface: $surface;
 $rp-panel: $panel;
-
 $rp-text: $foreground;
 $rp-muted: $foreground-muted;
-
 $rp-border: $border;
-
 $rp-primary: $primary;
+$rp-secondary: $secondary;
+$rp-accent: $accent;
 $rp-success: $success;
 $rp-warning: $warning;
 $rp-error: $error;
@@ -16,96 +18,113 @@ $rp-error: $error;
 Screen {
     background: $rp-bg;
     color: $rp-text;
+    scrollbar-color: $rp-primary 40%;
+    scrollbar-color-hover: $rp-primary 70%;
+    scrollbar-color-active: $rp-primary;
+    scrollbar-background: $rp-surface;
+    scrollbar-size-vertical: 1;
 }
 
-App {
-    background: $rp-bg;
-}
-
-Container {
-    background: $rp-bg;
-}
-
-Button {
-    min-width: 14;
-}
-
-Button:focus {
-    border: solid $rp-primary;
-}
-
-Button:disabled {
-    color: $rp-muted;
+Header {
     background: $rp-surface;
-    border: solid $rp-border;
-}
-
-Input,
-ListView,
-DirectoryTree,
-TextLog {
-    background: $rp-surface;
-    border: solid $rp-border;
-}
-
-Input:focus,
-ListView:focus,
-DirectoryTree:focus,
-TextLog:focus {
-    border: solid $rp-primary;
-}
-
-ListView > ListItem.-highlight {
     color: $rp-text;
 }
 
 Footer {
     background: $rp-surface;
-    border-top: solid $rp-border;
 }
 
-Modal > Grid {
+/* ---------- Cards: rounded panels with a title in the border ---------- */
+.card {
     background: $rp-surface;
-    border: solid $rp-border;
+    border: round $rp-border;
+    border-title-color: $rp-primary;
+    border-title-style: bold;
+    border-subtitle-color: $rp-muted;
+    padding: 0 1;
 }
 
-.rp-panel {
+.card:focus-within {
+    border: round $rp-primary;
+    border-title-color: $rp-accent;
+}
+
+.muted {
+    color: $rp-muted;
+}
+
+.hint {
+    color: $rp-muted;
+    text-style: italic;
+}
+
+/* ---------- Action bar: bottom row of buttons ---------- */
+.action-bar {
+    height: auto;
+    width: 100%;
+    align: center middle;
+    padding: 0 1;
+}
+
+.action-bar > Button {
+    margin: 0 1;
+}
+
+/* ---------- Badges / pills ---------- */
+.badge {
+    padding: 0 1;
+    text-style: bold;
     background: $rp-panel;
-    border: solid $rp-border;
+    color: $rp-text;
 }
 
-.rp-surface {
+.badge.-success { background: $rp-success 25%; color: $rp-success; }
+.badge.-warning { background: $rp-warning 25%; color: $rp-warning; }
+.badge.-error   { background: $rp-error 25%;   color: $rp-error; }
+.badge.-primary { background: $rp-primary 20%; color: $rp-primary; }
+.badge.-accent  { background: $rp-accent 20%;  color: $rp-accent; }
+
+/* ---------- Form controls ---------- */
+Button {
+    min-width: 12;
+}
+
+Input {
+    background: $rp-surface;
+    border: tall $rp-border;
+}
+
+Input:focus {
+    border: tall $rp-primary;
+}
+
+ListView {
     background: $rp-surface;
 }
 
-.mounted {
-    color: $rp-primary;
+ListView > ListItem {
+    background: transparent;
 }
 
-ParamsScreen > Container {
-    border-top: solid $rp-border;
+ListView > ListItem.-highlight {
+    background: $rp-primary 18%;
+    color: $rp-text;
 }
 
-ParamsScreen > Container > Checkbox {
-    background: $rp-surface;
+ListView:focus > ListItem.-highlight {
+    background: $rp-primary 30%;
+}
+
+Checkbox {
+    background: transparent;
+    border: none;
 }
 
 Checkbox:focus {
-    border: solid $rp-primary;
+    border: none;
+    background: $rp-primary 12%;
 }
 
-SearchResultList > ListItem.-highlight {
-    background: $rp-primary 15%;
-}
-
-.search-result-odd {
-    background: $rp-surface;
-}
-
-.search-result-even {
-    background: $rp-panel 45%;
-}
-
-#modal-error-label {
-    color: $rp-error;
+Toast {
+    border-left: outer $rp-primary;
 }
