@@ -1,14 +1,16 @@
-/* RecoverPy design tokens — DO NOT use raw hex elsewhere */
+/* RecoverPy design system — shared tokens and primitives.
+   Colors come from the active Textual theme (see recoverpy/ui/theme.py):
+   never hard-code hex values in screen stylesheets. */
+
 $rp-bg: $background;
 $rp-surface: $surface;
 $rp-panel: $panel;
-
 $rp-text: $foreground;
 $rp-muted: $foreground-muted;
-
 $rp-border: $border;
-
 $rp-primary: $primary;
+$rp-secondary: $secondary;
+$rp-accent: $accent;
 $rp-success: $success;
 $rp-warning: $warning;
 $rp-error: $error;
@@ -16,96 +18,258 @@ $rp-error: $error;
 Screen {
     background: $rp-bg;
     color: $rp-text;
+    scrollbar-color: $rp-primary 40%;
+    scrollbar-color-hover: $rp-primary 70%;
+    scrollbar-color-active: $rp-primary;
+    scrollbar-background: $rp-surface;
+    scrollbar-size-vertical: 1;
 }
 
-App {
-    background: $rp-bg;
-}
-
-Container {
-    background: $rp-bg;
-}
-
-Button {
-    min-width: 14;
-}
-
-Button:focus {
-    border: solid $rp-primary;
-}
-
-Button:disabled {
-    color: $rp-muted;
+Header {
     background: $rp-surface;
-    border: solid $rp-border;
-}
-
-Input,
-ListView,
-DirectoryTree,
-TextLog {
-    background: $rp-surface;
-    border: solid $rp-border;
-}
-
-Input:focus,
-ListView:focus,
-DirectoryTree:focus,
-TextLog:focus {
-    border: solid $rp-primary;
-}
-
-ListView > ListItem.-highlight {
     color: $rp-text;
 }
 
 Footer {
     background: $rp-surface;
-    border-top: solid $rp-border;
 }
 
-Modal > Grid {
-    background: $rp-surface;
-    border: solid $rp-border;
+/* ---------- Cards: rounded panels with a title in the border ----------
+   Transparent on purpose: a rounded border line sits in the middle of its
+   cell, so a filled card shows a half-cell halo of color outside the line. */
+.card {
+    background: transparent;
+    border: round $rp-border;
+    border-title-color: $rp-primary;
+    border-title-style: bold;
+    border-subtitle-color: $rp-muted;
+    padding: 0 1;
 }
 
-.rp-panel {
+.card:focus-within {
+    border: round $rp-primary;
+    border-title-color: $rp-accent;
+}
+
+.muted {
+    color: $rp-muted;
+}
+
+.hint {
+    color: $rp-muted;
+    text-style: italic;
+}
+
+/* ---------- Action bar: bottom row of buttons ---------- */
+.action-bar {
+    height: auto;
+    width: 100%;
+    align: center middle;
+    padding: 0 1;
+}
+
+.action-bar > Button {
+    margin: 0 1;
+}
+
+/* ---------- Badges / pills ---------- */
+.badge {
+    padding: 0 1;
+    text-style: bold;
     background: $rp-panel;
-    border: solid $rp-border;
+    color: $rp-text;
 }
 
-.rp-surface {
-    background: $rp-surface;
+.badge.-success { background: $rp-success 25%; color: $rp-success; }
+.badge.-warning { background: $rp-warning 25%; color: $rp-warning; }
+.badge.-error   { background: $rp-error 25%;   color: $rp-error; }
+.badge.-primary { background: $rp-primary 20%; color: $rp-primary; }
+.badge.-accent  { background: $rp-accent 20%;  color: $rp-accent; }
+
+/* ---------- Buttons ----------
+   Clean solid rectangles: NO border at all (half-block "tall"/"wide" borders
+   render ragged edges), no reverse video. 3 rows tall, label centered.
+   Default = soft panel fill; variants = tinted fill + colored label.
+   Hover and focus = solid fill (focus also bold). Disabled = faded. */
+Button {
+    min-width: 12;
+    height: 3;
+    padding: 0 2;
+    border: none;
+    background: $rp-panel;
+    color: $rp-text;
+    text-style: bold;
+    content-align: center middle;
+    transition: background 150ms out_cubic;
 }
 
-.mounted {
-    color: $rp-primary;
+Button:hover {
+    border: none;
+    background: $panel-lighten-1;
 }
 
-ParamsScreen > Container {
-    border-top: solid $rp-border;
+Button:focus {
+    border: none;
+    text-style: bold;
+    background: $panel-lighten-2;
 }
 
-ParamsScreen > Container > Checkbox {
-    background: $rp-surface;
+Button.-active {
+    border: none;
+    background: $panel-darken-1;
+    tint: transparent;
+}
+
+Button.-primary { background: $primary 20%; color: $primary; }
+Button.-primary:hover,
+Button.-primary:focus { background: $primary; color: $background; }
+
+Button.-success { background: $success 18%; color: $success; }
+Button.-success:hover,
+Button.-success:focus { background: $success; color: $background; }
+
+Button.-warning { background: $warning 18%; color: $warning; }
+Button.-warning:hover,
+Button.-warning:focus { background: $warning; color: $background; }
+
+Button.-error { background: $error 16%; color: $error; }
+Button.-error:hover,
+Button.-error:focus { background: $error; color: $background; }
+
+Button:disabled,
+Button:disabled:hover {
+    border: none;
+    background: $rp-panel 55%;
+    color: $rp-muted;
+    text-style: none;
+    text-opacity: 85%;
+}
+
+/* ---------- Text rows: never a background band ----------
+   Plain text must sit directly on its container. Only deliberate chips
+   (.badge) get a fill, and they are width:auto with 1 cell of padding. */
+Label, Static {
+    background: transparent;
+}
+
+/* ---------- Form controls ---------- */
+Input {
+    background: $rp-bg;
+    border: round $rp-border;
+    padding: 0 1;
+}
+
+Input:focus {
+    border: round $rp-primary;
+    background: $rp-bg;
+}
+
+/* Inside a card the card already draws the ring: the input becomes a
+   borderless filled field (no double frame), like a modern web text box. */
+.card Input {
+    border: none;
+    height: 3;
+    padding: 1 2;
+    background: $panel;
+}
+
+.card Input:focus {
+    border: none;
+    background: $panel-lighten-1;
+}
+
+Input > .input--placeholder {
+    color: $rp-muted;
+    text-style: italic;
+}
+
+Input > .input--cursor {
+    background: $rp-primary;
+    color: $rp-bg;
+    text-style: none;
+}
+
+/* Lists: rows are inset from the container edges, highlight = soft tint +
+   accent bar on the left (like modern editors), never a full-bleed band. */
+ListView {
+    background: transparent;
+    padding: 0;
+}
+
+ListView > ListItem {
+    background: transparent;
+    padding: 0 1;
+    border-left: blank;
+}
+
+ListView > ListItem:hover {
+    background: $rp-primary 8%;
+}
+
+ListView > ListItem.-highlight {
+    background: $rp-primary 12%;
+    border-left: outer $rp-primary 50%;
+    color: $rp-text;
+}
+
+ListView:focus > ListItem.-highlight {
+    background: $rp-primary 20%;
+    border-left: outer $rp-primary;
+}
+
+ListView > ListItem.-highlight > Label,
+ListView > ListItem.-highlight Static {
+    background: transparent;
+    text-style: none;
+}
+
+/* Checkbox: no reverse-video box; muted when off, success when on. */
+Checkbox {
+    background: transparent;
+    border: none;
+    padding: 0 1;
 }
 
 Checkbox:focus {
-    border: solid $rp-primary;
+    border: none;
+    background: transparent;
 }
 
-SearchResultList > ListItem.-highlight {
-    background: $rp-primary 15%;
+Checkbox:focus > .toggle--label {
+    text-style: bold;
+    background: transparent;
+    color: $rp-text;
 }
 
-.search-result-odd {
-    background: $rp-surface;
+Checkbox > .toggle--button {
+    background: $rp-panel;
+    color: $rp-panel;
+    text-style: bold;
 }
 
-.search-result-even {
-    background: $rp-panel 45%;
+Checkbox.-on > .toggle--button {
+    background: $rp-success 30%;
+    color: $rp-success;
 }
 
-#modal-error-label {
-    color: $rp-error;
+Checkbox:focus > .toggle--button {
+    background: $panel-lighten-2;
+}
+
+Checkbox.-on:focus > .toggle--button {
+    background: $rp-success 45%;
+}
+
+Toast {
+    background: $rp-panel;
+    border-left: outer $rp-primary;
+    padding: 1 2;
+}
+
+Toast.-warning { border-left: outer $rp-warning; }
+Toast.-error   { border-left: outer $rp-error; }
+
+Toast > .toast--title {
+    text-style: bold;
+    color: $rp-text;
 }

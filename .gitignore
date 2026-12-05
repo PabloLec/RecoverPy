@@ -17,3 +17,5 @@ flake-report
 cov_htmltests
 .idea/
 .scannerwork/
+.ui-preview/
+.claude/
