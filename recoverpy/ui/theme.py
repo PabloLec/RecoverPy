@@ -17,6 +17,8 @@ RECOVERPY_DARK = Theme(
     panel="#1A2440",
     dark=True,
     variables={
+        # No reverse-video anywhere: it is what makes TUIs look dated.
+        "button-focus-text-style": "bold",
         "block-cursor-text-style": "bold",
         "footer-key-foreground": "#22D3EE",
         "input-selection-background": "#22D3EE 35%",
@@ -38,6 +40,13 @@ RECOVERPY_LIGHT = Theme(
     surface="#EEF2F7",
     panel="#E2E8F0",
     dark=False,
+    variables={
+        "button-focus-text-style": "bold",
+        "block-cursor-text-style": "bold",
+        "footer-key-foreground": "#0E7490",
+        "border": "#CBD5E1",
+        "border-blurred": "#E2E8F0",
+    },
 )
 
 THEMES = (RECOVERPY_DARK, RECOVERPY_LIGHT)

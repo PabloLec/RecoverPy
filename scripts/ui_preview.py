@@ -15,6 +15,10 @@ from unittest.mock import MagicMock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+# Render real colors even if the calling shell sets NO_COLOR (Textual would go monochrome).
+os.environ.pop("NO_COLOR", None)
+os.environ["COLORTERM"] = "truecolor"
+
 if not hasattr(os, "geteuid"):  # Windows
     os.geteuid = lambda: 0  # type: ignore[attr-defined]
 for _linux_only in ("fcntl",):
@@ -59,11 +63,14 @@ async def render(out: Path, theme: str | None, size: tuple[int, int]) -> None:
     async with app.run_test(size=size) as pilot:
         if theme:
             app.theme = theme
-        await pilot.pause(0.6)
 
         def shot(name: str) -> None:
             app.save_screenshot(filename=f"{name}.svg", path=str(out))
             print(f"saved {out / (name + '.svg')}")
+
+        await pilot.pause(0.4)
+        shot("params_intro")  # Mid-animation frame: logo being "recovered".
+        await pilot.pause(1.0)
 
         shot("params")
         for char in "Lorem":
