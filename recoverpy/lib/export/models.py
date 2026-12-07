@@ -65,12 +65,6 @@ class SaveKind(Enum):
     SAVED = "saved"
 
 
-class DestinationVerdict(Enum):
-    ALLOWED = "allowed"
-    CONFIRM = "needs confirmation"
-    REFUSED = "refused"
-
-
 @dataclass(frozen=True, slots=True)
 class SaveOutcome:
     """Result of one save job. `path` is only set when the created file was
@@ -83,3 +77,5 @@ class SaveOutcome:
     path: str | None
     selection_version: int
     error: StorageError | None = None
+    # Set when the destination needs a consent: digest of the evidence shown.
+    confirmation: str | None = None

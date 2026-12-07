@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
-from recoverpy.lib.export.contracts import Destination, WriteReport
+from recoverpy.lib.export.contracts import Destination, Guard, WriteReport, no_guard
 from recoverpy.lib.export.models import (
     ExportFormat,
     SaveKind,
@@ -42,6 +42,7 @@ class ExportService:
         *,
         selection_version: int,
         cancelled: Callable[[], bool] = lambda: False,
+        guard: Guard = no_guard,
     ) -> SaveOutcome:
         """Raises ExportRefused (before creating anything) for invalid requests."""
         data = render(blocks, export_format)
@@ -50,7 +51,7 @@ class ExportService:
             if cancelled():
                 break
             name = output_name(export_format, self._clock(), self._token())
-            report = self._destination.write_new(directory, name, data, cancelled)
+            report = self._destination.write_new(directory, name, data, cancelled, guard)
             if not report.collision:
                 break
         if report.collision:

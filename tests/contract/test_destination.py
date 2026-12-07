@@ -154,3 +154,43 @@ def test_source_image_is_unchanged_when_saving_next_to_it(destination, tmp_path)
     report = destination.write_new(str(tmp_path), NAME, b"export", never)
     assert report.path is not None
     assert hashlib.sha256(source.read_bytes()).hexdigest() == digest
+
+
+def _refusing_at(stage):
+    calls = []
+
+    def guard(parent):
+        calls.append(parent)
+        if len(calls) == stage:
+            from recoverpy.lib.storage.errors import Stage, StorageError
+
+            return StorageError(ErrorKind.SHARED_STORAGE, Stage.EXPORT)
+        return None
+
+    return guard, calls
+
+
+def test_guard_refusal_before_create_leaves_nothing(destination, tmp_path):
+    guard, calls = _refusing_at(1)
+    report = destination.write_new(str(tmp_path), NAME, b"data", never, guard)
+    assert not report.created and report.error.kind is ErrorKind.SHARED_STORAGE
+    assert list(tmp_path.iterdir()) == [] and len(calls) == 1
+
+
+def test_guard_refusal_after_create_writes_no_byte_and_deletes_nothing(destination, tmp_path):
+    guard, _calls = _refusing_at(2)
+    report = destination.write_new(str(tmp_path), NAME, b"data", never, guard)
+    assert report.created and report.written == 0
+    assert report.error.kind is ErrorKind.SHARED_STORAGE
+    assert (tmp_path / NAME).read_bytes() == b""
+
+
+@posix_only
+def test_posix_guard_receives_the_pinned_directory(tmp_path):
+    seen = []
+
+    def guard(parent):
+        seen.append(os.fstat(parent).st_ino)
+
+    assert PosixDestination().write_new(str(tmp_path), NAME, b"x", never, guard).path
+    assert seen == [os.stat(tmp_path).st_ino] * 2

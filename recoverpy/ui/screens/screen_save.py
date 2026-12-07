@@ -129,6 +129,10 @@ class SaveScreen(Screen[None]):
 
     async def _show_outcome(self, outcome: SaveOutcome) -> None:
         log.info("save - Outcome: %s", outcome.kind.name)
+        if outcome.confirmation is not None:
+            # Nothing was created: ask for this exact destination evidence.
+            self._ask_consent(outcome.confirmation)
+            return
         message = describe_outcome(outcome)
         if outcome.kind is SaveKind.SAVED:
             self.dismiss()
@@ -166,35 +170,35 @@ class SaveScreen(Screen[None]):
     async def action_save(self) -> None:
         if self._directory is None or self._saving:
             return
-        self._start_save(confirmed=False)
+        self._start_save(consent=None)
 
-    def _start_save(self, *, confirmed: bool) -> None:
+    def _start_save(self, *, consent: str | None) -> None:
         directory = self._directory
         if directory is None:
             return
-        result = self._app.controller.save_selection(directory, self._format, confirmed=confirmed)
-        if result is SaveStart.NEEDS_CONFIRMATION:
-
-            def answered(answer: bool | None) -> None:
-                if answer:
-                    self._start_save(confirmed=True)
-
-            self.app.push_screen(
-                ConfirmModal(
-                    "Save on this folder?",
-                    "RecoverPy cannot prove that this folder is on a different disk than "
-                    "the device being recovered. Writing there may overwrite the data you "
-                    "are trying to recover.",
-                    "Save anyway",
-                ),
-                answered,
-            )
-        elif result is SaveStart.STARTED:
+        result = self._app.controller.save_selection(directory, self._format, consent=consent)
+        if result is SaveStart.STARTED:
             self._saving = True
             self._save_button.disabled = True
             self._save_button.label = "Saving…"
         else:
             self.notify(result.value.capitalize() + ".", severity="warning")
+
+    def _ask_consent(self, digest: str) -> None:
+        def answered(answer: bool | None) -> None:
+            if answer:
+                self._start_save(consent=digest)
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Save on this folder?",
+                "RecoverPy cannot prove that this folder is on another disk than the "
+                "device being recovered. Writing there may overwrite the data you are "
+                "trying to recover. Prefer a folder on a different disk (USB drive...).",
+                "Save anyway",
+            ),
+            answered,
+        )
 
     async def action_go_back(self) -> None:
         self.dismiss()

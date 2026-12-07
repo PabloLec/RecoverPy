@@ -13,7 +13,12 @@ import os
 import stat
 from collections.abc import Callable
 
-from recoverpy.lib.export.contracts import WriteReport, is_portable_basename
+from recoverpy.lib.export.contracts import (
+    Guard,
+    WriteReport,
+    is_portable_basename,
+    no_guard,
+)
 from recoverpy.lib.platforms.regular import (
     WRITE_NEW_FLAGS,
     is_collision,
@@ -39,7 +44,12 @@ class WindowsDestination:
         self._close = close
 
     def write_new(
-        self, directory: str, name: str, data: bytes, cancelled: Callable[[], bool]
+        self,
+        directory: str,
+        name: str,
+        data: bytes,
+        cancelled: Callable[[], bool],
+        guard: Guard = no_guard,
     ) -> WriteReport:
         if not is_portable_basename(name):
             raise ValueError("invalid output name")
@@ -54,6 +64,9 @@ class WindowsDestination:
             return WriteReport(False, 0, None, output_error("not a directory"))
         if cancelled():
             return WriteReport(False, 0, None, StorageError(ErrorKind.CANCELLED, Stage.EXPORT))
+        refused = guard(None)  # no pinned directory handle on this path yet
+        if refused is not None:
+            return WriteReport(False, 0, None, refused)
         path = os.path.join(directory, name)
         try:
             fd = os.open(path, WRITE_NEW_FLAGS, 0o600)
@@ -68,6 +81,8 @@ class WindowsDestination:
             created = os.fstat(fd)
             if not stat.S_ISREG(created.st_mode):
                 error = output_error("output is not a regular file")
+            elif (refused := guard(None)) is not None:
+                error = refused
             else:
                 written, error = write_all(fd, data, cancelled, self._write)
                 if error is None:

@@ -45,7 +45,7 @@ def test_terminal_preflight_checks_the_driver_streams(platform, stdin, stdout, s
 def test_linux_advice_reports_effective_privilege(monkeypatch):
     monkeypatch.setattr("os.geteuid", lambda: 1000, raising=False)
     advice = bootstrap.environment_advice("linux")
-    assert (advice.platform, advice.raw_devices_supported, advice.elevated) == ("linux", False, False)
+    assert (advice.platform, advice.raw_devices_supported, advice.elevated) == ("linux", True, False)
 
     monkeypatch.setattr("os.geteuid", lambda: 0, raising=False)
     assert bootstrap.environment_advice("linux").elevated is True
@@ -68,3 +68,14 @@ def test_launch_refuses_non_terminal_streams_before_building_the_app(monkeypatch
 
     assert bootstrap.launch(debug=False) == bootstrap.TERMINAL_UNAVAILABLE_EXIT_CODE
     assert built == []
+
+
+def test_build_controller_registers_raw_devices_only_where_supported():
+    linux = bootstrap.build_controller("linux")
+    other = bootstrap.build_controller("freebsd14")
+    try:
+        assert "linux-block" in linux._storage.backend_names and linux._topology is not None
+        assert other._storage.backend_names == ("image",) and other._topology is None
+    finally:
+        linux.shutdown()
+        other.shutdown()

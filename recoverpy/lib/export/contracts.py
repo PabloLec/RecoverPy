@@ -42,6 +42,16 @@ class WriteReport:
     collision: bool = False
 
 
+Guard = Callable[[int | None], StorageError | None]
+"""Called with the pinned parent directory descriptor (None when the
+platform has none) just before the exclusive create, then again before the
+first byte is written. A returned error stops the export at that point."""
+
+
+def no_guard(_parent: int | None) -> StorageError | None:
+    return None
+
+
 class Destination(Protocol):
     """Creates one new regular file, never overwrites, never deletes.
 
@@ -50,5 +60,10 @@ class Destination(Protocol):
     """
 
     def write_new(
-        self, directory: str, name: str, data: bytes, cancelled: Callable[[], bool]
+        self,
+        directory: str,
+        name: str,
+        data: bytes,
+        cancelled: Callable[[], bool],
+        guard: Guard = no_guard,
     ) -> WriteReport: ...

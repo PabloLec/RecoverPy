@@ -15,6 +15,8 @@ from recoverpy.log.logger import configure, log
 
 if TYPE_CHECKING:
     from recoverpy.lib.application.controller import Controller
+    from recoverpy.lib.export.contracts import Destination
+    from recoverpy.lib.storage.contracts import StorageBackend
 
 TERMINAL_UNAVAILABLE_EXIT_CODE = 2
 
@@ -30,10 +32,9 @@ def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
     if platform.startswith("linux"):
         from recoverpy.lib.platforms.linux import environment as linux_environment
 
-        # Raw device support on Linux arrives with its v3 backend (R06).
         return EnvironmentAdvice(
             platform="linux",
-            raw_devices_supported=False,
+            raw_devices_supported=True,
             elevated=linux_environment.is_elevated(),
         )
     if platform == "darwin":
@@ -52,24 +53,34 @@ def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
     )
 
 
-def build_controller() -> Controller:
-    """Wire storage, export and the controller for the current platform."""
+def build_controller(platform: str | None = None) -> Controller:
+    """Wire storage, export and the controller for `platform` (default: current)."""
     from recoverpy.lib.application.controller import Controller
     from recoverpy.lib.export.service import ExportService
     from recoverpy.lib.platforms.image import ImageBackend
     from recoverpy.lib.storage.service import StorageService
 
-    if sys.platform == "win32":
+    platform = sys.platform if platform is None else platform
+    image = ImageBackend()
+    backends: dict[str, StorageBackend] = {image.name: image}
+    topology = None
+    if platform.startswith("linux"):
+        from recoverpy.lib.platforms.linux.device import LinuxBlockBackend
+        from recoverpy.lib.platforms.linux.proof import LinuxStorageProof
+
+        block = LinuxBlockBackend()
+        backends[block.name] = block
+        topology = LinuxStorageProof()
+    if platform == "win32":
         from recoverpy.lib.platforms.windows.destination import WindowsDestination
 
-        destination = WindowsDestination()
+        destination: Destination = WindowsDestination()
     else:
         from recoverpy.lib.platforms.posix import PosixDestination
 
-        destination = PosixDestination()  # type: ignore[assignment]
-    image = ImageBackend()
-    storage = StorageService({image.name: image}, image_backend=image)
-    return Controller(storage, export=ExportService(destination))
+        destination = PosixDestination()
+    storage = StorageService(backends, image_backend=image)
+    return Controller(storage, export=ExportService(destination), topology=topology)
 
 
 def launch(*, debug: bool, source: str | None = None) -> int:

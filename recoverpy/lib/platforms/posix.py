@@ -13,7 +13,12 @@ import os
 import stat
 from collections.abc import Callable
 
-from recoverpy.lib.export.contracts import WriteReport, is_portable_basename
+from recoverpy.lib.export.contracts import (
+    Guard,
+    WriteReport,
+    is_portable_basename,
+    no_guard,
+)
 from recoverpy.lib.platforms.regular import (
     WRITE_NEW_FLAGS,
     is_collision,
@@ -50,7 +55,12 @@ class PosixDestination:
         self._close = close
 
     def write_new(
-        self, directory: str, name: str, data: bytes, cancelled: Callable[[], bool]
+        self,
+        directory: str,
+        name: str,
+        data: bytes,
+        cancelled: Callable[[], bool],
+        guard: Guard = no_guard,
     ) -> WriteReport:
         if not is_portable_basename(name):
             raise ValueError("invalid output name")
@@ -60,7 +70,7 @@ class PosixDestination:
         except OSError as failure:
             return WriteReport(False, 0, None, from_os_error(failure, Stage.EXPORT))
         try:
-            return self._write_in(parent, directory, name, data, cancelled)
+            return self._write_in(parent, directory, name, data, cancelled, guard)
         finally:
             os.close(parent)
 
@@ -77,6 +87,7 @@ class PosixDestination:
         name: str,
         data: bytes,
         cancelled: Callable[[], bool],
+        guard: Guard,
     ) -> WriteReport:
         if not stat.S_ISDIR(os.fstat(parent).st_mode):
             return WriteReport(False, 0, None, output_error("not a directory"))
@@ -84,6 +95,9 @@ class PosixDestination:
             return WriteReport(False, 0, None, StorageError(ErrorKind.CANCELLED, Stage.EXPORT))
         if not self._parent_current(parent, directory):
             return WriteReport(False, 0, None, output_error("directory changed"))
+        refused = guard(parent)
+        if refused is not None:
+            return WriteReport(False, 0, None, refused)
         try:
             fd = os.open(name, WRITE_NEW_FLAGS, 0o600, dir_fd=parent)
         except OSError as failure:
@@ -99,6 +113,8 @@ class PosixDestination:
                 error = output_error("output is not a regular file")
             elif not self._parent_current(parent, directory):
                 error = output_error("directory changed")
+            elif (refused := guard(parent)) is not None:
+                error = refused
             else:
                 written, error = write_all(fd, data, cancelled, self._write)
                 if error is None:

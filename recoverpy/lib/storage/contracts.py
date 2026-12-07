@@ -19,6 +19,7 @@ from recoverpy.lib.storage.models import (
     SourceDescriptor,
     SourceKind,
 )
+from recoverpy.lib.storage.topology import Proof
 
 Checkpoint = Callable[[], None]
 """Called between native transfers; raises to cancel (never blocks)."""
@@ -69,6 +70,15 @@ class StorageBackend(Protocol):
     def discover(self, generation: int) -> DiscoveryReport: ...
 
     def open(self, descriptor: SourceDescriptor) -> OpenedTransport: ...
+
+
+class TopologyProbe(Protocol):
+    """Observes whether a pinned destination directory shares storage with a
+    raw source of this platform (reference §15.2). Never opens the source."""
+
+    def prove(
+        self, source: tuple[int, ...], directory_fd: int, context: tuple[object, ...]
+    ) -> Proof: ...
 
 
 class PathDescriber(Protocol):

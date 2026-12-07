@@ -1,0 +1,120 @@
+"""Linux source/destination storage proof (reference §15.2–3, §29.1–6).
+
+The destination is a pinned directory descriptor: its mount comes from
+`/proc/self/fdinfo/<fd>` joined to `mountinfo` by mount ID (never a path
+prefix). The filesystem node backs onto the verified data device of that
+mount; only single-device filesystems (FAT family) are complete. Anything
+else (ext4/XFS external journals, Btrfs, overlay, network, tmpfs) stays
+incomplete: a raw source then needs a consent, unless a shared node is known.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from collections.abc import Callable
+from pathlib import Path
+
+from recoverpy.lib.platforms.linux.mountinfo import MountProofLost, MountRow, ProcMounts
+from recoverpy.lib.platforms.linux.sysfs import Sysfs
+from recoverpy.lib.storage.topology import (
+    Graph,
+    Node,
+    Proof,
+    TopologyError,
+    closure,
+    digest,
+    relation,
+    unknown_proof,
+)
+
+_SINGLE_DEVICE_FS = frozenset({b"vfat", b"msdos", b"exfat"})
+_KNOWN_AUXILIARY_FS = frozenset({b"ext2", b"ext3", b"ext4", b"xfs"})
+_FAILURES = (OSError, ValueError, RuntimeError)
+
+
+def _mount_source_device(row: MountRow) -> tuple[int, int] | None:
+    """Positive hint only (used to find a *shared* device, never to clear one)."""
+    if not row.source.startswith(b"/dev/"):
+        return None
+    try:
+        status = os.stat(os.fsdecode(row.source))
+    except OSError:
+        return None
+    if not stat.S_ISBLK(status.st_mode):
+        return None
+    return os.major(status.st_rdev), os.minor(status.st_rdev)
+
+
+def filesystem_node(
+    row: MountRow, namespace: tuple[int, int], keys: dict[tuple[int, int], str]
+) -> Node:
+    """Node of the mounted filesystem holding the destination directory."""
+    reasons: set[str] = set()
+    parents: list[str] = []
+    data_device = row.dev if row.dev[0] != 0 else None
+    if data_device is not None and data_device in keys:
+        parents.append(keys[data_device])
+    else:
+        reasons.add("no_verified_data_device")
+    hint = _mount_source_device(row)
+    if hint is not None and hint != data_device and hint in keys:
+        parents.append(keys[hint])
+        reasons.add("mount_source_hint")
+    if row.fstype in _KNOWN_AUXILIARY_FS:
+        reasons.add("auxiliary_devices_unverified")
+    elif row.fstype not in _SINGLE_DEVICE_FS:
+        reasons.add("filesystem_dependencies_unverified")
+    key = f"linux-mount:{namespace[0]}:{namespace[1]}:{row.mount_id}"
+    return Node(key, tuple(parents), not reasons, False, True, tuple(sorted(reasons)))
+
+
+class LinuxStorageProof:
+    """Implements `storage.contracts.TopologyProbe` for Linux block sources."""
+
+    def __init__(
+        self,
+        sysfs_root: Path = Path("/sys"),
+        proc_root: Path = Path("/proc"),
+        *,
+        fstat: Callable[[int], os.stat_result] = os.fstat,
+    ) -> None:
+        self._sysfs_root = sysfs_root
+        self._mounts = ProcMounts(proc_root, fstat=fstat)
+
+    def prove(
+        self,
+        source: tuple[int, ...],
+        directory_fd: int,
+        context: tuple[object, ...],
+    ) -> Proof:
+        """`source` is the block identity frozen at open: (major, minor, seq)."""
+        if len(source) != 3:
+            return unknown_proof(context, "source_identity_unsupported")
+        try:
+            mount = self._mounts.observe_directory(directory_fd)
+            sysfs = Sysfs(self._sysfs_root)
+            roots = [(source[0], source[1])]
+            if mount.row.dev[0] != 0:
+                roots.append(mount.row.dev)
+            hint = _mount_source_device(mount.row)
+            if hint is not None:
+                roots.append(hint)
+            graph, keys = sysfs.collect(roots)
+        except (MountProofLost, TopologyError, *_FAILURES):
+            return unknown_proof(context, "observation_failed")
+        source_key = keys.get((source[0], source[1]))
+        if source_key is None or not source_key.startswith(
+            f"linux-block:{source[0]}:{source[1]}@{source[2] if source[2] >= 0 else None}:"
+        ):
+            # The device seen now is not the incarnation that was opened.
+            return unknown_proof(context, "source_incarnation_changed")
+        fs_node = filesystem_node(mount.row, mount.namespace, keys)
+        try:
+            full = Graph([*graph.nodes.values(), fs_node])
+        except TopologyError:
+            return unknown_proof(context, "observation_failed")
+        a = closure(full, source_key)
+        b = closure(full, fs_node.key)
+        bound = (*context, mount.directory, mount.row.mount_id)
+        return Proof(relation(a, b), digest(bound, a, b), a.reasons | b.reasons)

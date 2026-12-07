@@ -37,6 +37,8 @@ class ErrorKind(Enum):
     SOURCE_REMOVED = "source removed"
     PROOF_LOST = "identity proof lost"
     OUTPUT_ERROR = "output error"
+    SHARED_STORAGE = "shared storage"
+    CONSENT_REQUIRED = "consent required"
     CLOSE_ERROR = "close error"
     NATIVE_ERROR = "native error"
 
@@ -79,6 +81,13 @@ _USER_MESSAGES: dict[ErrorKind, str] = {
     ErrorKind.SOURCE_REMOVED: "The source was removed.",
     ErrorKind.PROOF_LOST: "The identity of the source can no longer be confirmed.",
     ErrorKind.OUTPUT_ERROR: "The output file could not be written.",
+    ErrorKind.SHARED_STORAGE: (
+        "This folder is on the same storage as the source being recovered: writing "
+        "there could overwrite the data. Choose a folder on another disk."
+    ),
+    ErrorKind.CONSENT_REQUIRED: (
+        "RecoverPy cannot prove that this folder is on another disk than the source."
+    ),
     ErrorKind.CLOSE_ERROR: "The source could not be closed cleanly.",
     ErrorKind.NATIVE_ERROR: "The system reported an unexpected error.",
 }

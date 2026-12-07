@@ -14,10 +14,11 @@ return, then closes the transport exactly once.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 from threading import Event, Thread
 
+from recoverpy.lib.application.consent import ExportAttempt
 from recoverpy.lib.application.models import (
     ControllerSnapshot,
     Preview,
@@ -25,15 +26,15 @@ from recoverpy.lib.application.models import (
     SourcePhase,
 )
 from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
+from recoverpy.lib.export.contracts import no_guard
 from recoverpy.lib.export.models import (
     AddResult,
-    DestinationVerdict,
     ExportFormat,
     SaveKind,
     SaveOutcome,
     SelectedBlock,
 )
-from recoverpy.lib.export.policy import ExportRefused, destination_verdict
+from recoverpy.lib.export.policy import ExportRefused
 from recoverpy.lib.export.selection import Selection
 from recoverpy.lib.export.service import ExportService
 from recoverpy.lib.search.capture import Capture, compare_hit
@@ -47,10 +48,17 @@ from recoverpy.lib.search.models import (
     ScanState,
 )
 from recoverpy.lib.search.query import QueryError, SearchQuery, parse_query
+from recoverpy.lib.storage.contracts import TopologyProbe
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
-from recoverpy.lib.storage.models import DiscoveryReport, HealthState, SourceDescriptor
+from recoverpy.lib.storage.models import (
+    DiscoveryReport,
+    HealthState,
+    SourceDescriptor,
+    SourceKind,
+)
 from recoverpy.lib.storage.service import StorageService
 from recoverpy.lib.storage.session import ROLE_PREVIEW, OpenedSource
+from recoverpy.lib.storage.topology import Proof, unknown_proof
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +170,7 @@ class Controller:
         storage: StorageService,
         *,
         export: ExportService | None = None,
+        topology: TopologyProbe | None = None,
         settings: ScanSettings | None = None,
         budget: RetentionBudget | None = None,
         thread_factory: Callable[..., Thread] = Thread,
@@ -187,6 +196,7 @@ class Controller:
         self._shutdown = False
         self.selection = Selection()
         self._export = export
+        self._topology = topology
         self._save_job: _SaveJob | None = None
         self._save_outcome: SaveOutcome | None = None
         self._discovery_worker: LatestWorker[int, DiscoveryReport] | None = None
@@ -317,9 +327,14 @@ class Controller:
 
     # -------------------------------------------------------------------- save
     def save_selection(
-        self, directory: str, export_format: ExportFormat, *, confirmed: bool = False
+        self, directory: str, export_format: ExportFormat, *, consent: str | None = None
     ) -> SaveStart:
-        """Start saving the selection into a new file of `directory`."""
+        """Start saving the selection into a new file of `directory`.
+
+        For a raw source the destination is proven at every stage; an
+        UNKNOWN relation ends with an outcome carrying `confirmation`, to be
+        passed back as `consent` once the user accepted that exact evidence.
+        """
         if self._export is None or self._shutdown:
             return SaveStart.REFUSED
         if self._save_job is not None and not self._save_job.done:
@@ -327,32 +342,70 @@ class Controller:
         summary = self.selection.summary()
         if summary.count == 0 or summary.source_kind is None:
             return SaveStart.EMPTY
-        verdict = destination_verdict(summary.source_kind)
-        if verdict is DestinationVerdict.REFUSED:
-            return SaveStart.REFUSED
-        if verdict is DestinationVerdict.CONFIRM and not confirmed:
-            return SaveStart.NEEDS_CONFIRMATION
         blocks = self.selection.blocks()
         service = self._export
+        attempt: ExportAttempt | None = None
+        if summary.source_kind is not SourceKind.IMAGE:
+            context = (summary.source_id, summary.version, export_format.value)
+            attempt = ExportAttempt(self._prover(blocks[0].session_id, context), consent)
+        guard = attempt.guard if attempt is not None else no_guard
 
         def run() -> SaveOutcome:
             try:
-                return service.save(
-                    directory, blocks, export_format, selection_version=summary.version
+                outcome = service.save(
+                    directory,
+                    blocks,
+                    export_format,
+                    selection_version=summary.version,
+                    guard=guard,
                 )
             except ExportRefused:
                 error = StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail="refused")
+                outcome = SaveOutcome(
+                    SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
+                )
             except Exception as failure:  # noqa: BLE001 - worker boundary, typed below
                 error = StorageError(
                     ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail=type(failure).__name__
                 )
-            return SaveOutcome(
-                SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
-            )
+                outcome = SaveOutcome(
+                    SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
+                )
+            if (
+                attempt is not None
+                and outcome.error is not None
+                and outcome.error.kind is ErrorKind.CONSENT_REQUIRED
+            ):
+                outcome = replace(outcome, confirmation=attempt.confirmation)
+            return outcome
 
         self._save_outcome = None
         self._save_job = _SaveJob(run, self._thread_factory)
         return SaveStart.STARTED
+
+    def _prover(
+        self, session_id: int, context: tuple[object, ...]
+    ) -> Callable[[int | None], Proof]:
+        """Fresh proof per call, on the save worker (never the UI thread)."""
+        topology = self._topology
+        source = self._source
+        identity = (
+            source.info.baseline.identity
+            if source is not None and source.info.session_id == session_id
+            else None
+        )
+        bound = (*context, session_id, identity)
+
+        def prove(parent: int | None) -> Proof:
+            if topology is None:
+                return unknown_proof(bound, "no_topology_probe")
+            if identity is None:
+                return unknown_proof(bound, "source_closed")
+            if parent is None:
+                return unknown_proof(bound, "no_pinned_directory")
+            return topology.prove(identity, parent, bound)
+
+        return prove
 
     def _poll_save(self) -> None:
         job = self._save_job

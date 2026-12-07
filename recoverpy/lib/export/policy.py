@@ -1,4 +1,4 @@
-"""Pure export rules: rendering, output names and destination policy (§15.7, §16.5).
+"""Pure export rules: rendering and output names (§15.7, §16.5).
 
 - Text export keeps the historical interpretation: each block decoded as
   UTF-8 with invalid bytes dropped, blocks in offset order joined by LF,
@@ -19,8 +19,7 @@ from datetime import datetime
 from itertools import pairwise
 
 from recoverpy.lib.export.contracts import is_portable_basename
-from recoverpy.lib.export.models import DestinationVerdict, ExportFormat, SelectedBlock
-from recoverpy.lib.storage.models import SourceKind
+from recoverpy.lib.export.models import ExportFormat, SelectedBlock
 
 NAME_PREFIX = "recoverpy-"
 
@@ -48,12 +47,3 @@ def output_name(export_format: ExportFormat, now: datetime, token: str | None = 
     name = f"{NAME_PREFIX}{now:%Y%m%d-%H%M%S}-{suffix}.{export_format.extension}"
     assert is_portable_basename(name)
     return name
-
-
-def destination_verdict(source_kind: SourceKind) -> DestinationVerdict:
-    """Topology policy. An image is an ordinary file: writing a new, distinct
-    file anywhere (same filesystem included) cannot modify it. A raw source
-    has no topology proof yet: the user must confirm the destination."""
-    if source_kind is SourceKind.IMAGE:
-        return DestinationVerdict.ALLOWED
-    return DestinationVerdict.CONFIRM

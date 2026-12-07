@@ -2,15 +2,13 @@ from datetime import datetime
 
 import pytest
 
-from recoverpy.lib.export.models import DestinationVerdict, ExportFormat, SelectedBlock
+from recoverpy.lib.export.models import ExportFormat, SelectedBlock
 from recoverpy.lib.export.policy import (
     ExportRefused,
-    destination_verdict,
     is_portable_basename,
     output_name,
     render,
 )
-from recoverpy.lib.storage.models import SourceKind
 
 
 def block(index, data, size=4):
@@ -48,8 +46,3 @@ def test_generated_names_are_portable_and_unique_by_token():
 )
 def test_unsafe_basenames_are_refused(name):
     assert not is_portable_basename(name)
-
-
-def test_destination_policy():
-    assert destination_verdict(SourceKind.IMAGE) is DestinationVerdict.ALLOWED
-    assert destination_verdict(SourceKind.PARTITION) is DestinationVerdict.CONFIRM

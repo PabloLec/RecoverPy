@@ -27,7 +27,6 @@ class EnvironmentAdvice:
 
 class SaveStart(Enum):
     STARTED = "started"
-    NEEDS_CONFIRMATION = "needs confirmation"
     BUSY = "a save is already running"
     EMPTY = "nothing is selected"
     REFUSED = "refused"

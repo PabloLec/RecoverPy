@@ -13,7 +13,7 @@ class Scripted:
         self.reports = list(reports)
         self.names = []
 
-    def write_new(self, directory, name, data, cancelled):
+    def write_new(self, directory, name, data, cancelled, guard=None):
         self.names.append(name)
         return self.reports.pop(0)
 
