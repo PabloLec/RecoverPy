@@ -11,6 +11,7 @@ import errno
 import os
 import stat
 import struct
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -21,9 +22,11 @@ from recoverpy.lib.storage.service import StorageService
 
 from .fakes import mount_line, procfs, sysfs
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX block semantics")
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="Linux device numbers (dev_t layout)"
+)
 
-if os.name != "nt":
+if sys.platform.startswith("linux"):
     from recoverpy.lib.platforms.linux import device as linux_device
     from recoverpy.lib.platforms.linux.device import (
         BLKGETDISKSEQ,

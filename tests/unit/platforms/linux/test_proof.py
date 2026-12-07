@@ -2,6 +2,7 @@
 
 import os
 import stat
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -10,9 +11,11 @@ from recoverpy.lib.storage.topology import Relation
 
 from .fakes import mount_line, procfs, sysfs
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX descriptors")
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="Linux device numbers (dev_t layout)"
+)
 
-if os.name != "nt":
+if sys.platform.startswith("linux"):
     from recoverpy.lib.platforms.linux.proof import LinuxStorageProof
 
 SDA1 = (8, 1, 101)  # partition of sda, incarnation 101
