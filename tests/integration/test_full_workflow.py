@@ -1,10 +1,9 @@
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 from textual.widgets import DirectoryTree
 
-from recoverpy import RecoverpyApp
+from recoverpy.ui.app import RecoverpyApp
 from recoverpy.lib.storage.block_device_metadata import DeviceInfo
 from tests.conftest import TEST_BLOCK_SIZE
 from tests.fixtures.mock_device_discovery import (UNFILTERED_PARTITION_COUNT,
@@ -21,14 +20,6 @@ from tests.integration.helper import (
 async def test_full_workflow(mocker, tmp_path: Path):
     expected_save: dict[int, str] = {}
     # Apply patches
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=True),
-    )
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=True),
-    )
     mocker.patch(
         "recoverpy.lib.search.search_engine.get_device_info",
         return_value=DeviceInfo(

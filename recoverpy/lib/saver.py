@@ -32,7 +32,7 @@ class Saver:
 
     def set_save_path(self, path: str) -> None:
         self.save_path = Path(path)
-        log.info(f"Saver - Save path set to {self.save_path}")
+        log.info("Saver - Save path set")
 
     def get_blocks_to_save_count(self) -> int:
         return len(self._results)
@@ -45,7 +45,7 @@ class Saver:
         file_name: Path = self.save_path / timestamp
 
         self._write_to_file(file_name, result)
-        log.info(f"Saver - Saved result to {file_name}")
+        log.info("Saver - Saved result")
 
     def _write_to_file(self, file_name: Path, content: str) -> None:
         with open(file_name, "w") as save_file:

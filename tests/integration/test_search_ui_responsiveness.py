@@ -1,10 +1,9 @@
 from pathlib import Path
 from time import sleep
-from unittest.mock import MagicMock
 
 import pytest
 
-from recoverpy import RecoverpyApp
+from recoverpy.ui.app import RecoverpyApp
 from recoverpy.lib.search.binary_scanner import ScanHit
 from recoverpy.lib.storage.block_device_metadata import DeviceInfo
 from recoverpy.ui.screens.screen_params import ParamsScreen
@@ -22,14 +21,6 @@ def _slow_hits(*args, **kwargs):
 
 @pytest.mark.asyncio
 async def test_ui_remains_responsive_during_scan(mocker, tmp_path: Path):
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=True),
-    )
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=True),
-    )
     mocker.patch(
         "recoverpy.lib.search.search_engine.iter_scan_hits",
         side_effect=_slow_hits,

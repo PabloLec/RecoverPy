@@ -4,7 +4,7 @@ from textual.content import Content
 from textual.widgets import Label, ListItem
 
 from recoverpy.lib.text.text_processing import get_inode, get_printable
-from recoverpy.log.logger import log
+from recoverpy.log.logger import error_tag, log
 
 _HIGHLIGHT_STYLE = "bold $accent"
 _ELLIPSIS = "…"
@@ -33,7 +33,7 @@ class SearchResult:
                 id=f"search-result-{self.inode}",
             )
         except RuntimeError as e:
-            log.error(f"search_result - Error creating list item: {e}")
+            log.error("search_result - Error creating list item: %s", error_tag(e))
             return
 
     def render_preview(self, max_width: int, highlight: str = "") -> Content:

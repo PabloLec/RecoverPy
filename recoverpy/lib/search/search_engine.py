@@ -19,7 +19,7 @@ from recoverpy.lib.storage.block_device_metadata import get_device_info
 from recoverpy.lib.storage.byte_range_reader import (BlockExtractionError,
                                                      read_block)
 from recoverpy.lib.text.text_processing import decode_result, get_printable
-from recoverpy.log.logger import log
+from recoverpy.log.logger import error_tag, log
 from recoverpy.models.search_params import SearchParams
 from recoverpy.models.search_progress import SearchProgress
 from recoverpy.models.search_result import SearchResult
@@ -121,11 +121,11 @@ class SearchEngine:
 
             self._set_progress(self._source_size_bytes)
         except ScanError as error:
-            log.error(f"search_engine - {error}")
+            log.error("search_engine - Scan failed: %s", error_tag(error))
             self.search_progress.error_message = error.user_message
             self.search_progress.progress_percent = 100.0
         except Exception as error:  # pragma: no cover - safety net
-            log.error(f"search_engine - Unexpected scanner error: {error}")
+            log.error("search_engine - Unexpected scanner error: %s", error_tag(error))
             self.search_progress.error_message = "Unexpected scanning error."
             self.search_progress.progress_percent = 100.0
         finally:
@@ -173,7 +173,7 @@ class SearchEngine:
                 if batch:
                     self._process_hits_batch(batch, loop)
         except Exception as error:  # pragma: no cover - safety net
-            log.error(f"search_engine - Unexpected converter error: {error}")
+            log.error("search_engine - Unexpected converter error: %s", error_tag(error))
             self.search_progress.error_message = "Unexpected result processing error."
         finally:
             self.search_progress.progress_percent = 100.0
@@ -224,7 +224,7 @@ class SearchEngine:
                 block_index + 1,
             )
         except BlockExtractionError as error:
-            log.warning(f"search_engine - {error}")
+            log.warning("search_engine - Multiline validation read failed: %s", error_tag(error))
             return False
 
         content = decode_result(current_block) + decode_result(next_block)

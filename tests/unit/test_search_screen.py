@@ -1,8 +1,7 @@
-from unittest.mock import MagicMock
 
 import pytest
 
-from recoverpy import RecoverpyApp
+from recoverpy.ui.app import RecoverpyApp
 from recoverpy.lib.storage.block_device_metadata import DeviceIOError
 from recoverpy.ui.screens.screen_search import SearchScreen
 
@@ -16,14 +15,6 @@ def test_check_action_disables_open_when_button_disabled() -> None:
 
 @pytest.mark.asyncio
 async def test_search_start_error_returns_to_params(mocker) -> None:
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=True),
-    )
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=True),
-    )
     mocker.patch(
         "recoverpy.ui.screens.screen_search.SearchEngine",
         side_effect=DeviceIOError(

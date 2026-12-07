@@ -1,21 +1,12 @@
-from unittest.mock import MagicMock
 
 import pytest
 from textual.widgets import Footer
 
-from recoverpy import RecoverpyApp
+from recoverpy.ui.app import RecoverpyApp
 
 
 @pytest.mark.asyncio
 async def test_app_displays_footer_with_bindings(mocker) -> None:
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=True),
-    )
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=True),
-    )
 
     async with RecoverpyApp().run_test() as pilot:
         await pilot.pause()
@@ -25,14 +16,6 @@ async def test_app_displays_footer_with_bindings(mocker) -> None:
 
 @pytest.mark.asyncio
 async def test_question_mark_opens_keyboard_help_modal(mocker) -> None:
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=True),
-    )
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=True),
-    )
 
     async with RecoverpyApp().run_test() as pilot:
         await pilot.pause()
@@ -47,14 +30,6 @@ async def test_question_mark_opens_keyboard_help_modal(mocker) -> None:
 
 @pytest.mark.asyncio
 async def test_question_mark_is_idempotent_when_help_modal_is_open(mocker) -> None:
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=True),
-    )
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=True),
-    )
 
     async with RecoverpyApp().run_test() as pilot:
         await pilot.pause()

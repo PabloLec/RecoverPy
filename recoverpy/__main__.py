@@ -1,6 +1,6 @@
 """Executable module entrypoint for `python -m recoverpy`."""
 
-import recoverpy
+from recoverpy.cli import main
 
 if __name__ == "__main__":
-    recoverpy.main()
+    raise SystemExit(main())

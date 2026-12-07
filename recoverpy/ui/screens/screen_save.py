@@ -111,7 +111,7 @@ class SaveScreen(Screen[None]):
     def _update_save_path_label(self) -> None:
         if self._saver:
             self._save_path_label.update(str(self._saver.save_path))
-            log.info(f"save - Save path set to {self._saver.save_path}")
+            log.info("save - Save path set")
         else:
             log.error("save - Saver not set for path setting")
 

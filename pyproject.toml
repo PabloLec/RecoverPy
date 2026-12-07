@@ -77,7 +77,7 @@ repository = "https://github.com/PabloLec/recoverpy"
 documentation = "https://github.com/PabloLec/recoverpy#readme"
 
 [project.scripts]
-recoverpy = "recoverpy.__init__:main"
+recoverpy = "recoverpy.cli:main"
 
 [dependency-groups]
 dev = [

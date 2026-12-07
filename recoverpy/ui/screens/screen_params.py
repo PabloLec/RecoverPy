@@ -211,9 +211,8 @@ class ParamsScreen(Screen[None]):
             highlighted_child.id
         ]
 
-        log.info(
-            f"User selected partition {selected_partition.get_full_name()} and search string `{searched_string}`"
-        )
+        # Never log the searched text or the device path (V8-A12 / privacy).
+        log.info("params - Search requested")
 
         self.app.post_message(
             self.Continue(searched_string, selected_partition.get_full_name())

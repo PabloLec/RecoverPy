@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from asyncio import Task, create_task
 from collections import deque
 from math import ceil
@@ -28,7 +27,7 @@ from textual.widgets import (
 
 from recoverpy.lib.search.search_engine import SearchEngine
 from recoverpy.lib.storage.block_device_metadata import DeviceIOError
-from recoverpy.log.logger import log
+from recoverpy.log.logger import error_tag, log
 from recoverpy.models.search_result import SearchResult
 from recoverpy.ui import motion
 from recoverpy.ui.theme import brand_gradient
@@ -230,7 +229,7 @@ class SearchScreen(Screen[None]):
                 message.selected_partition, message.searched_string
             )
         except DeviceIOError as error:
-            log.error(f"search - {error}")
+            log.error("search - Cannot start search: %s", error_tag(error))
             self.notify(error.user_message, severity="error")
             self.app.pop_screen()
             return
@@ -396,8 +395,8 @@ class SearchScreen(Screen[None]):
     async def _handle_exit_button(self) -> None:
         log.info("search - User clicked exit button")
         self.search_engine.stop_search()
+        # Leave through the app so the process exit code comes from main().
         self.app.exit()
-        sys.exit()
 
     async def _handle_open_button(self) -> None:
         log.info("search - User clicked open button")

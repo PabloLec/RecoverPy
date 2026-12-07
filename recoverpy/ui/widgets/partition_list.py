@@ -9,7 +9,7 @@ from recoverpy.lib.storage.block_device_inventory import (
     DeviceDiscoveryError,
     get_partitions,
 )
-from recoverpy.log.logger import log
+from recoverpy.log.logger import error_tag, log
 from recoverpy.models.partition import Partition
 
 _NAME_WIDTH_RANGE = (6, 18)
@@ -130,7 +130,7 @@ class PartitionList(ListView):
         try:
             partitions = get_partitions(filtered)
         except DeviceDiscoveryError as error:
-            log.error(f"partition_list - {error}")
+            log.error("partition_list - Discovery failed: %s", error_tag(error))
             if self.app:
                 self.notify(str(error), severity="error")
             self.post_message(self.Updated(len(self.list_items), failed=True))
@@ -140,7 +140,7 @@ class PartitionList(ListView):
         self.list_items.clear()
         name_width = _name_width(partitions)
         for partition in partitions:
-            log.debug(f"partition_list - Appending partition {partition.name}")
+            log.debug("partition_list - Appending partition")
             list_item = self._create_list_item(partition, name_width)
             self.list_items[list_item.id] = partition
             await self.append(list_item)

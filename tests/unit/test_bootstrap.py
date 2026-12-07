@@ -1,0 +1,70 @@
+import sys
+
+import pytest
+
+from recoverpy import bootstrap
+from recoverpy.lib.platforms import terminal
+
+
+class FakeStream:
+    def __init__(self, tty: bool, fileno_error: Exception | None = None) -> None:
+        self._tty = tty
+        self._fileno_error = fileno_error
+
+    def fileno(self) -> int:
+        if self._fileno_error is not None:
+            raise self._fileno_error
+        return 3
+
+    def isatty(self) -> bool:
+        return self._tty
+
+
+TTY = FakeStream(True)
+PIPE = FakeStream(False)
+CLOSED = FakeStream(True, ValueError("I/O operation on closed file"))
+
+
+@pytest.mark.parametrize(
+    ("platform", "stdin", "stdout", "stderr", "expected"),
+    [
+        # POSIX drivers draw on stderr, the Windows driver on stdout.
+        ("linux", TTY, PIPE, TTY, True),
+        ("linux", TTY, TTY, PIPE, False),
+        ("darwin", PIPE, TTY, TTY, False),
+        ("win32", TTY, TTY, PIPE, True),
+        ("win32", TTY, PIPE, TTY, False),
+        ("linux", None, TTY, TTY, False),
+        ("linux", TTY, TTY, CLOSED, False),
+    ],
+)
+def test_terminal_preflight_checks_the_driver_streams(platform, stdin, stdout, stderr, expected):
+    assert terminal.driver_streams_are_terminals(platform, stdin, stdout, stderr) is expected
+
+
+def test_linux_advice_reports_effective_privilege(monkeypatch):
+    monkeypatch.setattr("os.geteuid", lambda: 1000, raising=False)
+    advice = bootstrap.environment_advice("linux")
+    assert (advice.platform, advice.raw_devices_supported, advice.elevated) == ("linux", True, False)
+
+    monkeypatch.setattr("os.geteuid", lambda: 0, raising=False)
+    assert bootstrap.environment_advice("linux").elevated is True
+
+
+def test_windows_and_unknown_platforms_never_fall_back_to_linux():
+    loaded_before = set(sys.modules)
+    for platform in ("win32", "freebsd14", "cygwin"):
+        advice = bootstrap.environment_advice(platform)
+        assert advice.raw_devices_supported is False
+        assert advice.elevated is None
+    newly_loaded = set(sys.modules) - loaded_before
+    assert not any("platforms.linux" in name or "platforms.darwin" in name for name in newly_loaded)
+
+
+def test_launch_refuses_non_terminal_streams_before_building_the_app(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "__stdin__", PIPE)
+    built = []
+    monkeypatch.setattr("recoverpy.bootstrap.environment_advice", lambda: built.append(1))
+
+    assert bootstrap.launch(debug=False) == bootstrap.TERMINAL_UNAVAILABLE_EXIT_CODE
+    assert built == []

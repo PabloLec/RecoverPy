@@ -64,54 +64,6 @@ def search_engine():
     return SearchEngine(partition="/dev/sda1", searched_string="Lorem ipsum")
 
 
-@pytest.fixture
-def mock_root(mocker):
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=True),
-    )
-
-
-@pytest.fixture
-def mock_not_root(mocker):
-    mocker.patch(
-        "recoverpy.lib.env_check._is_user_root",
-        MagicMock(return_value=False),
-    )
-
-
-@pytest.fixture
-def mock_valid_version(mocker):
-    mocker.patch(
-        "recoverpy.lib.env_check._is_version_supported",
-        MagicMock(return_value=True),
-    )
-
-
-@pytest.fixture
-def mock_invalid_version(mocker):
-    mocker.patch(
-        "recoverpy.lib.env_check._is_version_supported",
-        MagicMock(return_value=False),
-    )
-
-
-@pytest.fixture
-def mock_linux(mocker):
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=True),
-    )
-
-
-@pytest.fixture
-def mock_not_linux(mocker):
-    mocker.patch(
-        "recoverpy.lib.env_check._is_linux",
-        MagicMock(return_value=False),
-    )
-
-
 def pytest_runtest_makereport(item, call):
     if "incremental" in item.keywords and call.excinfo is not None:
         parent = item.parent

@@ -2,14 +2,14 @@
 Defines the RecoverpyApp class which serves as the main app orchestrator for the application.
 """
 
-from typing import Dict, cast
+from typing import Any, Dict, cast
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.screen import Screen
 from textual.widgets import Footer
 
-from recoverpy.lib.env_check import verify_app_environment
+from recoverpy.lib.application.models import EnvironmentAdvice
 from recoverpy.log.logger import log
 from recoverpy.ui.css import get_css
 from recoverpy.ui.screens.modal import install_and_push_modal
@@ -19,6 +19,19 @@ from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.theme import DEFAULT_THEME, THEMES
+
+
+FATAL_ERROR_MESSAGE = (
+    "RecoverPy stopped after an unexpected internal error. "
+    "No details are printed to protect the data being recovered."
+)
+_NOT_ELEVATED_MESSAGE = (
+    "The current user is not root, the search is likely to not work. "
+    "Run this app as root or use sudo."
+)
+_UNSUPPORTED_PLATFORM_MESSAGE = (
+    "Your system may not be Linux-based, the application might not work correctly."
+)
 
 
 class RecoverpyApp(App[None]):
@@ -37,12 +50,14 @@ class RecoverpyApp(App[None]):
         Binding("ctrl+q", "quit", "Quit"),
     ]
 
-    def __init__(self, *args, **kwargs) -> None:  # type: ignore
+    def __init__(
+        self, *args: Any, advice: EnvironmentAdvice | None = None, **kwargs: Any
+    ) -> None:
         super().__init__(*args, **kwargs)
         for theme in THEMES:
             self.register_theme(theme)
         self.theme = DEFAULT_THEME
-        self._is_user_root = False
+        self._advice = advice
         self._initialize_screens()
         log.debug("Recoverpy app initialized")
 
@@ -63,8 +78,40 @@ class RecoverpyApp(App[None]):
 
     async def on_mount(self) -> None:
         await self.push_screen("params")
-        await verify_app_environment(self)
+        await self._show_environment_advice()
         self.notify("Press ? for keyboard help", title="Tip", timeout=5)
+
+    async def _show_environment_advice(self) -> None:
+        """Informative notices only: they never block the application."""
+        advice = self._advice
+        if advice is None:
+            return
+        if not advice.raw_devices_supported:
+            log.warning("app - Raw devices not supported on %s", advice.platform)
+            await install_and_push_modal(
+                self, "linux-error-modal", _UNSUPPORTED_PLATFORM_MESSAGE
+            )
+        if advice.elevated is False:
+            log.warning("app - Not running with elevated privileges")
+            await install_and_push_modal(
+                self, "root-error-modal", _NOT_ELEVATED_MESSAGE
+            )
+
+    def _handle_exception(self, error: Exception) -> None:
+        """Fatal error boundary (V8-A15).
+
+        Textual 8.2.8 renders unexpected exceptions with a Rich traceback that
+        shows local variables, which may hold recovered data or searched text.
+        Exit with a fixed message and a non-zero code instead. This overrides
+        a private hook of the pinned Textual version: re-check it whenever
+        Textual is upgraded (tests/unit/test_fatal_error.py). The exception is
+        still recorded so `run_test` re-raises it in tests.
+        """
+        if self._exception is None:
+            self._exception = error
+            self._exception_event.set()
+        log.critical("app - Unexpected internal error: %s", type(error).__name__)
+        self.exit(return_code=1, message=FATAL_ERROR_MESSAGE)
 
     def _get_keyboard_help_message(self) -> str:
         hidden_keys = {"left", "right", "up", "down"}

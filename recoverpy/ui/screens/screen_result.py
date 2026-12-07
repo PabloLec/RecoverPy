@@ -14,7 +14,7 @@ from textual.widgets import Button, Footer, Header, Label, RichLog
 from recoverpy.lib.saver import Saver
 from recoverpy.lib.storage.byte_range_reader import BlockExtractionError, read_block
 from recoverpy.lib.text.text_processing import decode_result, get_printable
-from recoverpy.log.logger import log
+from recoverpy.log.logger import error_tag, log
 from recoverpy.ui import motion
 from recoverpy.ui.screens.screen_save import SaveScreen
 
@@ -180,7 +180,7 @@ class ResultScreen(Screen[None]):
             log.info("Block content updated")
         except BlockExtractionError as error:
             self._raw_block_content = None
-            log.error(f"Cannot read block {self._inode}: {error}")
+            log.error("result - Cannot read block %d: %s", self._inode, error_tag(error))
             self._block_content.write(f"Cannot read block {self._inode}")
             self._block_card.add_class("-error")
             self.notify(error.user_message, severity="error")
