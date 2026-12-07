@@ -53,10 +53,14 @@ def test_linux_advice_reports_effective_privilege(monkeypatch):
 
 def test_windows_and_unknown_platforms_never_fall_back_to_linux():
     loaded_before = set(sys.modules)
-    for platform in ("win32", "freebsd14", "cygwin"):
+    for platform in ("freebsd14", "cygwin"):
         advice = bootstrap.environment_advice(platform)
         assert advice.raw_devices_supported is False
         assert advice.elevated is None
+    windows = bootstrap.environment_advice("win32")
+    assert windows.raw_devices_supported is True
+    if sys.platform != "win32":
+        assert windows.elevated is None  # the token is only read on Windows
     newly_loaded = set(sys.modules) - loaded_before
     assert not any("platforms.linux" in name or "platforms.darwin" in name for name in newly_loaded)
 
@@ -79,3 +83,15 @@ def test_build_controller_registers_raw_devices_only_where_supported():
     finally:
         linux.shutdown()
         other.shutdown()
+
+
+def test_windows_wiring_registers_the_raw_backend_only_with_the_api():
+    controller = bootstrap.build_controller("win32")
+    try:
+        names = controller._storage.backend_names
+        if sys.platform == "win32":
+            assert "windows-raw" in names and controller._topology is not None
+        else:
+            assert names == ("image",) and controller._topology is None
+    finally:
+        controller.shutdown()

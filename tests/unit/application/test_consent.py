@@ -1,6 +1,5 @@
 """Raw-source export consent: fresh proof at every stage (§15.2, §29.3)."""
 
-import os
 
 import pytest
 
@@ -48,11 +47,6 @@ def test_refusals_are_typed_and_expose_the_digest_to_confirm():
     assert attempt.confirmation == "u1"
 
 
-posix_only = pytest.mark.skipif(
-    os.name == "nt", reason="Windows destination has no pinned directory handle before R07"
-)
-
-
 @pytest.fixture
 def raw(tmp_path):
     made = []
@@ -76,7 +70,6 @@ def _save(controller, out, consent=None):
     return controller.poll().save_outcome
 
 
-@posix_only
 def test_shared_destination_is_refused_before_anything_is_created(raw):
     controller, _probe, out = raw(Relation.SHARED)
     outcome = _save(controller, out)
@@ -86,7 +79,6 @@ def test_shared_destination_is_refused_before_anything_is_created(raw):
     assert _save(controller, out, consent="digest-shared").kind is SaveKind.NOT_CREATED
 
 
-@posix_only
 def test_unknown_destination_needs_the_exact_consent(raw):
     controller, probe, out = raw(Relation.UNKNOWN)
     outcome = _save(controller, out)
@@ -98,7 +90,6 @@ def test_unknown_destination_needs_the_exact_consent(raw):
     assert len(probe.calls) >= 2 and all(isinstance(fd, int) for _, fd in probe.calls)
 
 
-@posix_only
 def test_disjoint_destination_saves_without_question(raw):
     controller, _probe, out = raw(Relation.DISJOINT)
     assert _save(controller, out).kind is SaveKind.SAVED

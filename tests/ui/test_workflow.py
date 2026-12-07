@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -225,7 +224,6 @@ async def test_keyboard_help_is_idempotent(tmp_path):
         await _until(pilot, lambda: app.screen.name == "params")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="pinned directory guard is POSIX until R07")
 @pytest.mark.asyncio
 async def test_raw_source_save_asks_consent_for_the_exact_evidence(tmp_path):
     from recoverpy.lib.storage.topology import Relation

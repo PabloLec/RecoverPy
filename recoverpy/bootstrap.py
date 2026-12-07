@@ -46,8 +46,14 @@ def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
             raw_devices_supported=False,
             elevated=darwin_environment.is_elevated(),
         )
-    # Windows token elevation is read by its native adapter (R07). Until then
-    # the privilege state is honestly unknown.
+    if platform == "win32":
+        from recoverpy.lib.platforms.windows import environment as windows_environment
+
+        return EnvironmentAdvice(
+            platform="win32",
+            raw_devices_supported=True,
+            elevated=windows_environment.is_elevated(),
+        )
     return EnvironmentAdvice(
         platform=platform, raw_devices_supported=False, elevated=None
     )
@@ -73,8 +79,19 @@ def build_controller(platform: str | None = None) -> Controller:
         topology = LinuxStorageProof()
     if platform == "win32":
         from recoverpy.lib.platforms.windows.destination import WindowsDestination
+        from recoverpy.lib.platforms.windows.device import WindowsRawBackend
+        from recoverpy.lib.platforms.windows.proof import WindowsStorageProof
+        from recoverpy.lib.platforms.windows.win32 import Win32
 
-        destination: Destination = WindowsDestination()
+        try:
+            api = Win32()
+        except (OSError, RuntimeError):
+            api = None  # images still work; raw sources stay unavailable
+        if api is not None:
+            raw = WindowsRawBackend(lambda: api)
+            backends[raw.name] = raw
+            topology = WindowsStorageProof(api)
+        destination: Destination = WindowsDestination(api=api)
     else:
         from recoverpy.lib.platforms.posix import PosixDestination
 

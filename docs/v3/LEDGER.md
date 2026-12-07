@@ -233,6 +233,55 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 - NOT RUN: native raw fixture (loop device, G3), Btrfs device enumeration and
   loop backing resolution (P1, they stay UNKNOWN), DM fault injection.
 
+## R07 — Windows raw backend and destination proof — IN CI
+
+- `platforms/windows/wire`: pure decoders of native replies (drive layout
+  EX, disk extents, device/alignment descriptors, device number, geometry
+  EX, length, FILE_ID_INFO, MULTI_SZ, final paths, volume GUID names).
+  Nothing read past the reported count, no partial record, overlapping or
+  out-of-disk partitions reject the layout, physical sector never inferred.
+  Buffer growth only on ERROR_MORE_DATA / ERROR_INSUFFICIENT_BUFFER, capped.
+- `platforms/windows/api`: narrow `Api` protocol, closed list of control
+  codes, `NativeError` (winerror read right after the failing call) and
+  `ConfigError` (CONFIGRET, never mixed with GetLastError).
+- `platforms/windows/win32`: ctypes bindings resolved only on Windows,
+  fixed-width types (no c_long), argtypes/restype everywhere, LARGE_INTEGER
+  as c_int64, `SetThreadErrorMode` around calls that may hit empty drives.
+- `platforms/windows/inventory`: disks from GUID_DEVINTERFACE_DISK (no
+  PhysicalDrive probing), volumes from FindFirst/NextVolumeW closed with
+  FindVolumeClose, mount points, extents, bus descriptor (serial number never
+  read), all on query-only handles. Partial stages are reported, not hidden.
+- `platforms/windows/device`: `WindowsRawBackend` — disks, volumes, and
+  partitions not covered by a volume (the table needs a read-only open; a
+  standard user simply does not see them). Open: GENERIC_READ, share
+  read/write, OPEN_EXISTING, no flag, no lock/dismount; disk number, volume
+  extents or partition range re-read on the handle; size and sector sizes
+  from the handle; FSCTL_ALLOW_EXTENDED_DASD_IO on volumes (best effort).
+  Reads: seek then read under one lock into a sector-aligned buffer, exact
+  count only (short read = error, nothing published).
+- `platforms/windows/proof`: destination volume from the pinned handle's
+  final path in the GUID namespace, disks from its extents, disks with a
+  direct bus (SATA, NVMe, USB...) as endpoints; virtual, file-backed,
+  Storage Spaces, RAID, iSCSI or unverified disks stay incomplete; network
+  shares are UNKNOWN. Digest bound to the source identity and the volume,
+  not to the directory, so the directory and file proofs agree.
+- `platforms/windows/destination`: the directory is pinned by a handle for
+  the attempt; the guard gets it before the exclusive create, then the
+  handle of the created file itself before the first byte.
+- `platforms/windows/environment`: token elevation as a UX hint only.
+- Bootstrap wires the backend, proof and pinned destination on Windows;
+  raw consent tests now also run on Windows.
+- Tests: byte fixtures built independently of the decoders, every prefix
+  truncation, 15 000 random corruptions, 5 000 generated MULTI_SZ; a
+  scripted Win32 surface for discovery/open/read/identity/close; native
+  runner tests: real enumeration (no sector read), real seek/read on an
+  ordinary file, real final path/extents and destination proofs.
+- NOT RUN: abi_check.c with the Windows SDK (needs an MSVC job), raw reads of
+  an attested VHD (G4, manual), ARM64, BitLocker plaintext behaviour,
+  virtual disk dependency resolution (P1). Disk numbers can be reused after
+  a hot-plug: the source handle re-checks its own identity, the proof
+  re-reads numbers on query-only handles but cannot tell a reused number.
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |

@@ -38,7 +38,12 @@ def raw_controller(tmp_path, relation, data=b"secret data " * 100):
     """Controller with an opened raw-looking source and block 0 selected."""
     backend = RawImageBackend()
     probe = FakeProbe(relation)
-    destination = WindowsDestination() if os.name == "nt" else PosixDestination()
+    if os.name == "nt":
+        from recoverpy.lib.platforms.windows.win32 import Win32
+
+        destination = WindowsDestination(api=Win32())
+    else:
+        destination = PosixDestination()
     controller = Controller(
         StorageService({"raw": backend}), export=ExportService(destination), topology=probe
     )
