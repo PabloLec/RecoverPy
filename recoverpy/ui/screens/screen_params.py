@@ -1,9 +1,7 @@
-"""First screen displayed to the user.
-Allows user to enter search string and select partition."""
+"""First screen: what to search for, and where (a device or a disk image)."""
 
 from __future__ import annotations
 
-from collections.abc import Generator
 from typing import ClassVar
 
 from textual import events
@@ -13,72 +11,74 @@ from textual.containers import Horizontal, Vertical
 from textual.markup import escape
 from textual.message import Message
 from textual.screen import Screen
-from textual.widgets import Button, Checkbox, Footer, Header, Input, ListView, Static
+from textual.widgets import Button, Footer, Header, Input, ListView, Static, TextArea
 
-from recoverpy.log.logger import log
-from recoverpy.models.partition import Partition
+from recoverpy.lib.application.models import ControllerSnapshot
+from recoverpy.lib.storage.models import SourceDescriptor
 from recoverpy.ui import motion
+from recoverpy.ui.host import host, sync_bindings
+from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.widgets.banner import Banner
-from recoverpy.ui.widgets.partition_list import PartitionList, columns_header
+from recoverpy.ui.widgets.source_list import SourceList, columns_header, name_width
 
 _ENTRANCE_DURATION = 0.35
 _ENTRANCE_STAGGER = 0.07
 _ROOMY_HEIGHT = 30
-_EMPTY_CARD_HEIGHT = 8
-
-
-class _CheckToggle(Checkbox):
-    """Checkbox with a check mark instead of Textual's default "X"."""
-
-    BUTTON_INNER = "✓"
+_EMPTY_CARD_HEIGHT = 6
 
 
 class ParamsScreen(Screen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("enter", "start_search", "Start search", priority=True),
-        Binding("f", "toggle_partition_filter", "Toggle filter"),
+        Binding("ctrl+s", "start_search", "Start search", priority=True),
+        Binding("ctrl+o", "browse_image", "Open image", priority=True),
+        Binding("ctrl+r", "refresh_sources", "Refresh devices", priority=True),
     ]
 
-    _partition_list: PartitionList | None = None
-    _has_entered: bool = False
+    class StartRequested(Message):
+        """The user asked to search `text` in an image path or a device."""
 
-    class Continue(Message):
-        def __init__(self, searched_string: str, selected_partition: str) -> None:
+        def __init__(
+            self, text: str, image_path: str | None, descriptor: SourceDescriptor | None
+        ) -> None:
             super().__init__()
-            self.searched_string = searched_string
-            self.selected_partition = selected_partition
+            self.text = text
+            self.image_path = image_path
+            self.descriptor = descriptor
+
+    def __init__(self, *, initial_image: str | None = None, **kwargs: object) -> None:
+        super().__init__(**kwargs)  # type: ignore[arg-type]
+        self._initial_image = initial_image
+        self._has_entered = False
+        self._source_count = 0
 
     def compose(self) -> ComposeResult:
-        self._search_input = Input(
-            name="search",
-            id="search-input",
-            placeholder="Text to look for in raw disk blocks…",
+        self._search_input = TextArea(
+            id="search-input", soft_wrap=True, show_line_numbers=False, tab_behavior="focus"
         )
-        self._filter_checkbox = _CheckToggle(
-            "Hide loop & swap", True, id="filter-checkbox"
+        self._search_input.border_subtitle = ""
+        self._image_input = Input(
+            value=self._initial_image or "",
+            placeholder="Path to a disk image file (.img, .dd, .raw…)",
+            id="image-path-input",
         )
-        self._filter_checkbox.tooltip = "Toggle with f"
-        self._start_search_button = Button(
-            label="Start search",
-            id="start-search-button",
-            disabled=True,
-            variant="primary",
+        self._start_button = Button(
+            "Start search", id="start-search-button", disabled=True, variant="primary"
         )
         self._banner = Banner(id="params-banner")
+        self._source_list = SourceList()
         self._empty_state = Static(
-            "[b $warning]∅[/]  [b]No partition found[/b]\n"
-            "Press [b $primary]f[/] to show loop & swap devices, or run as root.",
+            "[b $warning]∅[/]  [b]No device discovered[/b]\n"
+            "Open a disk image below, or press [b $primary]Ctrl+R[/] to refresh.",
             id="partition-empty",
         )
         self._columns = Static(columns_header(), id="partition-columns")
         self._search_card = Vertical(id="search-card", classes="card params-card")
-        self._partitions_card = Vertical(
-            id="partitions-card", classes="card params-card"
-        )
         self._search_card.border_title = "Search"
-        self._partitions_card.border_title = "Partitions"
-        self._partitions_card.border_subtitle = "scanning…"
-        self._partition_count = 0
+        self._sources_card = Vertical(id="partitions-card", classes="card params-card")
+        self._sources_card.border_title = "Devices"
+        self._sources_card.border_subtitle = "scanning…"
+        self._image_card = Horizontal(id="image-card", classes="card params-card")
+        self._image_card.border_title = "Or a disk image"
 
         yield Header(icon="◆")
         with Vertical(id="params-body"):
@@ -86,38 +86,36 @@ class ParamsScreen(Screen[None]):
             with self._search_card:
                 yield self._search_input
                 yield Static(
-                    "Any fragment of the lost file: a sentence, a variable name…",
+                    "Any fragment of the lost file. Several lines: each must appear nearby.",
                     classes="hint",
                     id="search-hint",
                 )
-            with self._partitions_card:
+            with self._sources_card:
                 yield self._columns
-                yield from self._yield_partition_list()
+                yield self._source_list
                 yield self._empty_state
+            with self._image_card:
+                yield self._image_input
+                yield Button("Browse…", id="browse-image-button", variant="default")
             with Horizontal(id="params-actions", classes="action-bar params-card"):
-                yield self._start_search_button
-                yield self._filter_checkbox
+                yield self._start_button
                 yield Static(
-                    "[b $primary]⏎[/] start  [dim]·[/]  [b $primary]f[/] filter",
+                    "[b $primary]Ctrl+S[/] start  [dim]·[/]  [b $primary]Ctrl+O[/] image"
+                    "  [dim]·[/]  [b $primary]Ctrl+R[/] refresh",
                     id="params-keys",
                 )
         yield Footer()
-        log.debug("params - Parameters screen composed")
-
-    def _yield_partition_list(self) -> Generator[PartitionList, None, None]:
-        if self._partition_list is None:
-            self._partition_list = PartitionList()
-        yield self._partition_list
 
     def on_mount(self) -> None:
         self.set_focus(self._search_input)
-        self._empty_state.display = False
+        self._empty_state.display = True
+        self._columns.display = False
+        self._source_list.display = False
         self._adapt_to_size(self.size.width, self.size.height)
         self._play_entrance()
 
     # ------------------------------------------------------------ visual polish
     def _play_entrance(self) -> None:
-        """Fade the cards in, one after the other, on first display only."""
         if self._has_entered:
             return
         self._has_entered = True
@@ -131,7 +129,6 @@ class ParamsScreen(Screen[None]):
         self._adapt_to_size(event.size.width, event.size.height)
 
     def _adapt_to_size(self, width: int, height: int) -> None:
-        """Big banner and airier cards only when the terminal has room for them."""
         self._banner.update_layout_for(width, height)
         self.set_class(height >= _ROOMY_HEIGHT, "-roomy")
 
@@ -141,105 +138,109 @@ class ParamsScreen(Screen[None]):
     def on_screen_resume(self) -> None:
         self._banner.resume_animation()
 
-    def on_partition_list_updated(self, message: PartitionList.Updated) -> None:
-        self._partition_count = message.count
-        if message.failed and message.count == 0:
-            self._partitions_card.border_subtitle = "[$error]discovery failed[/]"
+    # ---------------------------------------------------------------- snapshot
+    async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
+        report = snapshot.discovery
+        if report is None:
+            return
+        sources = report.sources
+        if sources != self._source_list.sources:
+            await self._source_list.show(sources)
+            self._columns.update(columns_header(name_width(sources)))
+            if sources:
+                motion.stagger_in(
+                    self._source_list.children, delay=0.15, step=0.035, duration=0.25
+                )
+        self._source_count = len(sources)
+        empty = not sources
+        self._empty_state.display = empty
+        self._columns.display = not empty
+        self._source_list.display = not empty
+        self._sources_card.styles.max_height = _EMPTY_CARD_HEIGHT if empty else len(sources) + 3
+        if snapshot.discovering:
+            self._sources_card.border_subtitle = "scanning…"
+        elif report.errors and empty:
+            self._sources_card.border_subtitle = "[$error]discovery failed[/]"
         else:
-            self._refresh_partitions_subtitle()
-        self._columns.update(columns_header(message.name_width))
-        is_empty = message.count == 0
-        # Grow with the list (border + column titles + rows), never beyond it, so
-        # the content column stays compact and centered on tall terminals.
-        self._partitions_card.styles.max_height = (
-            _EMPTY_CARD_HEIGHT if is_empty else message.count + 3
-        )
-        self._empty_state.display = is_empty
-        self._columns.display = not is_empty
-        if self._partition_list is not None:
-            self._partition_list.display = not is_empty
-            # Rows cascade in after each (re)population, e.g. toggling the filter.
-            motion.stagger_in(
-                self._partition_list.children, delay=0.15, step=0.035, duration=0.25
+            self._refresh_sources_subtitle()
+        self._refresh_start_button()
+
+    def _refresh_sources_subtitle(self) -> None:
+        selected = self._source_list.selected()
+        if selected is not None and "mounted" in self._highlighted_classes():
+            label = escape(selected.label)
+            self._sources_card.border_subtitle = (
+                f"[$warning]⚠ {label} is mounted: unmount it for safer recovery[/]"
             )
+            return
+        noun = "device" if self._source_count == 1 else "devices"
+        self._sources_card.border_subtitle = f"{self._source_count} {noun} found"
+
+    def _highlighted_classes(self) -> set[str]:
+        child = self._source_list.highlighted_child
+        return set(child.classes) if child is not None else set()
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
-        if event.list_view is self._partition_list:
-            self._refresh_partitions_subtitle()
+        if event.list_view is self._source_list:
+            self._refresh_sources_subtitle()
+            self._refresh_start_button()
 
-    def _refresh_partitions_subtitle(self) -> None:
-        """Count of partitions, or a warning when a mounted one is selected."""
-        partition_list = self._partition_list
-        highlighted = (
-            partition_list.highlighted_child if partition_list is not None else None
-        )
-        if partition_list is not None and highlighted and highlighted.has_class("mounted"):
-            name = escape(partition_list.list_items[highlighted.id].name)
-            self._partitions_card.border_subtitle = (
-                f"[$warning]⚠ {name} is mounted: unmount it for safer recovery[/]"
-            )
-            return
-        noun = "partition" if self._partition_count == 1 else "partitions"
-        self._partitions_card.border_subtitle = f"{self._partition_count} {noun} found"
+    # ---------------------------------------------------------------- behaviour
+    def _query_text(self) -> str:
+        return self._search_input.text
 
-    def _refresh_search_subtitle(self, value: str) -> None:
-        size = len(value.encode("utf-8"))
+    def _image_path(self) -> str | None:
+        value = self._image_input.value
+        return value if value.strip() else None
+
+    def _refresh_start_button(self) -> None:
+        has_query = bool(self._query_text().strip())
+        has_source = self._image_path() is not None or self._source_list.selected() is not None
+        self._start_button.disabled = not (has_query and has_source)
+        sync_bindings(self, self._start_button.disabled)
+
+    def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        size = len(event.text_area.text.encode("utf-8", "surrogatepass"))
         unit = "byte" if size == 1 else "bytes"
-        self._search_card.border_subtitle = f"{size} {unit}" if value else ""
+        self._search_card.border_subtitle = f"{size} {unit}" if size else ""
+        self._refresh_start_button()
 
-    # ------------------------------------------------------------ behaviour
-    async def on_button_pressed(self) -> None:
-        if self._partition_list is None:
-            log.warning("Partition list not initialized")
-            self.notify("Partition list is not available yet.", severity="warning")
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input is self._image_input:
+            self._refresh_start_button()
+
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "start-search-button":
+            self.action_start_search()
+        elif event.button.id == "browse-image-button":
+            self.action_browse_image()
+
+    def action_start_search(self) -> None:
+        text = self._query_text()
+        problem = host(self).controller.query_problem(text)
+        if problem is not None:
+            self.notify(problem, severity="warning")
             return
-
-        highlighted_child = self._partition_list.highlighted_child
-        searched_string = self._search_input.value.strip()
-
-        if highlighted_child is None:
-            log.warning("No partition selected for search")
-            self.notify("Select a partition before starting search.", severity="warning")
+        image = self._image_path()
+        descriptor = None if image is not None else self._source_list.selected()
+        if image is None and descriptor is None:
+            self.notify("Choose a device or a disk image first.", severity="warning")
             return
+        self.app.post_message(self.StartRequested(text, image, descriptor))
 
-        if not searched_string:
-            log.warning("No search string entered")
-            self.notify("Enter a search string before starting search.", severity="warning")
-            return
+    def action_browse_image(self) -> None:
+        def chosen(path: str | None) -> None:
+            if path is not None:
+                self._image_input.value = path
+                self._refresh_start_button()
 
-        selected_partition: Partition = self._partition_list.list_items[
-            highlighted_child.id
-        ]
+        self.app.push_screen(PathPickerScreen("file"), chosen)
 
-        # Never log the searched text or the device path (V8-A12 / privacy).
-        log.info("params - Search requested")
-
-        self.app.post_message(
-            self.Continue(searched_string, selected_partition.get_full_name())
-        )
-
-    async def on_input_changed(self, event: Input.Changed) -> None:
-        self._start_search_button.disabled = len(event.value.strip()) == 0
-        self._refresh_search_subtitle(event.value)
-
-    async def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
-        if self._partition_list is not None:
-            await self._partition_list.set_partitions(event.value)
-
-    async def action_start_search(self) -> None:
-        await self.on_button_pressed()
-
-    def action_toggle_partition_filter(self) -> None:
-        self._filter_checkbox.toggle()
+    def action_refresh_sources(self) -> None:
+        host(self).controller.refresh_sources()
+        self._sources_card.border_subtitle = "scanning…"
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action != "start_search":
-            return True
-
-        if self._partition_list is None:
-            return None
-        if not self._search_input.value.strip():
-            return None
-        if self._partition_list.highlighted_child is None:
+        if action == "start_search" and self._start_button.disabled:
             return None
         return True

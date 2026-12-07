@@ -1,22 +1,21 @@
-"""A Textual ListView widget consuming an asyncio Queue"""
+"""Paged list of search hits (one bounded page of rows at a time, §20.5)."""
 
 from __future__ import annotations
 
-from asyncio import Lock, Queue, sleep
 from dataclasses import dataclass
 from typing import Any
 
 from textual.content import Content
 from textual.widgets import Label, ListItem, ListView
 
-from recoverpy.log.logger import error_tag, log
-from recoverpy.models.search_result import SearchResult
+from recoverpy.lib.search.models import Hit
+from recoverpy.lib.text.text_processing import printable_line
 from recoverpy.ui import motion
 
-# Cells reserved around the preview text besides the inode digits: row accent
+# Cells reserved around the preview text besides the block digits: row accent
 # bar (1), row padding (2), gap after the inode column (2) and scrollbar (1).
 _ROW_CHROME_WIDTH = 6
-_MIN_INODE_DIGITS = 5
+_MIN_BLOCK_DIGITS = 5
 _FALLBACK_PREVIEW_WIDTH = 200
 _HIGHLIGHT_STYLE = "bold $accent"
 _ELLIPSIS = "…"
@@ -55,80 +54,87 @@ def render_preview(line: str, max_width: int, highlight: str = "") -> Content:
 
 @dataclass(slots=True)
 class _ResultRow:
-    """Widgets displaying one search result (created on the UI thread)."""
+    """Widgets displaying one hit (created on the UI thread)."""
 
+    hit: Hit
+    line: str
     list_item: ListItem
-    inode_label: Label
+    block_label: Label
     label: Label
 
 
-def _build_row(search_result: SearchResult, index: int) -> _ResultRow:
+def _build_row(hit: Hit, index: int, key: str) -> _ResultRow:
     # Recovered data is untrusted: markup stays disabled on every label.
-    inode_label = Label(str(search_result.inode), markup=False, classes="search-inode")
-    label = Label(search_result.line, markup=False, classes="search-line")
+    line = printable_line(hit.preview)
+    block_label = Label(str(hit.block_index), markup=False, classes="search-inode")
+    label = Label(line, markup=False, classes="search-line")
     list_item = ListItem(
-        inode_label,
+        block_label,
         label,
         classes="search-result-odd" if index % 2 == 0 else "search-result-even",
-        id=f"search-result-{search_result.inode}",
+        id=f"result-{key}-{hit.block_index}",
     )
-    return _ResultRow(list_item, inode_label, label)
+    return _ResultRow(hit, line, list_item, block_label, label)
 
 
 class SearchResultList(ListView):
+    """Shows one page of retained hits; never one widget per retained hit."""
+
     def __init__(self, *children: Any, **kwargs: Any) -> None:
         super().__init__(*children, **kwargs)
-        self.lock = Lock()
-        self.search_results: list[SearchResult] = []
-        self._rows: list[_ResultRow] = []
         self.highlight = ""
-        self._inode_digits = _MIN_INODE_DIGITS
+        self._rows: list[_ResultRow] = []
+        self._page_key: tuple[int, int, int] | None = None
+        self._block_digits = _MIN_BLOCK_DIGITS
         self.id = "search-result-list"
 
-    async def start_consumer(self, queue: Queue[SearchResult]) -> None:
-        log.debug("search_result_list - Starting consumer")
-        while True:
-            if not self._should_add_more():
-                await sleep(0.1)
-                continue
+    @property
+    def hits(self) -> tuple[Hit, ...]:
+        return tuple(row.hit for row in self._rows)
 
-            log.debug("search_result_list - Adding more results")
-            search_result = await queue.get()
-            await self._append(search_result)
+    async def show_page(self, key: tuple[int, int, int], hits: tuple[Hit, ...]) -> None:
+        """Display `hits` for page `key` = (run id, retention epoch, page).
 
-    def get_index(self) -> int:
-        return self.index or 0
+        Same key: append the new rows only. New key: rebuild (bounded page).
+        """
+        if key != self._page_key:
+            self._page_key = key
+            self._rows.clear()
+            await self.clear()
+        elif len(hits) == len(self._rows):
+            return
+        tag = "-".join(str(part) for part in key)
+        new_rows = [
+            _build_row(hit, index, tag)
+            for index, hit in enumerate(hits[len(self._rows) :], start=len(self._rows))
+        ]
+        if not new_rows:
+            return
+        first_new = len(self._rows)
+        self._rows.extend(new_rows)
+        digits = max(self._block_digits, *(len(str(r.hit.block_index)) for r in new_rows))
+        if digits != self._block_digits:
+            self._block_digits = digits
+            self.on_resize()
+        for index in range(first_new, len(self._rows)):
+            self._resize_item(index)
+        await self.extend(row.list_item for row in new_rows)
+        if self.highlighted_child is None:
+            self.index = 0
+        if first_new < self.size.height + int(self.scroll_y):
+            for row in new_rows[: max(0, self.size.height - first_new)]:
+                motion.fade_in(row.list_item, duration=motion.BASE)
+
+    def selected_hit(self) -> Hit | None:
+        if self.highlighted_child is None:
+            return None
+        index = self.index
+        if not 0 <= index < len(self._rows):
+            return None
+        return self._rows[index].hit
 
     def list_item_at(self, index: int) -> ListItem:
         return self._rows[index].list_item
-
-    async def _append(self, search_result: SearchResult) -> None:
-        try:
-            row = _build_row(search_result, len(self._rows))
-        except RuntimeError as error:
-            log.error("search_result_list - Cannot create row: %s", error_tag(error))
-            return
-
-        async with self.lock:
-            self.search_results.append(search_result)
-            self._rows.append(row)
-            new_index = len(self.search_results) - 1
-            if len(str(search_result.inode)) > self._inode_digits:
-                # Widen the inode column for every row so previews stay aligned.
-                self._inode_digits = len(str(search_result.inode))
-                self.on_resize()
-            self._resize_item(new_index)
-            await super().append(row.list_item)
-            # Fade in rows that land in the viewport; the lazy-load buffer
-            # below it is appended silently so long lists stay fast.
-            if new_index < self.size.height + int(self.scroll_y):
-                motion.fade_in(row.list_item, duration=motion.BASE)
-
-    def _get_list_index_to_show(self) -> int:
-        return int(self.size.height) + int(self.scroll_y) + 10
-
-    def _should_add_more(self) -> bool:
-        return len(self.children) < self._get_list_index_to_show()
 
     def on_resize(self) -> None:
         for index in range(len(self._rows)):
@@ -137,13 +143,9 @@ class SearchResultList(ListView):
     def _preview_width(self) -> int:
         if self.size.width <= 0:
             return _FALLBACK_PREVIEW_WIDTH
-        return max(1, self.size.width - self._inode_digits - _ROW_CHROME_WIDTH)
+        return max(1, self.size.width - self._block_digits - _ROW_CHROME_WIDTH)
 
     def _resize_item(self, index: int) -> None:
         row = self._rows[index]
-        row.inode_label.styles.width = self._inode_digits
-        row.label.update(
-            render_preview(
-                self.search_results[index].line, self._preview_width(), self.highlight
-            )
-        )
+        row.block_label.styles.width = self._block_digits
+        row.label.update(render_preview(row.line, self._preview_width(), self.highlight))

@@ -30,8 +30,23 @@ ParamsScreen {
     height: auto;
 }
 
-#search-card > Input {
+#search-card > TextArea {
     width: 100%;
+    height: 5;
+}
+
+/* ---------- Image card ---------- */
+#image-card {
+    height: auto;
+    margin-top: 1;
+}
+
+#image-card > Input {
+    width: 1fr;
+}
+
+#image-card > Button {
+    margin-left: 1;
 }
 
 /* Extra breathing room when the terminal is tall enough (set from Python). */

@@ -9,6 +9,7 @@ from recoverpy.lib.storage.errors import StorageError
 
 HIT_ACCOUNTING_OVERHEAD = 192
 MAX_PREVIEW_BYTES = 4096
+MAX_PAGE_SIZE = 200
 
 
 @dataclass(frozen=True, slots=True)

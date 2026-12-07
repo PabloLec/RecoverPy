@@ -48,7 +48,7 @@ _GLYPHS: dict[str, tuple[str, ...]] = {
 
 WORD = "RECOVERPY"
 WORDMARK = "RecoverPy"
-TAGLINE = "Dig deleted text back out of raw Linux partitions"
+TAGLINE = "Dig deleted text back out of raw disks and disk images"
 
 ART: tuple[str, ...] = tuple(
     "".join(_GLYPHS[letter][row] for letter in WORD) for row in range(6)

@@ -1,1 +1,1 @@
-"""Linux adapters (procfs/sysfs inventory, block device access, environment)."""
+"""Linux adapters (environment; the raw backend arrives in R06)."""

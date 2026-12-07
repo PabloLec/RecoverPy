@@ -1,101 +1,176 @@
-"""
-Defines the RecoverpyApp class which serves as the main app orchestrator for the application.
+"""RecoverPy Textual application: presentation only.
+
+All work is owned by the application controller. One App-level timer polls
+it (never blocking) and hands the immutable snapshot to every screen of the
+stack; screens send commands back to the controller. Quitting asks the
+controller to shut down and exits only once every owned worker returned.
 """
 
-from typing import Any, Dict, cast
+from __future__ import annotations
+
+import os
+from typing import Any, ClassVar
 
 from textual.app import App, ComposeResult
-from textual.binding import Binding
-from textual.screen import Screen
+from textual.binding import Binding, BindingType
 from textual.widgets import Footer
 
-from recoverpy.lib.application.models import EnvironmentAdvice
+from recoverpy.lib.application.controller import Controller
+from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
+from recoverpy.lib.search.models import Hit
 from recoverpy.log.logger import log
 from recoverpy.ui.css import get_css
-from recoverpy.ui.screens.modal import install_and_push_modal
+from recoverpy.ui.screens.modal import ConfirmModal, install_and_push_modal
 from recoverpy.ui.screens.screen_params import ParamsScreen
-from recoverpy.ui.screens.screen_path_edit import PathEditScreen
 from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.theme import DEFAULT_THEME, THEMES
 
-
+POLL_INTERVAL = 0.05
 FATAL_ERROR_MESSAGE = (
     "RecoverPy stopped after an unexpected internal error. "
     "No details are printed to protect the data being recovered."
 )
-_NOT_ELEVATED_MESSAGE = (
-    "The current user is not root, the search is likely to not work. "
-    "Run this app as root or use sudo."
+NOT_ELEVATED_MESSAGE = (
+    "Not running with administrator rights: devices may be unreadable. "
+    "Disk images work without them."
 )
-_UNSUPPORTED_PLATFORM_MESSAGE = (
-    "Your system may not be Linux-based, the application might not work correctly."
+NO_RAW_DEVICES_MESSAGE = (
+    "Reading devices directly is not available on this system yet. "
+    "You can search disk image files."
 )
 
 
 class RecoverpyApp(App[None]):
     TITLE = "RecoverPy"
     SUB_TITLE = "Recover overwritten or deleted data"
-    screens: Dict[str, Screen[None]]
     CSS_PATH = get_css()  # type: ignore[assignment]
-    BINDINGS = [
-        Binding(
-            "question_mark",
-            "show_keyboard_help",
-            "Help",
-            key_display="?",
-            priority=True,
-        ),
+    BINDINGS: ClassVar[list[BindingType]] = [
+        # "?" stays typable in text fields (it may be searched); F1 works everywhere.
+        Binding("question_mark", "show_keyboard_help", "Help", key_display="?"),
+        Binding("f1", "show_keyboard_help", "Help", show=False, priority=True),
         Binding("ctrl+q", "quit", "Quit"),
     ]
 
     def __init__(
-        self, *args: Any, advice: EnvironmentAdvice | None = None, **kwargs: Any
+        self,
+        controller: Controller,
+        *args: Any,
+        advice: EnvironmentAdvice | None = None,
+        initial_image: str | None = None,
+        **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
         for theme in THEMES:
             self.register_theme(theme)
         self.theme = DEFAULT_THEME
+        self.controller = controller
         self._advice = advice
-        self._initialize_screens()
-        log.debug("Recoverpy app initialized")
-
-    def _initialize_screens(self) -> None:
-        self.screens = {
-            "params": ParamsScreen(name="params"),
-            "search": SearchScreen(name="search"),
-            "result": ResultScreen(name="result"),
-            "save": SaveScreen(name="save"),
-            "path_edit": PathEditScreen(name="path_edit"),
-        }
-        for screen_name, screen_instance in self.screens.items():
-            self.install_screen(screen_instance, screen_name)
-            log.debug(f"Installed screen {screen_name}")
+        self._initial_image = initial_image
+        self._quitting = False
+        self._polling = False
+        self._source_label = ""
 
     def compose(self) -> ComposeResult:
         yield Footer()
 
     async def on_mount(self) -> None:
-        await self.push_screen("params")
-        await self._show_environment_advice()
-        self.notify("Press ? for keyboard help", title="Tip", timeout=5)
+        await self.push_screen(ParamsScreen(initial_image=self._initial_image, name="params"))
+        self.controller.refresh_sources()
+        self.set_interval(POLL_INTERVAL, self._poll)
+        self._show_environment_advice()
+        self.notify("Press F1 for keyboard help", title="Tip", timeout=5)
 
-    async def _show_environment_advice(self) -> None:
+    def _show_environment_advice(self) -> None:
         """Informative notices only: they never block the application."""
         advice = self._advice
         if advice is None:
             return
         if not advice.raw_devices_supported:
-            log.warning("app - Raw devices not supported on %s", advice.platform)
-            await install_and_push_modal(
-                self, "linux-error-modal", _UNSUPPORTED_PLATFORM_MESSAGE
+            self.notify(NO_RAW_DEVICES_MESSAGE, title="Disk images only", timeout=8)
+        elif advice.elevated is False:
+            self.notify(NOT_ELEVATED_MESSAGE, title="Limited access", severity="warning", timeout=8)
+
+    def on_unmount(self) -> None:
+        # Leaving the app (any route) asks every owned worker to stop.
+        self.controller.shutdown()
+
+    # -------------------------------------------------------------------- poll
+    async def _poll(self) -> None:
+        if self._polling:
+            return
+        self._polling = True
+        try:
+            snapshot = self.controller.poll()
+            for screen in list(self.screen_stack):
+                apply = getattr(screen, "apply_snapshot", None)
+                if apply is not None and screen.is_mounted:
+                    await apply(snapshot)
+            if self._quitting and self.controller.idle:
+                self.exit()
+        finally:
+            self._polling = False
+
+    # -------------------------------------------------------------- navigation
+    async def on_params_screen_start_requested(self, message: ParamsScreen.StartRequested) -> None:
+        controller = self.controller
+        if message.image_path is not None:
+            started = controller.open_image(message.image_path)
+            label = os.path.basename(message.image_path.rstrip("/\\")) or message.image_path
+        elif message.descriptor is not None:
+            started = controller.open_source(message.descriptor)
+            label = message.descriptor.label
+        else:
+            return
+        if not started:
+            snapshot = controller.poll()
+            if snapshot.phase is SourcePhase.FAILED and snapshot.open_error is not None:
+                self.notify(snapshot.open_error.user_message, severity="error")
+                controller.close_source()
+            else:
+                self.notify("The previous source is still closing.", severity="warning")
+            return
+        log.info("app - Search requested")
+        self._source_label = label
+        screen = SearchScreen(name="search")
+        await self.push_screen(screen)
+        screen.begin(message.text, label)
+
+    async def open_result(self, hit: Hit) -> None:
+        screen = ResultScreen(name="result")
+        await self.push_screen(screen)
+        screen.open_hit(hit, self._source_label)
+
+    async def open_save(self) -> None:
+        await self.push_screen(SaveScreen(name="save"))
+
+    # -------------------------------------------------------------------- quit
+    async def action_quit(self) -> None:
+        if self._quitting:
+            return
+        if self.controller.has_unsaved_selection:
+
+            def answered(confirmed: bool | None) -> None:
+                if confirmed:
+                    self._begin_quit()
+
+            await self.push_screen(
+                ConfirmModal(
+                    "Quit without saving?",
+                    "Blocks added to the selection have not been saved and will be lost.",
+                    "Quit",
+                ),
+                answered,
             )
-        if advice.elevated is False:
-            log.warning("app - Not running with elevated privileges")
-            await install_and_push_modal(
-                self, "root-error-modal", _NOT_ELEVATED_MESSAGE
-            )
+            return
+        self._begin_quit()
+
+    def _begin_quit(self) -> None:
+        self._quitting = True
+        self.controller.shutdown()
+        if not self.controller.idle:
+            self.notify("Waiting for the system to finish the current operation…", timeout=30)
 
     def _handle_exception(self, error: Exception) -> None:
         """Fatal error boundary (V8-A15).
@@ -105,31 +180,30 @@ class RecoverpyApp(App[None]):
         Exit with a fixed message and a non-zero code instead. This overrides
         a private hook of the pinned Textual version: re-check it whenever
         Textual is upgraded (tests/unit/test_fatal_error.py). The exception is
-        still recorded so `run_test` re-raises it in tests.
+        still recorded so `run_test` re-raises it in tests. Owned workers are
+        asked to stop here; the CLI supervisor waits for them.
         """
         if self._exception is None:
             self._exception = error
             self._exception_event.set()
         log.critical("app - Unexpected internal error: %s", type(error).__name__)
-        self.exit(return_code=1, message=FATAL_ERROR_MESSAGE)
+        try:
+            self.controller.shutdown()
+        finally:
+            self.exit(return_code=1, message=FATAL_ERROR_MESSAGE)
 
+    # -------------------------------------------------------------------- help
     def _get_keyboard_help_message(self) -> str:
         hidden_keys = {"left", "right", "up", "down"}
         lines: list[str] = []
         for active_binding in self.active_bindings.values():
             binding = active_binding.binding
-            if not binding.show or not binding.description:
+            if not binding.show or not binding.description or binding.key in hidden_keys:
                 continue
-            if binding.key in hidden_keys:
-                continue
-            key = binding.key_display or binding.key
-            lines.append(f"{key}: {binding.description}")
-
+            lines.append(f"{binding.key_display or binding.key}: {binding.description}")
         if not lines:
             return "No keyboard shortcuts available."
-
-        ordered = sorted(set(lines), key=str.lower)
-        return "Available shortcuts:\n" + "\n".join(ordered)
+        return "Available shortcuts:\n" + "\n".join(sorted(set(lines), key=str.lower))
 
     async def action_show_keyboard_help(self) -> None:
         if self.screen.name == "keyboard-help-modal":
@@ -139,27 +213,4 @@ class RecoverpyApp(App[None]):
             name="keyboard-help-modal",
             message=self._get_keyboard_help_message()
             + "\n\nTip: Use Tab / Shift+Tab to move focus.",
-        )
-
-    async def on_params_screen_continue(self, message: ParamsScreen.Continue) -> None:
-        log.info("User clicked continue on parameters screen")
-        await self.push_screen("search")
-        self.get_screen("search").post_message(
-            SearchScreen.Start(message.searched_string, message.selected_partition)
-        )
-
-    async def on_search_screen_open(self, message: SearchScreen.Open) -> None:
-        log.info("User clicked open on search screen")
-        await self.push_screen("result")
-        cast(ResultScreen, self.get_screen("result")).set(
-            message.partition, message.block_size, message.inode
-        )
-
-    async def on_save_screen_saved(self, message: SaveScreen.Saved) -> None:
-        log.info("User clicked save on save screen")
-        await self._display_save_modal(message.save_path)
-
-    async def _display_save_modal(self, save_path: str) -> None:
-        await install_and_push_modal(
-            self, "save-modal", f"Saved results to {save_path}"
         )

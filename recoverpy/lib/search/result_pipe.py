@@ -20,6 +20,7 @@ from queue import Empty, Full, Queue
 from threading import Condition
 
 from recoverpy.lib.search.models import (
+    MAX_PAGE_SIZE,
     MAX_PREVIEW_BYTES,
     Hit,
     ResultCounters,
@@ -28,8 +29,6 @@ from recoverpy.lib.search.models import (
     ScanState,
 )
 from recoverpy.lib.storage.errors import StorageError
-
-MAX_PAGE_SIZE = 200
 
 
 class Admission(Enum):

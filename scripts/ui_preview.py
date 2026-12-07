@@ -1,7 +1,7 @@
-"""Render RecoverPy screens to SVG with mocked devices (works on any OS).
+"""Render RecoverPy screens to SVG on a synthetic disk image (works on any OS).
 
 Usage: uv run python scripts/ui_preview.py [output_dir] [--theme NAME] [--size 120x36]
-Produces one SVG per screen: params, search, result, save, path_edit, modal.
+Produces one SVG per screen: params, search, result, save, path_picker, modal.
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import tempfile
 from pathlib import Path
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -19,36 +19,30 @@ sys.path.insert(0, str(ROOT))
 os.environ.pop("NO_COLOR", None)
 os.environ["COLORTERM"] = "truecolor"
 
-from recoverpy.lib.platforms.linux.device import DeviceInfo  # noqa: E402
-from tests.fixtures import (mock_block_reader, mock_device_discovery,  # noqa: E402
-                            mock_scan_hits)
-
-BLOCK = 4096
-DEVICE = DeviceInfo(
-    size_bytes=1024 * 1024,
-    logical_sector_size=BLOCK,
-    physical_sector_size=BLOCK,
-    read_only=False,
-    is_block_device=True,
+BLOCK = 512
+SAMPLE = (
+    b"Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n"
+    b"Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\n"
 )
 
-PATCHES = {
-    "recoverpy.lib.search.search_engine.iter_scan_hits": dict(new=mock_scan_hits.mock_iter_scan_hits),
-    "recoverpy.lib.search.search_engine.read_block": dict(side_effect=mock_block_reader.mock_read_block_output),
-    "recoverpy.lib.search.search_engine.get_device_info": dict(return_value=DEVICE),
-    "recoverpy.ui.screens.screen_result.read_block": dict(side_effect=mock_block_reader.mock_read_block_output),
-    "recoverpy.lib.platforms.linux.inventory._read_proc_mounts": dict(return_value=mock_device_discovery.MOCK_PROC_MOUNTS),
-    "recoverpy.lib.platforms.linux.inventory._read_proc_partition_sizes": dict(return_value=mock_device_discovery.MOCK_PROC_PARTITION_SIZES),
-    "recoverpy.lib.platforms.linux.inventory._list_block_devices": dict(return_value=mock_device_discovery.MOCK_BLOCK_DEVICES),
-    "recoverpy.lib.platforms.linux.inventory._read_device_type": dict(side_effect=mock_device_discovery.mock_read_device_type),
-}
+
+def _sample_image(directory: Path) -> Path:
+    """A small synthetic disk image with a few text fragments (never a device)."""
+    data = bytearray(BLOCK * 64)
+    for block in (3, 4, 17, 40):
+        start = block * BLOCK + 32
+        data[start : start + len(SAMPLE)] = SAMPLE
+    path = directory / "sample.img"
+    path.write_bytes(bytes(data))
+    return path
 
 
-async def render(out: Path, theme: str | None, size: tuple[int, int]) -> None:
+async def render(out: Path, theme: str | None, size: tuple[int, int], image: Path) -> None:
+    from recoverpy.bootstrap import build_controller
     from recoverpy.ui.app import RecoverpyApp
 
     out.mkdir(parents=True, exist_ok=True)
-    app = RecoverpyApp()
+    app = RecoverpyApp(build_controller(), initial_image=str(image))
     async with app.run_test(size=size) as pilot:
         if theme:
             app.theme = theme
@@ -62,18 +56,13 @@ async def render(out: Path, theme: str | None, size: tuple[int, int]) -> None:
         await pilot.pause(1.0)
 
         shot("params")
-        for char in "Lorem":
-            await pilot.press(char)
-        first = next(iter(app.screen.query("ListItem").results()))
-        await pilot.click(f"#{first.id}")
+        app.screen.query_one("#search-input").load_text("Lorem ipsum")
         await pilot.pause(0.3)
         shot("params_filled")
-        await pilot.press("enter")
+        await pilot.press("ctrl+s")
         await pilot.pause(1.5)
         shot("search")
-        items = list(app.screen.query("ListItem").results())
-        if items:
-            await pilot.click(f"#{items[0].id}")
+        if app.screen.query("ListItem"):
             await pilot.press("o")
             await pilot.pause(0.6)
             await pilot.press("a")
@@ -84,7 +73,7 @@ async def render(out: Path, theme: str | None, size: tuple[int, int]) -> None:
             shot("save")
             await pilot.press("e")
             await pilot.pause(0.8)
-            shot("path_edit")
+            shot("path_picker")
             await pilot.press("escape")
             await pilot.pause(0.3)
         await app.action_show_keyboard_help()
@@ -106,14 +95,8 @@ def main() -> None:
         size = (int(w), int(h))
         del args[i : i + 2]
     out = Path(args[0]) if args else ROOT / ".ui-preview"
-    patchers = [patch(target, **kwargs) for target, kwargs in PATCHES.items()]
-    for p in patchers:
-        p.start()
-    try:
-        asyncio.run(render(out, theme, size))
-    finally:
-        for p in patchers:
-            p.stop()
+    with tempfile.TemporaryDirectory() as scratch:
+        asyncio.run(render(out, theme, size, _sample_image(Path(scratch))))
 
 
 if __name__ == "__main__":

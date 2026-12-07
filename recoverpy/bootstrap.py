@@ -8,9 +8,13 @@ builds the components and runs the Textual application.
 from __future__ import annotations
 
 import sys
+from typing import TYPE_CHECKING
 
 from recoverpy.lib.application.models import EnvironmentAdvice
 from recoverpy.log.logger import configure, log
+
+if TYPE_CHECKING:
+    from recoverpy.lib.application.controller import Controller
 
 TERMINAL_UNAVAILABLE_EXIT_CODE = 2
 
@@ -26,9 +30,10 @@ def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
     if platform.startswith("linux"):
         from recoverpy.lib.platforms.linux import environment as linux_environment
 
+        # Raw device support on Linux arrives with its v3 backend (R06).
         return EnvironmentAdvice(
             platform="linux",
-            raw_devices_supported=True,
+            raw_devices_supported=False,
             elevated=linux_environment.is_elevated(),
         )
     if platform == "darwin":
@@ -47,7 +52,27 @@ def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
     )
 
 
-def launch(*, debug: bool) -> int:
+def build_controller() -> Controller:
+    """Wire storage, export and the controller for the current platform."""
+    from recoverpy.lib.application.controller import Controller
+    from recoverpy.lib.export.service import ExportService
+    from recoverpy.lib.platforms.image import ImageBackend
+    from recoverpy.lib.storage.service import StorageService
+
+    if sys.platform == "win32":
+        from recoverpy.lib.platforms.windows.destination import WindowsDestination
+
+        destination = WindowsDestination()
+    else:
+        from recoverpy.lib.platforms.posix import PosixDestination
+
+        destination = PosixDestination()  # type: ignore[assignment]
+    image = ImageBackend()
+    storage = StorageService({image.name: image}, image_backend=image)
+    return Controller(storage, export=ExportService(destination))
+
+
+def launch(*, debug: bool, source: str | None = None) -> int:
     """Run the interactive application; return the process exit code."""
     configure(debug)
 
@@ -70,6 +95,12 @@ def launch(*, debug: bool) -> int:
 
     from recoverpy.ui.app import RecoverpyApp
 
-    app = RecoverpyApp(advice=advice)
-    app.run()
+    controller = build_controller()
+    app = RecoverpyApp(controller, advice=advice, initial_image=source)
+    try:
+        app.run()
+    finally:
+        # The process exits only once every owned worker returned (§20.1).
+        controller.shutdown()
+        controller.wait_idle()
     return app.return_code if app.return_code is not None else 0

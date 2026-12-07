@@ -6,6 +6,7 @@ import textwrap
 
 import pytest
 
+from recoverpy.bootstrap import build_controller
 from recoverpy.ui.app import FATAL_ERROR_MESSAGE, RecoverpyApp
 
 MARKER = "RCPY_SYNTHETIC_SECRET_42"
@@ -20,12 +21,13 @@ class _CrashingApp(RecoverpyApp):
 def test_unexpected_error_exits_non_zero_without_leaking_locals(tmp_path):
     script = textwrap.dedent(
         f"""
+        from recoverpy.bootstrap import build_controller
         from recoverpy.ui.app import RecoverpyApp
         class App(RecoverpyApp):
             def on_mount(self):
                 secret = {MARKER!r}
                 raise RuntimeError("crash " + secret)
-        app = App()
+        app = App(build_controller())
         app.run(headless=True)
         raise SystemExit(app.return_code)
         """
@@ -43,5 +45,5 @@ def test_unexpected_error_exits_non_zero_without_leaking_locals(tmp_path):
 @pytest.mark.asyncio
 async def test_pilot_still_reraises_the_original_failure():
     with pytest.raises(RuntimeError, match=MARKER):
-        async with _CrashingApp().run_test() as pilot:
+        async with _CrashingApp(build_controller()).run_test() as pilot:
             await pilot.pause()

@@ -94,19 +94,19 @@ class Modal(ModalScreen[None]):
             if self._is_error
             else Label(title, id="modal-title", classes="modal-title")
         )
+        self._icon = Label(icon, id="modal-icon")
+        self._ok_button = Button("OK", id="ok-button", variant=self._button_variant())
         components: list[Widget] = [
             HorizontalGroup(
-                Label(icon, id="modal-icon"),
+                self._icon,
                 title_label,
                 id="modal-title-row",
             ),
             *self._compose_body(),
-            Horizontal(
-                Button("OK", id="ok-button", variant=self._button_variant()),
-                id="modal-button-container",
-            ),
+            Horizontal(self._ok_button, id="modal-button-container"),
         ]
-        yield Vertical(*components, id="modal-container")
+        self._container = Vertical(*components, id="modal-container")
+        yield self._container
         log.info("Modal screen composed")
 
     def _button_variant(self) -> Literal["primary", "success", "error"]:
@@ -158,10 +158,10 @@ class Modal(ModalScreen[None]):
         return body
 
     def on_mount(self) -> None:
-        self.query_one("#ok-button", Button).focus()
+        self._ok_button.focus()
         if not motion.enabled(self):
             return
-        container = self.query_one("#modal-container")
+        container = self._container
         # Backdrop eases in while the dialog fades in and glides up.
         backdrop = Color.parse(self.app.current_theme.background or "black")
         self.styles.background = backdrop.with_alpha(0.0)
@@ -182,9 +182,10 @@ class Modal(ModalScreen[None]):
 
     def _acknowledge(self) -> None:
         """Success dialogs (file saved) pulse their icon once they are in place."""
-        if self._kind == "success" and self.is_mounted:
+        # The animation may complete while the app is tearing the modal down.
+        if self._kind == "success" and self._icon.is_mounted:
             motion.flash(
-                self.query_one("#modal-icon"),
+                self._icon,
                 self.app.current_theme.success or "green",
             )
 
@@ -209,3 +210,44 @@ async def install_and_push_modal(
     modal = Modal(name, message=message, callback=callback)
     app.install_screen(modal, name)
     await app.push_screen(name)
+
+
+class ConfirmModal(ModalScreen[bool]):
+    """Yes/No question. Dismisses with True only on explicit confirmation."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape", "answer(False)", "Cancel", show=False),
+    ]
+
+    def __init__(self, title: str, message: str, confirm_label: str = "Confirm") -> None:
+        super().__init__(name="confirm-modal")
+        self._title = title
+        self._message = message
+        self._confirm_label = confirm_label
+        self.add_class("-info")
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(
+            HorizontalGroup(
+                Label("?", id="modal-icon"),
+                Label(self._title, id="modal-title", classes="modal-title", markup=False),
+                id="modal-title-row",
+            ),
+            Label(self._message, id="modal-message", markup=False),
+            Horizontal(
+                Button("Cancel", id="cancel-button", variant="default"),
+                Button(self._confirm_label, id="confirm-button", variant="warning"),
+                id="modal-button-container",
+            ),
+            id="modal-container",
+        )
+
+    def on_mount(self) -> None:
+        self.query_one("#cancel-button", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(event.button.id == "confirm-button")
+
+    def action_answer(self, answer: bool) -> None:
+        self.dismiss(answer)

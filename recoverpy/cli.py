@@ -33,6 +33,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="keep a bounded in-memory technical log (never written to disk)",
     )
     parser.add_argument(
+        "--source",
+        metavar="IMAGE",
+        help="pre-fill the disk image file to search (nothing is read until you start)",
+    )
+    parser.add_argument(
         "--version", action="version", version=f"%(prog)s {_version()}"
     )
     return parser
@@ -47,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from recoverpy import bootstrap
 
-    return bootstrap.launch(debug=args.debug)
+    return bootstrap.launch(debug=args.debug, source=args.source)
 
 
 if __name__ == "__main__":

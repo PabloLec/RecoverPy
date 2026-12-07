@@ -45,7 +45,7 @@ def test_terminal_preflight_checks_the_driver_streams(platform, stdin, stdout, s
 def test_linux_advice_reports_effective_privilege(monkeypatch):
     monkeypatch.setattr("os.geteuid", lambda: 1000, raising=False)
     advice = bootstrap.environment_advice("linux")
-    assert (advice.platform, advice.raw_devices_supported, advice.elevated) == ("linux", True, False)
+    assert (advice.platform, advice.raw_devices_supported, advice.elevated) == ("linux", False, False)
 
     monkeypatch.setattr("os.geteuid", lambda: 0, raising=False)
     assert bootstrap.environment_advice("linux").elevated is True

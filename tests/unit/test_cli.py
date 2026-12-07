@@ -27,4 +27,12 @@ def test_debug_flag_is_forwarded_to_bootstrap(monkeypatch):
     monkeypatch.setattr("recoverpy.bootstrap.launch", lambda **kwargs: calls.append(kwargs) or 7)
 
     assert cli.main(["--debug"]) == 7
-    assert calls == [{"debug": True}]
+    assert calls == [{"debug": True, "source": None}]
+
+
+def test_source_is_forwarded_to_bootstrap(monkeypatch):
+    calls = []
+    monkeypatch.setattr("recoverpy.bootstrap.launch", lambda **kwargs: calls.append(kwargs) or 0)
+
+    assert cli.main(["--source", "disk.img"]) == 0
+    assert calls == [{"debug": False, "source": "disk.img"}]
