@@ -18,22 +18,19 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    # Windows and macOS jobs are diagnostic until the v3 image route lands (R05):
-    # the v2 code path still imports Linux-only modules at startup.
-    continue-on-error: ${{ matrix.diagnostic }}
     strategy:
       fail-fast: false
       matrix:
         include:
           # Non end-of-life Python versions supported by Textual.
-          - { os: ubuntu-24.04, python-version: "3.11", diagnostic: false }
-          - { os: ubuntu-24.04, python-version: "3.12", diagnostic: false }
-          - { os: ubuntu-24.04, python-version: "3.13", diagnostic: false }
-          - { os: ubuntu-24.04, python-version: "3.14", diagnostic: false }
-          - { os: windows-2025, python-version: "3.11", diagnostic: true }
-          - { os: windows-2025, python-version: "3.14", diagnostic: true }
-          - { os: macos-15, python-version: "3.11", diagnostic: true }
-          - { os: macos-15, python-version: "3.14", diagnostic: true }
+          - { os: ubuntu-24.04, python-version: "3.11" }
+          - { os: ubuntu-24.04, python-version: "3.12" }
+          - { os: ubuntu-24.04, python-version: "3.13" }
+          - { os: ubuntu-24.04, python-version: "3.14" }
+          - { os: windows-2025, python-version: "3.11" }
+          - { os: windows-2025, python-version: "3.14" }
+          - { os: macos-15, python-version: "3.11" }
+          - { os: macos-15, python-version: "3.14" }
     env:
       IS_GITHUB_RUNNER: "true"
     steps:

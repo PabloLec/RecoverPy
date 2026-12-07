@@ -233,7 +233,7 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 - NOT RUN: native raw fixture (loop device, G3), Btrfs device enumeration and
   loop backing resolution (P1, they stay UNKNOWN), DM fault injection.
 
-## R07 — Windows raw backend and destination proof — IN CI
+## R07 — Windows raw backend and destination proof — DONE_LOCAL
 
 - `platforms/windows/wire`: pure decoders of native replies (drive layout
   EX, disk extents, device/alignment descriptors, device number, geometry
@@ -276,6 +276,11 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   scripted Win32 surface for discovery/open/read/identity/close; native
   runner tests: real enumeration (no sector read), real seek/read on an
   ordinary file, real final path/extents and destination proofs.
+- CI run 47903030763 (763ce4b): native tests PASS on windows-2025 with
+  Python 3.11 and 3.14 (real enumeration, regular-file seek/read, final
+  path/extents proof, pinned destination, token elevation), raw consent
+  controller and UI tests PASS on Windows. Windows and macOS jobs are now
+  blocking (they were diagnostic while v2 code remained).
 - NOT RUN: abi_check.c with the Windows SDK (needs an MSVC job), raw reads of
   an attested VHD (G4, manual), ARM64, BitLocker plaintext behaviour,
   virtual disk dependency resolution (P1). Disk numbers can be reused after
