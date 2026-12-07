@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from recoverpy.lib.storage.errors import StorageError
+
 MAX_SELECTION_BYTES = 16 << 20
 MAX_SELECTION_BLOCKS = 32768
 
@@ -42,3 +44,39 @@ class SelectionSummary:
     total_bytes: int
     source_id: str | None
     contiguous: bool
+
+
+class ExportFormat(Enum):
+    TEXT = "text"  # historical interpretation: UTF-8 decode, invalid bytes dropped
+    BINARY = "binary"  # exact bytes of a contiguous selection
+
+    @property
+    def extension(self) -> str:
+        return "txt" if self is ExportFormat.TEXT else "bin"
+
+
+class SaveKind(Enum):
+    NOT_CREATED = "not created"
+    PARTIAL = "partially written"
+    COMPLETE_UNCONFIRMED = "written, not confirmed"
+    SAVED = "saved"
+
+
+class DestinationVerdict(Enum):
+    ALLOWED = "allowed"
+    CONFIRM = "needs confirmation"
+    REFUSED = "refused"
+
+
+@dataclass(frozen=True, slots=True)
+class SaveOutcome:
+    """Result of one save job. `path` is only set when the created file was
+    still confirmed at the end; `written` counts bytes accepted by the OS."""
+
+    kind: SaveKind
+    format: ExportFormat
+    expected: int
+    written: int
+    path: str | None
+    selection_version: int
+    error: StorageError | None = None

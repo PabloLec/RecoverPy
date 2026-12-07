@@ -10,8 +10,10 @@ covers each `lseek` + `read` pair on the single session handle.
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
+from collections.abc import Callable
 from threading import Lock
 
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError, from_os_error
@@ -114,3 +116,50 @@ class RegularFileTransport:
             os.close(self._fd)
         except OSError as error:
             raise from_os_error(error, Stage.CLOSE) from None
+
+
+# ---------------------------------------------------------------- output files
+WRITE_CHUNK = 1 << 20
+WRITE_NEW_FLAGS = (
+    os.O_WRONLY
+    | os.O_CREAT
+    | os.O_EXCL
+    | getattr(os, "O_BINARY", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+    | getattr(os, "O_NOINHERIT", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+)
+
+
+def same_file(a: os.stat_result, b: os.stat_result) -> bool:
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
+def output_error(detail: str) -> StorageError:
+    return StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail=detail)
+
+
+def is_collision(error: OSError) -> bool:
+    return error.errno == errno.EEXIST or getattr(error, "winerror", None) in (80, 183)
+
+
+def write_all(
+    fd: int,
+    data: bytes,
+    cancelled: Callable[[], bool],
+    write: Callable[[int, memoryview], int],
+) -> tuple[int, StorageError | None]:
+    view = memoryview(data)
+    written = 0
+    while written < len(data):
+        if cancelled():
+            return written, StorageError(ErrorKind.CANCELLED, Stage.EXPORT)
+        size = min(WRITE_CHUNK, len(data) - written)
+        try:
+            count = write(fd, view[written : written + size])
+        except OSError as failure:
+            return written, from_os_error(failure, Stage.EXPORT)
+        if type(count) is not int or not 0 < count <= size:
+            return written, output_error("invalid write count")
+        written += count
+    return written, None

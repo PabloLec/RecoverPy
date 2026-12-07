@@ -1,0 +1,55 @@
+from datetime import datetime
+
+import pytest
+
+from recoverpy.lib.export.models import DestinationVerdict, ExportFormat, SelectedBlock
+from recoverpy.lib.export.policy import (
+    ExportRefused,
+    destination_verdict,
+    is_portable_basename,
+    output_name,
+    render,
+)
+from recoverpy.lib.storage.models import SourceKind
+
+
+def block(index, data, size=4):
+    return SelectedBlock(1, "image-1-1", index, index * size, data)
+
+
+def test_text_export_is_the_historical_interpretation():
+    blocks = [block(1, b"b\xff\x00c"), block(0, b"a\xc3\xa9\x1b")]
+    assert render(blocks, ExportFormat.TEXT) == "aé\x1b\nb\x00c".encode()
+
+
+def test_binary_export_is_exact_and_needs_contiguity():
+    blocks = [block(1, b"\x00\x01\x02\x03"), block(0, b"\xff\xfe\r\n"), block(2, b"\x00\x00")]
+    assert render(blocks, ExportFormat.BINARY) == b"\xff\xfe\r\n\x00\x01\x02\x03\x00\x00"
+    with pytest.raises(ExportRefused):
+        render([block(0, b"aaaa"), block(2, b"cccc")], ExportFormat.BINARY)
+    with pytest.raises(ExportRefused):
+        render([], ExportFormat.TEXT)
+
+
+def test_generated_names_are_portable_and_unique_by_token():
+    now = datetime(2026, 12, 7, 9, 5, 3)
+    assert output_name(ExportFormat.TEXT, now, "0a1b2c3d") == "recoverpy-20261207-090503-0a1b2c3d.txt"
+    assert output_name(ExportFormat.BINARY, now, "0a1b2c3d").endswith(".bin")
+    assert output_name(ExportFormat.TEXT, now) != output_name(ExportFormat.TEXT, now)
+    with pytest.raises(ValueError):
+        output_name(ExportFormat.TEXT, now, "../x")
+    assert is_portable_basename(output_name(ExportFormat.TEXT, now))
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["", ".", "..", "a/b", "a\\b", "a:b", "x\x00", "x\x1b", "CON", "con.txt", "LPT1.bin",
+     "COM¹", "CONIN$", "name.", "name ", 'a"b', "a*b"],
+)
+def test_unsafe_basenames_are_refused(name):
+    assert not is_portable_basename(name)
+
+
+def test_destination_policy():
+    assert destination_verdict(SourceKind.IMAGE) is DestinationVerdict.ALLOWED
+    assert destination_verdict(SourceKind.PARTITION) is DestinationVerdict.CONFIRM
