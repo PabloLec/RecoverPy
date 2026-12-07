@@ -49,13 +49,39 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 - The v2 tests still characterise v2 behaviour; bug inversions happen in the
   lot that fixes each bug, not here.
 
+## R02 — Structural refactoring (bootstrap, boundaries, pure extraction) — DONE_LOCAL
+
+- `recoverpy/__init__.py` side-effect free; `cli.py` parses first, then
+  `bootstrap.py` (sole composition root) runs the terminal preflight, builds
+  environment advice through lazily imported platform modules and starts the
+  app; exit code propagated (console script `recoverpy.cli:main`).
+- Logger `recoverpy`, NullHandler by default, bounded in-memory ring for
+  `--debug`, no file; logs carry no query, path or exception message (V8-A12).
+- Redacted fatal boundary in `RecoverpyApp._handle_exception` (pinned
+  Textual 8.2.8 private hook, covered by `tests/unit/test_fatal_error.py`).
+- Moves: `lib/storage/block_device_{inventory,metadata}.py` →
+  `lib/platforms/linux/{inventory,device}.py` (behaviour unchanged, `fcntl`
+  imported on use). `text_processing` no longer touches devices;
+  `SearchParams` takes the block size explicitly (one metadata query per
+  search instead of two); `SearchResult` is a pure dataclass, Textual rows
+  are built by the widget.
+- Architecture guard copied unchanged to `scripts/qualification/` (SHA
+  `faa4afa5…`); selftest 44/44 in normal and `-O` mode. Remaining findings are
+  the exact debt listed in `ARCHITECTURE_DEBT.md`, enforced by
+  `tests/architecture/test_architecture_guard.py`.
+- Tests: 84 passed; reversed/shuffled order pass. Fresh-interpreter import
+  tests block fcntl/termios/ctypes/msvcrt/winreg/textual/rich.
+- CI (`0b26573`): Ubuntu 3.11–3.14 pass; macOS 15 3.11/3.14 pass (diagnostic);
+  Windows 2025 fails (diagnostic, legacy v2 route).
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
 |---|---|---|
 | V8-A14 order-dependent tests / vacuous assertion | R01 | DONE |
-| V8-A12 implicit debug FileHandler in temp dir | R02 | TODO |
-| import chain pulls `fcntl` / `geteuid` (Windows import failure) | R02 | TODO |
+| V8-A12 implicit debug FileHandler in temp dir | R02 | DONE |
+| import chain pulls `fcntl` / `geteuid` (Windows import failure) | R02 | DONE |
 | V8-A3/A4/A5 metadata not from the same handle, dir/FIFO accepted | R03 | TODO |
 | V8-A8/A9/A10, V12-A1/A2 stop, validation, converter hang, progress | R04 | TODO |
-| V8-A1/A2/A6/A7/A11/A13/A15 save, symlink, IDs, markup, paste, fatal | R05 | TODO |
+| V8-A15 fatal traceback with locals | R02 | DONE |
+| V8-A1/A2/A6/A7/A11/A13 save, symlink, IDs, markup, paste | R05 | TODO |

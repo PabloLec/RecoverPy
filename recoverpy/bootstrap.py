@@ -10,7 +10,7 @@ from __future__ import annotations
 import sys
 
 from recoverpy.lib.application.models import EnvironmentAdvice
-from recoverpy.log import logger
+from recoverpy.log.logger import configure, log
 
 TERMINAL_UNAVAILABLE_EXIT_CODE = 2
 
@@ -49,7 +49,7 @@ def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
 
 def launch(*, debug: bool) -> int:
     """Run the interactive application; return the process exit code."""
-    logger.configure(debug)
+    configure(debug)
 
     from recoverpy.lib.platforms import terminal
 
@@ -61,7 +61,7 @@ def launch(*, debug: bool) -> int:
         return TERMINAL_UNAVAILABLE_EXIT_CODE
 
     advice = environment_advice()
-    logger.log.info(
+    log.info(
         "bootstrap - platform=%s raw=%s elevated=%s",
         advice.platform,
         advice.raw_devices_supported,

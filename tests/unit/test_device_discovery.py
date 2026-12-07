@@ -1,6 +1,6 @@
 import pytest
 
-from recoverpy.lib.storage.block_device_inventory import (
+from recoverpy.lib.platforms.linux.inventory import (
     _IGNORED_PARTITION_TYPES, DeviceDiscoveryError, get_partitions)
 from tests.fixtures.mock_device_discovery import (UNFILTERED_PARTITION_COUNT,
                                                   VISIBLE_PARTITION_COUNT)
@@ -22,7 +22,7 @@ def test_get_partitions_unfiltered():
 
 def test_get_partitions_permission_error(mocker):
     mocker.patch(
-        "recoverpy.lib.storage.block_device_inventory._read_proc_mounts",
+        "recoverpy.lib.platforms.linux.inventory._read_proc_mounts",
         side_effect=PermissionError("permission denied"),
     )
 

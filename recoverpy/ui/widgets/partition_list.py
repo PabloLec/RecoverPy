@@ -5,7 +5,7 @@ from textual.content import Content
 from textual.message import Message
 from textual.widgets import Label, ListItem, ListView
 
-from recoverpy.lib.storage.block_device_inventory import (
+from recoverpy.lib.platforms.linux.inventory import (
     DeviceDiscoveryError,
     get_partitions,
 )

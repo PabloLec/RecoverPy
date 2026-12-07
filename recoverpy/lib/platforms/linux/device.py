@@ -1,6 +1,11 @@
-"""Low-level block device metadata access via Linux ioctl with safe fallbacks."""
+"""Low-level block device metadata access via Linux ioctl with safe fallbacks.
 
-import fcntl
+Legacy v2 path-based helpers, moved here unchanged in behaviour. They are
+replaced by the same-handle Linux backend in R06 (see docs/v3/LEDGER.md).
+`fcntl` is imported on use so importing this module never fails on systems
+without it while the v2 route is still wired into the UI.
+"""
+
 import os
 import stat
 import struct
@@ -118,12 +123,16 @@ def _get_file_fallback_info(path: str) -> DeviceInfo:
 
 
 def _ioctl_get_u32(fd: int, request: int) -> int:
+    import fcntl
+
     data = bytearray(4)
     fcntl.ioctl(fd, request, data, True)
     return struct.unpack("<I", data)[0]
 
 
 def _ioctl_get_u64(fd: int, request: int) -> int:
+    import fcntl
+
     data = bytearray(8)
     fcntl.ioctl(fd, request, data, True)
     return struct.unpack("<Q", data)[0]

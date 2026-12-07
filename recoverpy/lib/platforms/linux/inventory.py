@@ -1,4 +1,7 @@
-"""Linux block device and partition inventory discovery."""
+"""Linux block device and partition inventory discovery.
+
+Legacy v2 inventory, moved here unchanged in behaviour; reworked in R06.
+"""
 
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple

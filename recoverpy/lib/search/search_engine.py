@@ -15,7 +15,7 @@ from typing import Iterable, Optional
 
 from recoverpy.lib.search.binary_scanner import (ScanError, ScanHit,
                                                  iter_scan_hits)
-from recoverpy.lib.storage.block_device_metadata import get_device_info
+from recoverpy.lib.platforms.linux.device import get_device_info
 from recoverpy.lib.storage.byte_range_reader import (BlockExtractionError,
                                                      read_block)
 from recoverpy.lib.text.text_processing import decode_result, get_printable
@@ -36,7 +36,11 @@ _MULTILINE_VALIDATION_BLOCK_SPAN = 8
 
 class SearchEngine:
     def __init__(self, partition: str, searched_string: str):
-        self.search_params = SearchParams(partition, searched_string)
+        # One metadata query: it provides both the size and the block size.
+        device_info = get_device_info(partition)
+        self.search_params = SearchParams(
+            partition, searched_string, device_info.logical_sector_size
+        )
         self.search_progress = SearchProgress()
         self.formatted_results_queue: AsyncQueue[SearchResult] = AsyncQueue()
         # Bounded queue enforces backpressure from producer to converter so
@@ -45,7 +49,6 @@ class SearchEngine:
             maxsize=_RAW_HITS_QUEUE_MAXSIZE
         )
 
-        device_info = get_device_info(partition)
         self._source_size_bytes = max(1, device_info.size_bytes)
         self._stop_event = Event()
         self._pause_event = Event()
@@ -194,11 +197,6 @@ class SearchEngine:
 
             preview_line = self._format_preview(hit.preview)
             search_result = SearchResult(preview_line, inode=inode)
-            search_result.css_class = (
-                "search-result-odd"
-                if self.search_progress.result_count % 2 == 0
-                else "search-result-even"
-            )
 
             loop.run_until_complete(self.formatted_results_queue.put(search_result))
             self.search_progress.result_count += 1

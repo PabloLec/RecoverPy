@@ -4,7 +4,7 @@ import pytest
 from textual.widgets import DirectoryTree
 
 from recoverpy.ui.app import RecoverpyApp
-from recoverpy.lib.storage.block_device_metadata import DeviceInfo
+from recoverpy.lib.platforms.linux.device import DeviceInfo
 from tests.conftest import TEST_BLOCK_SIZE
 from tests.fixtures.mock_device_discovery import (UNFILTERED_PARTITION_COUNT,
                                                   VISIBLE_PARTITION_COUNT)
@@ -144,13 +144,14 @@ async def test_full_workflow(mocker, tmp_path: Path):
             await pilot.pause()
 
             assert item.highlighted is True
-            assert pilot.app.screen._get_selected_search_result().list_item == item
+            result_list = pilot.app.screen._search_result_list
+            assert result_list.list_item_at(result_list.get_index()) == item
 
         # Test open result
         select_item = pilot.app.screen._search_result_list.highlighted_child
         assert select_item is not None
         select_search_result = pilot.app.screen._get_selected_search_result()
-        assert select_search_result.list_item == select_item
+        assert select_item.id == f"search-result-{select_search_result.inode}"
 
         await pilot.press("o")
         await pilot.pause()

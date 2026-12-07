@@ -26,7 +26,7 @@ from textual.widgets import (
 )
 
 from recoverpy.lib.search.search_engine import SearchEngine
-from recoverpy.lib.storage.block_device_metadata import DeviceIOError
+from recoverpy.lib.platforms.linux.device import DeviceIOError
 from recoverpy.log.logger import error_tag, log
 from recoverpy.models.search_result import SearchResult
 from recoverpy.ui import motion

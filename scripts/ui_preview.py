@@ -10,7 +10,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -19,15 +19,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.pop("NO_COLOR", None)
 os.environ["COLORTERM"] = "truecolor"
 
-if not hasattr(os, "geteuid"):  # Windows
-    os.geteuid = lambda: 0  # type: ignore[attr-defined]
-for _linux_only in ("fcntl",):
-    try:
-        __import__(_linux_only)
-    except ModuleNotFoundError:
-        sys.modules[_linux_only] = MagicMock()
-
-from recoverpy.lib.storage.block_device_metadata import DeviceInfo  # noqa: E402
+from recoverpy.lib.platforms.linux.device import DeviceInfo  # noqa: E402
 from tests.fixtures import (mock_block_reader, mock_device_discovery,  # noqa: E402
                             mock_scan_hits)
 
@@ -45,13 +37,10 @@ PATCHES = {
     "recoverpy.lib.search.search_engine.read_block": dict(side_effect=mock_block_reader.mock_read_block_output),
     "recoverpy.lib.search.search_engine.get_device_info": dict(return_value=DEVICE),
     "recoverpy.ui.screens.screen_result.read_block": dict(side_effect=mock_block_reader.mock_read_block_output),
-    "recoverpy.lib.storage.block_device_inventory._read_proc_mounts": dict(return_value=mock_device_discovery.MOCK_PROC_MOUNTS),
-    "recoverpy.lib.storage.block_device_inventory._read_proc_partition_sizes": dict(return_value=mock_device_discovery.MOCK_PROC_PARTITION_SIZES),
-    "recoverpy.lib.storage.block_device_inventory._list_block_devices": dict(return_value=mock_device_discovery.MOCK_BLOCK_DEVICES),
-    "recoverpy.lib.storage.block_device_inventory._read_device_type": dict(side_effect=mock_device_discovery.mock_read_device_type),
-    "recoverpy.models.search_params.get_block_size": dict(new=MagicMock(return_value=BLOCK)),
-    "recoverpy.lib.env_check._is_user_root": dict(new=MagicMock(return_value=True)),
-    "recoverpy.lib.env_check._is_linux": dict(new=MagicMock(return_value=True)),
+    "recoverpy.lib.platforms.linux.inventory._read_proc_mounts": dict(return_value=mock_device_discovery.MOCK_PROC_MOUNTS),
+    "recoverpy.lib.platforms.linux.inventory._read_proc_partition_sizes": dict(return_value=mock_device_discovery.MOCK_PROC_PARTITION_SIZES),
+    "recoverpy.lib.platforms.linux.inventory._list_block_devices": dict(return_value=mock_device_discovery.MOCK_BLOCK_DEVICES),
+    "recoverpy.lib.platforms.linux.inventory._read_device_type": dict(side_effect=mock_device_discovery.mock_read_device_type),
 }
 
 

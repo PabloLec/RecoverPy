@@ -1,9 +1,8 @@
-from unittest.mock import MagicMock
 
 import pytest
 
 from recoverpy.lib.search.search_engine import SearchEngine
-from recoverpy.lib.storage.block_device_metadata import DeviceInfo
+from recoverpy.lib.platforms.linux.device import DeviceInfo
 
 from .fixtures import mock_block_reader, mock_device_discovery, mock_scan_hits
 
@@ -38,24 +37,20 @@ def system_calls_mock(mocker):
         side_effect=mock_block_reader.mock_read_block_output,
     )
     mocker.patch(
-        "recoverpy.lib.storage.block_device_inventory._read_proc_mounts",
+        "recoverpy.lib.platforms.linux.inventory._read_proc_mounts",
         return_value=mock_device_discovery.MOCK_PROC_MOUNTS,
     )
     mocker.patch(
-        "recoverpy.lib.storage.block_device_inventory._read_proc_partition_sizes",
+        "recoverpy.lib.platforms.linux.inventory._read_proc_partition_sizes",
         return_value=mock_device_discovery.MOCK_PROC_PARTITION_SIZES,
     )
     mocker.patch(
-        "recoverpy.lib.storage.block_device_inventory._list_block_devices",
+        "recoverpy.lib.platforms.linux.inventory._list_block_devices",
         return_value=mock_device_discovery.MOCK_BLOCK_DEVICES,
     )
     mocker.patch(
-        "recoverpy.lib.storage.block_device_inventory._read_device_type",
+        "recoverpy.lib.platforms.linux.inventory._read_device_type",
         side_effect=mock_device_discovery.mock_read_device_type,
-    )
-    mocker.patch(
-        "recoverpy.models.search_params.get_block_size",
-        MagicMock(return_value=TEST_BLOCK_SIZE),
     )
 
 

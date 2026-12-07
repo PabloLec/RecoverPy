@@ -4,7 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from recoverpy.lib.storage.block_device_metadata import (
+# Linux adapter tests patch fcntl.ioctl: skip where fcntl does not exist.
+pytest.importorskip("fcntl")
+
+from recoverpy.lib.platforms.linux.device import (
     BLKGETSIZE64, BLKPBSZGET, BLKROGET, BLKSSZGET, DeviceIOError,
     get_device_info, get_logical_block_size)
 

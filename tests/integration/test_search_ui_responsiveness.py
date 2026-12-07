@@ -5,7 +5,7 @@ import pytest
 
 from recoverpy.ui.app import RecoverpyApp
 from recoverpy.lib.search.binary_scanner import ScanHit
-from recoverpy.lib.storage.block_device_metadata import DeviceInfo
+from recoverpy.lib.platforms.linux.device import DeviceInfo
 from recoverpy.ui.screens.screen_params import ParamsScreen
 from tests.conftest import TEST_BLOCK_SIZE
 

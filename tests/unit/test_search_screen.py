@@ -2,7 +2,7 @@
 import pytest
 
 from recoverpy.ui.app import RecoverpyApp
-from recoverpy.lib.storage.block_device_metadata import DeviceIOError
+from recoverpy.lib.platforms.linux.device import DeviceIOError
 from recoverpy.ui.screens.screen_search import SearchScreen
 
 

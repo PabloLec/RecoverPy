@@ -1,8 +1,4 @@
-"""String and byte helpers used by search and rendering layers."""
-
-from re import findall
-
-from recoverpy.lib.storage.block_device_metadata import get_logical_block_size
+"""String and byte helpers used by search and rendering layers (pure)."""
 
 
 def decode_result(result: bytes) -> str:
@@ -10,13 +6,4 @@ def decode_result(result: bytes) -> str:
 
 
 def get_printable(result: str) -> str:
-    return "".join(([c for c in result.replace("\n", " ") if c.isprintable()]))
-
-
-def get_block_size(partition: str) -> int:
-    return get_logical_block_size(partition)
-
-
-def get_inode(string: str) -> int:
-    match = findall(r"^(\d+):", string)
-    return int(match[0])
+    return "".join([c for c in result.replace("\n", " ") if c.isprintable()])
