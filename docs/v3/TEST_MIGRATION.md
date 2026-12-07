@@ -28,8 +28,8 @@ Status: `v2` = still the v2 test, `v3` = replaced (new node IDs listed).
 | unit/test_result_screen (4 tests) | R05 | v2 | |
 | unit/test_save_screen::check_action_disables_save_without_saver | R05 | v2 | |
 | unit/test_saver (6 tests; save_no_path *inverted*: no cwd default) | R05 | v2 | |
-| unit/test_scanner (4 tests) | R04 | v2 | |
-| unit/test_search_engine (9 tests) | R04 | v2 | |
+| unit/test_scanner (4 tests) | R04 | v3 (v2 kept until R05) | unit/search/test_scanner (oracle, tail, empty, boundaries, short window, checkpoint) |
+| unit/test_search_engine (9 tests) | R04 | v3 (v2 kept until R05) | unit/search/test_engine, test_result_pipe, application/test_controller (query, progress only at COMPLETED, bounded queue, stop/pause) |
 | unit/test_search_screen (3 tests) | R05 | v2 | |
 
 ## R01 changes (suite independence, V8-A14)

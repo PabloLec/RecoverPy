@@ -165,3 +165,31 @@ def test_health_state_stays_readable_while_an_observation_blocks():
     assert not reader.is_alive()
     release.set()
     checker.join(TIMEOUT)
+
+
+def test_waiting_roles_alternate_instead_of_starving():
+    transport = FakeTransport()
+    source = _session(transport)
+    order: list[str] = []
+    gate = threading.Event()
+    hold = source.lease("scan")
+    hold.__enter__()  # the scan owns the transport
+
+    def worker(role):
+        gate.wait(TIMEOUT)
+        with source.lease(role):
+            order.append(role)
+
+    preview = threading.Thread(target=worker, args=("preview",))
+    scan = threading.Thread(target=worker, args=("scan",))
+    preview.start()
+    scan.start()
+    gate.set()
+    # Both roles are now waiting; the scan just released after itself.
+    deadline = threading.Event()
+    while source._waiting["preview"] + source._waiting["scan"] < 2 and not deadline.wait(0.01):
+        pass
+    hold.__exit__(None, None, None)
+    preview.join(TIMEOUT)
+    scan.join(TIMEOUT)
+    assert order == ["preview", "scan"]

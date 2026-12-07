@@ -12,21 +12,37 @@ from collections.abc import Mapping
 from itertools import count
 from threading import Lock
 
-from recoverpy.lib.storage.contracts import OpenedTransport, StorageBackend
+from recoverpy.lib.storage.contracts import (
+    OpenedTransport,
+    PathDescriber,
+    StorageBackend,
+)
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
 from recoverpy.lib.storage.models import DiscoveryReport, OpenedInfo, SourceDescriptor
 from recoverpy.lib.storage.session import OpenedSource
 
 
 class StorageService:
-    def __init__(self, backends: Mapping[str, StorageBackend]) -> None:
+    def __init__(
+        self,
+        backends: Mapping[str, StorageBackend],
+        *,
+        image_backend: PathDescriber | None = None,
+    ) -> None:
         self._backends = dict(backends)
+        self._image_backend = image_backend
         self._session_ids = count(1)
         self._ids_lock = Lock()
 
     @property
     def backend_names(self) -> tuple[str, ...]:
         return tuple(self._backends)
+
+    def describe_image(self, path: str, generation: int) -> SourceDescriptor:
+        """Descriptor for an image path typed by the user (no I/O)."""
+        if self._image_backend is None:
+            raise StorageError(ErrorKind.UNSUPPORTED_SOURCE, Stage.DISCOVER, detail="no images")
+        return self._image_backend.describe(path, generation)
 
     def discover(self, generation: int) -> DiscoveryReport:
         """Merge every discovering backend; one failing backend is reported,

@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
+
+from recoverpy.lib.export.models import SelectionSummary
+from recoverpy.lib.search.capture import HitComparison
+from recoverpy.lib.search.models import RunSnapshot
+from recoverpy.lib.storage.errors import StorageError
+from recoverpy.lib.storage.models import HealthState, OpenedInfo
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,3 +23,50 @@ class EnvironmentAdvice:
     platform: str
     raw_devices_supported: bool
     elevated: bool | None
+
+
+class SourcePhase(Enum):
+    """Lifecycle of the opened source, independent from any search run."""
+
+    EMPTY = "no source"
+    OPENING = "opening"
+    OPEN = "open"
+    CLOSING = "closing"
+    FAILED = "open failed"
+
+
+@dataclass(frozen=True, slots=True)
+class Preview:
+    """Bytes of one display block, read after the user navigated to it."""
+
+    ticket: int
+    session_id: int
+    source_id: str
+    block_index: int
+    offset: int
+    data: bytes
+    # Set when the preview was opened from a hit: historical vs current bytes.
+    comparison: HitComparison | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ControllerSnapshot:
+    phase: SourcePhase
+    generation: int
+    source: OpenedInfo | None
+    health: HealthState | None
+    run: RunSnapshot | None
+    preview: Preview | None
+    preview_pending: bool
+    selection: SelectionSummary
+    open_error: StorageError | None = None
+    preview_error: StorageError | None = None
+    close_error: StorageError | None = None
+
+    @property
+    def can_search(self) -> bool:
+        return (
+            self.phase is SourcePhase.OPEN
+            and self.health is HealthState.VALID
+            and (self.run is None or self.run.state.terminal)
+        )

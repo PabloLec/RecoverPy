@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from threading import Condition
@@ -28,6 +29,9 @@ _HEALTH_ERRORS = {
     HealthState.SOURCE_REMOVED: ErrorKind.SOURCE_REMOVED,
     HealthState.PROOF_LOST: ErrorKind.PROOF_LOST,
 }
+
+ROLE_SCAN = "scan"
+ROLE_PREVIEW = "preview"
 
 _INVALIDATION_STATES = {
     ErrorKind.NO_MEDIA: HealthState.SOURCE_REMOVED,
@@ -53,6 +57,8 @@ class OpenedSource:
         self._health = HealthMonitor(info.baseline, transport.observe, clock=clock)
         self._cv = Condition()
         self._busy = False
+        self._waiting: Counter[str] = Counter()
+        self._last_role: str | None = None
         self._closing = False
         self._close_started = False
         self._closed = False
@@ -91,33 +97,64 @@ class OpenedSource:
         if state is not HealthState.VALID:
             raise StorageError(_HEALTH_ERRORS[state], Stage.IDENTITY)
 
+    def _may_enter(self, role: str) -> bool:
+        if self._closing:
+            return True
+        if self._busy:
+            return False
+        # Alternate when another role is also waiting: a scan chaining
+        # windows cannot starve a preview, and vice versa.
+        contenders = sum(1 for count in self._waiting.values() if count)
+        return contenders <= 1 or self._last_role != role
+
     @contextmanager
-    def lease(self) -> Generator[None]:
-        """Exclusive use of the transport for one operation (worker threads only)."""
+    def lease(self, role: str = ROLE_SCAN) -> Generator[None]:
+        """Exclusive use of the transport for one operation (worker threads only).
+
+        Never held across a pause, a result admission or a UI callback.
+        """
         with self._cv:
-            self._cv.wait_for(lambda: self._closing or not self._busy)
-            self._raise_if_unusable()
-            self._busy = True
+            self._waiting[role] += 1
+            try:
+                self._cv.wait_for(lambda: self._may_enter(role))
+                self._raise_if_unusable()
+                self._busy = True
+            finally:
+                self._waiting[role] -= 1
+                self._cv.notify_all()
         try:
             yield
         finally:
             with self._cv:
                 self._busy = False
+                self._last_role = role
                 self._cv.notify_all()
 
     # ------------------------------------------------------------------ reads
     def read_at(
-        self, offset: int, length: int, checkpoint: Checkpoint = no_checkpoint
+        self,
+        offset: int,
+        length: int,
+        checkpoint: Checkpoint = no_checkpoint,
+        *,
+        role: str = ROLE_SCAN,
     ) -> bytes:
-        return self._read(offset, length, exact=False, checkpoint=checkpoint)
+        return self._read(offset, length, exact=False, checkpoint=checkpoint, role=role)
 
     def read_exact(
-        self, offset: int, length: int, checkpoint: Checkpoint = no_checkpoint
+        self,
+        offset: int,
+        length: int,
+        checkpoint: Checkpoint = no_checkpoint,
+        *,
+        role: str = ROLE_SCAN,
     ) -> bytes:
-        return self._read(offset, length, exact=True, checkpoint=checkpoint)
+        return self._read(offset, length, exact=True, checkpoint=checkpoint, role=role)
 
-    def _read(self, offset: int, length: int, *, exact: bool, checkpoint: Checkpoint) -> bytes:
-        with self.lease():
+    def _read(
+        self, offset: int, length: int, *, exact: bool, checkpoint: Checkpoint, role: str
+    ) -> bytes:
+        with self.lease(role):
             try:
                 data = read_view(
                     self._info.view,
@@ -143,10 +180,10 @@ class OpenedSource:
                 raise StorageError(_HEALTH_ERRORS[state], Stage.IDENTITY, offset=offset)
             return data
 
-    def check_health(self) -> HealthState:
+    def check_health(self, *, role: str = ROLE_SCAN) -> HealthState:
         """Forced health check at a workflow frontier (under the lease)."""
         try:
-            with self.lease():
+            with self.lease(role):
                 return self._observe_and_record()
         except StorageError:
             return self.health

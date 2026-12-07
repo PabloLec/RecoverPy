@@ -1,0 +1,111 @@
+"""Search domain models (reference §16.4, §20.5)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+from recoverpy.lib.storage.errors import StorageError
+
+HIT_ACCOUNTING_OVERHEAD = 192
+MAX_PREVIEW_BYTES = 4096
+
+
+@dataclass(frozen=True, slots=True)
+class Hit:
+    """First accepted match of a display block.
+
+    `preview` is the exact bytes [preview_offset, preview_offset + len) read
+    during the scan; it is a historical capture, never re-read.
+    """
+
+    offset: int
+    block_index: int
+    preview_offset: int
+    preview: bytes
+
+    @property
+    def cost(self) -> int:
+        """Accounting cost for the retention budget (not an exact RSS)."""
+        return HIT_ACCOUNTING_OVERHEAD + len(self.preview)
+
+
+@dataclass(frozen=True, slots=True)
+class ScanSettings:
+    chunk_size: int = 1 << 20
+    preview_before: int = 256
+    preview_after: int = 256
+    preview_cap: int = 512
+
+    def __post_init__(self) -> None:
+        if type(self.chunk_size) is not int or not 0 < self.chunk_size <= 16 << 20:
+            raise ValueError("chunk_size")
+        values = (self.preview_before, self.preview_after, self.preview_cap)
+        if any(type(v) is not int or v < 0 for v in values):
+            raise ValueError("preview bounds")
+        if self.preview_cap > MAX_PREVIEW_BYTES:
+            raise ValueError("preview_cap")
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionBudget:
+    max_items: int = 50_000
+    max_bytes: int = 32 << 20
+    queue_size: int = 256
+
+    def __post_init__(self) -> None:
+        values = (self.max_items, self.max_bytes, self.queue_size)
+        if any(type(v) is not int or v <= 0 for v in values):
+            raise ValueError("budget")
+
+
+class ScanState(Enum):
+    RUNNING = "running"
+    PAUSING = "pausing"
+    PAUSED = "paused"
+    PAUSED_LIMIT = "paused (result limit)"
+    CANCELLING = "stopping"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+
+    @property
+    def terminal(self) -> bool:
+        return self in _TERMINAL
+
+
+_TERMINAL = frozenset({ScanState.COMPLETED, ScanState.CANCELLED, ScanState.FAILED})
+
+
+@dataclass(frozen=True, slots=True)
+class ResultCounters:
+    """`admitted == discarded + retained + queued` at every snapshot."""
+
+    admitted: int
+    discarded: int
+    retained: int
+    queued: int
+
+
+@dataclass(frozen=True, slots=True)
+class ResultPage:
+    retention_epoch: int
+    number: int
+    rows: tuple[Hit, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RunSnapshot:
+    run_id: int
+    session_id: int
+    state: ScanState
+    frontier: int
+    size: int
+    progress: int
+    counters: ResultCounters
+    retention_epoch: int
+    error: StorageError | None = None
+
+    @property
+    def limit_reached(self) -> bool:
+        return self.state is ScanState.PAUSED_LIMIT

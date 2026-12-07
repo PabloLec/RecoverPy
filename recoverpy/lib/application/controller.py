@@ -1,0 +1,403 @@
+"""Headless application controller (reference §16.4, §26.2, §30.3).
+
+Ownership is per controller, not per screen. Every public method is
+non-blocking and meant for the UI thread: native opens, reads, joins and the
+source close all run on owned, non-daemon workers. The UI learns about
+progress only through `poll()`, which returns an immutable snapshot.
+
+Ownership chain for one source:
+OpenHandoff (until claim) -> controller (session, run, preview worker) ->
+one closer thread that waits for the run and the preview worker to really
+return, then closes the transport exactly once.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from itertools import count
+from threading import Event, Thread
+
+from recoverpy.lib.application.models import ControllerSnapshot, Preview, SourcePhase
+from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
+from recoverpy.lib.export.models import AddResult, SelectedBlock
+from recoverpy.lib.export.selection import Selection
+from recoverpy.lib.search.capture import Capture, compare_hit
+from recoverpy.lib.search.engine import ScanCancelled, ScanRun
+from recoverpy.lib.search.models import (
+    Hit,
+    ResultPage,
+    RetentionBudget,
+    RunSnapshot,
+    ScanSettings,
+    ScanState,
+)
+from recoverpy.lib.search.query import SearchQuery, parse_query
+from recoverpy.lib.storage.errors import StorageError
+from recoverpy.lib.storage.models import HealthState
+from recoverpy.lib.storage.service import StorageService
+from recoverpy.lib.storage.session import ROLE_PREVIEW, OpenedSource
+
+
+@dataclass(frozen=True, slots=True)
+class _PreviewRequest:
+    source: OpenedSource
+    block_index: int
+    hit: Hit | None
+    anchor: bytes | None
+
+
+def _read_preview(request: _PreviewRequest, stop: Event) -> Preview:
+    def cancel_check() -> None:
+        if stop.is_set():
+            raise ScanCancelled
+
+    info = request.source.info
+    offset = request.block_index * info.display_block_size
+    data = request.source.read_at(
+        offset, info.display_block_size, cancel_check, role=ROLE_PREVIEW
+    )
+    comparison = None
+    if request.hit is not None and request.anchor is not None:
+        comparison = compare_hit(request.hit, request.anchor, Capture(offset, data))
+    return Preview(
+        ticket=0,
+        session_id=info.session_id,
+        source_id=info.source_id,
+        block_index=request.block_index,
+        offset=offset,
+        data=data,
+        comparison=comparison,
+    )
+
+
+class _Closer:
+    """Waits for every owner of a session to return, then closes it once."""
+
+    def __init__(
+        self,
+        *,
+        handoff: OpenHandoff[OpenedSource] | None,
+        source: OpenedSource | None,
+        run: ScanRun | None,
+        preview: LatestWorker[_PreviewRequest, Preview] | None,
+        thread_factory: Callable[..., Thread],
+    ) -> None:
+        self._handoff = handoff
+        self._source = source
+        self._run = run
+        self._preview = preview
+        self.error: StorageError | None = None
+        self._thread = thread_factory(target=self._close, name="recoverpy-close", daemon=False)
+        self._thread.start()
+
+    def _close(self) -> None:
+        if self._handoff is not None:
+            self._handoff.join()
+            self.error = self._handoff.close_error
+        if self._run is not None:
+            self._run.join()
+        if self._preview is not None:
+            self._preview.join()
+        if self._source is not None:
+            self._source.finish_close()
+            self.error = self._source.close_error
+
+    @property
+    def done(self) -> bool:
+        return not self._thread.is_alive()
+
+    def join(self, timeout: float | None = None) -> bool:
+        self._thread.join(timeout)
+        return self.done
+
+
+def _close_opened(source: OpenedSource) -> None:
+    source.request_close()
+    source.finish_close()
+
+
+class Controller:
+    def __init__(
+        self,
+        storage: StorageService,
+        *,
+        settings: ScanSettings | None = None,
+        budget: RetentionBudget | None = None,
+        thread_factory: Callable[..., Thread] = Thread,
+    ) -> None:
+        self._storage = storage
+        self._settings = settings or ScanSettings()
+        self._budget = budget or RetentionBudget()
+        self._thread_factory = thread_factory
+        self._phase = SourcePhase.EMPTY
+        self._generation = 0
+        self._run_ids = count(1)
+        self._handoff: OpenHandoff[OpenedSource] | None = None
+        self._source: OpenedSource | None = None
+        self._run: ScanRun | None = None
+        self._run_snapshot: RunSnapshot | None = None
+        self._preview_worker: LatestWorker[_PreviewRequest, Preview] | None = None
+        self._nav_ticket: int | None = None
+        self._preview: Preview | None = None
+        self._preview_error: StorageError | None = None
+        self._closer: _Closer | None = None
+        self._open_error: StorageError | None = None
+        self._close_error: StorageError | None = None
+        self._shutdown = False
+        self.selection = Selection()
+
+    # ------------------------------------------------------------------ source
+    def open_image(self, path: str) -> bool:
+        """Start opening an image file; False if another source is active."""
+        if self._shutdown or self._phase not in (SourcePhase.EMPTY, SourcePhase.FAILED):
+            return False
+        self._generation += 1
+        self._open_error = self._close_error = None
+        try:
+            descriptor = self._storage.describe_image(path, self._generation)
+        except StorageError as error:
+            self._phase, self._open_error = SourcePhase.FAILED, error
+            return False
+        storage = self._storage
+        self._handoff = OpenHandoff(
+            lambda: storage.open(descriptor),
+            _close_opened,
+            thread_factory=self._thread_factory,
+        )
+        self._phase = SourcePhase.OPENING
+        return True
+
+    def close_source(self) -> None:
+        """Non-blocking: stop everything, then close on a dedicated worker."""
+        if self._phase is SourcePhase.OPENING and self._handoff is not None:
+            self._handoff.abandon()
+            self._closer = _Closer(
+                handoff=self._handoff,
+                source=None,
+                run=None,
+                preview=None,
+                thread_factory=self._thread_factory,
+            )
+            self._handoff = None
+            self._phase = SourcePhase.CLOSING
+        elif self._phase is SourcePhase.OPEN and self._source is not None:
+            if self._run is not None:
+                self._run.stop()
+            if self._preview_worker is not None:
+                self._preview_worker.request_stop()
+            self._source.request_close()
+            self._closer = _Closer(
+                handoff=None,
+                source=self._source,
+                run=self._run,
+                preview=self._preview_worker,
+                thread_factory=self._thread_factory,
+            )
+            self._clear_navigation()
+            self._phase = SourcePhase.CLOSING
+        elif self._phase is SourcePhase.FAILED:
+            self._phase = SourcePhase.EMPTY
+
+    def shutdown(self) -> None:
+        """Refuse new work and close the current source (non-blocking)."""
+        self._shutdown = True
+        if self._run is not None:
+            self._run.stop()
+        self.close_source()
+
+    @property
+    def idle(self) -> bool:
+        """True once no owned worker is alive (safe to exit the process)."""
+        if self._phase in (SourcePhase.OPENING, SourcePhase.OPEN):
+            return False
+        return self._closer is None or self._closer.done
+
+    def wait_idle(self, timeout: float | None = None) -> bool:
+        """For an outer supervisor only (never the UI thread)."""
+        closer = self._closer
+        return closer is None or closer.join(timeout)
+
+    # ------------------------------------------------------------------ search
+    def start_search(self, text: str) -> bool:
+        """Parse and start a search. Raises QueryError for an invalid query."""
+        query: SearchQuery = parse_query(text)
+        source = self._source
+        if self._phase is not SourcePhase.OPEN or source is None or self._shutdown:
+            return False
+        if source.health is not HealthState.VALID:
+            return False
+        if self._run is not None and (self._run.thread_alive or not self._run_terminal()):
+            return False
+        self._run = ScanRun(
+            source,
+            query,
+            run_id=next(self._run_ids),
+            settings=self._settings,
+            budget=self._budget,
+            thread_factory=self._thread_factory,
+        )
+        self._run_snapshot = None
+        self._run.start()
+        return True
+
+    def _run_terminal(self) -> bool:
+        return self._run_snapshot is not None and self._run_snapshot.state.terminal
+
+    def pause(self) -> None:
+        if self._run is not None:
+            self._run.pause()
+
+    def resume(self) -> None:
+        if self._run is not None:
+            self._run.resume()
+
+    def stop(self) -> None:
+        if self._run is not None:
+            self._run.stop()
+
+    def release_results(self, retention_epoch: int) -> bool:
+        """Release the displayed lot after explicit user confirmation."""
+        if self._run is None:
+            return False
+        return self._run.pipe.discard_lot(retention_epoch, confirmed=True)
+
+    def page(self, number: int, page_size: int = 200) -> ResultPage | None:
+        return None if self._run is None else self._run.pipe.page(number, page_size)
+
+    # -------------------------------------------------------------- navigation
+    def request_preview(self, block_index: int, hit: Hit | None = None) -> int | None:
+        """Ask for one block; only the latest request is served."""
+        source, worker = self._source, self._preview_worker
+        if self._phase is not SourcePhase.OPEN or source is None or worker is None:
+            return None
+        if source.health is not HealthState.VALID:
+            return None
+        if type(block_index) is not int or not 0 <= block_index < source.info.block_count():
+            return None
+        if self._run is not None and self._run.pipe.stop_requested and self._run.thread_alive:
+            return None  # a stopped scan must really return before new reads
+        anchor = self._run.query.anchor if self._run is not None and hit is not None else None
+        ticket = worker.submit(_PreviewRequest(source, block_index, hit, anchor))
+        self._nav_ticket, self._preview, self._preview_error = ticket, None, None
+        return ticket
+
+    def add_preview_to_selection(self, *, replace: bool = False) -> AddResult:
+        preview, source = self._preview, self._source
+        if preview is None or source is None or source.health is not HealthState.VALID:
+            return AddResult.UNAVAILABLE
+        if preview.session_id != source.info.session_id:
+            return AddResult.UNAVAILABLE
+        block = SelectedBlock(
+            session_id=preview.session_id,
+            source_id=preview.source_id,
+            block_index=preview.block_index,
+            offset=preview.offset,
+            data=preview.data,
+        )
+        return self.selection.add(block, replace=replace)
+
+    def _clear_navigation(self) -> None:
+        self._nav_ticket = None
+        self._preview = None
+        self._preview_error = None
+
+    # -------------------------------------------------------------------- poll
+    def poll(self) -> ControllerSnapshot:
+        """Advance owned state machines without blocking (UI timer)."""
+        self._poll_opening()
+        self._poll_closing()
+        source = self._source
+        health = source.health if source is not None else None
+        if self._run is not None:
+            if health is not None and health is not HealthState.VALID:
+                self._run.stop()
+            self._run_snapshot = self._run.poll()
+        if health is not None and health is not HealthState.VALID:
+            # Health is published before (and regardless of) preview freshness.
+            if self._preview_worker is not None:
+                self._preview_worker.invalidate()
+            self._clear_navigation()
+        self._poll_preview()
+        worker = self._preview_worker
+        return ControllerSnapshot(
+            phase=self._phase,
+            generation=self._generation,
+            source=source.info if source is not None else None,
+            health=health,
+            run=self._run_snapshot,
+            preview=self._preview,
+            preview_pending=self._nav_ticket is not None and self._preview is None
+            and self._preview_error is None and worker is not None and worker.busy,
+            selection=self.selection.summary(),
+            open_error=self._open_error,
+            preview_error=self._preview_error,
+            close_error=self._close_error,
+        )
+
+    def _poll_opening(self) -> None:
+        handoff = self._handoff
+        if self._phase is not SourcePhase.OPENING or handoff is None:
+            return
+        state = handoff.state
+        if state is HandoffState.FAILED:
+            self._handoff = None
+            self._phase, self._open_error = SourcePhase.FAILED, handoff.error
+        elif state is HandoffState.READY:
+            source = handoff.claim()
+            self._handoff = None
+            if source is None:
+                return
+            self._source = source
+            self._phase = SourcePhase.OPEN
+            try:
+                self._preview_worker = LatestWorker(
+                    _read_preview, name="recoverpy-preview", thread_factory=self._thread_factory
+                )
+            except BaseException:
+                # The controller owns the session now: close it, never orphan it.
+                self.close_source()
+                raise
+
+    def _poll_closing(self) -> None:
+        closer = self._closer
+        if self._phase is not SourcePhase.CLOSING or closer is None or not closer.done:
+            return
+        self._close_error = closer.error
+        self._closer = None
+        self._source = None
+        self._preview_worker = None
+        self._phase = SourcePhase.EMPTY
+        if self._run_snapshot is not None and not self._run_snapshot.state.terminal:
+            self._run_snapshot = self._run.poll() if self._run is not None else None
+        self._run = None
+
+    def _poll_preview(self) -> None:
+        worker = self._preview_worker
+        if worker is None:
+            return
+        reply = worker.poll()
+        if reply is None or reply.ticket != self._nav_ticket:
+            return
+        if reply.error is not None:
+            self._preview_error = reply.error
+        elif reply.value is not None:
+            value = reply.value
+            self._preview = Preview(
+                ticket=reply.ticket,
+                session_id=value.session_id,
+                source_id=value.source_id,
+                block_index=value.block_index,
+                offset=value.offset,
+                data=value.data,
+                comparison=value.comparison,
+            )
+
+    # ------------------------------------------------------------------ status
+    @property
+    def phase(self) -> SourcePhase:
+        return self._phase
+
+    @property
+    def run_state(self) -> ScanState | None:
+        return None if self._run_snapshot is None else self._run_snapshot.state

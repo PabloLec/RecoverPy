@@ -13,6 +13,7 @@ from typing import Protocol
 from recoverpy.lib.storage.geometry import View
 from recoverpy.lib.storage.models import (
     DiscoveryReport,
+    HealthState,
     Observation,
     OpenedInfo,
     SourceDescriptor,
@@ -70,6 +71,12 @@ class StorageBackend(Protocol):
     def open(self, descriptor: SourceDescriptor) -> OpenedTransport: ...
 
 
+class PathDescriber(Protocol):
+    """Backend able to describe a user-designated path (image files)."""
+
+    def describe(self, path: str, generation: int) -> SourceDescriptor: ...
+
+
 class Reader(Protocol):
     """Positional reads relative to an opened source view, in bytes.
 
@@ -88,3 +95,12 @@ class Reader(Protocol):
     def read_exact(
         self, offset: int, length: int, checkpoint: Checkpoint = no_checkpoint
     ) -> bytes: ...
+
+
+class SourceSession(Reader, Protocol):
+    """An opened source as seen by search: reads plus media health."""
+
+    @property
+    def health(self) -> HealthState: ...
+
+    def check_health(self) -> HealthState: ...

@@ -99,6 +99,40 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   (ordinary runners), native qualification NOT RUN.
 - Not yet wired into the UI: the v2 route stays active until R05.
 
+## R04 — Engine and headless orchestration — DONE_LOCAL
+
+- `lib/search`: `query` (historical strip + splitlines semantics, UTF-8
+  strict anchor, 64 KiB / 256 lines limits, typed redacted `QueryError`),
+  `models` (Hit with exact preview offset, ScanSettings, RetentionBudget,
+  ScanState, RunSnapshot, pages), `scanner` (grouped exact scan: first hit
+  per display block, multi-line proximity on bytes in [gW, (g+2)W),
+  window frontier committed only after every pending hit was admitted),
+  `result_pipe` (items AND bytes budget over every reservation, atomic
+  admission under one Condition, PAUSED_LIMIT, confirmed lot release with
+  an epoch token, single stop/end linearization), `engine` (one non-daemon
+  producer per run, manual pause distinct from the limit, non-blocking stop,
+  forced health checks at start and end, admission guarded by the session
+  health, COMPLETED only on full coverage), `capture` (historical vs current
+  bytes on absolute intersections).
+- `lib/storage/session`: scan/preview leases alternate when both wait.
+- `lib/export`: `models` + `selection` (16 MiB / 32768 blocks, no mixing of
+  sources, explicit replace, refused Add purges nothing). No output yet.
+- `lib/application`: `workers` (OpenHandoff with a single closer, LatestWorker
+  coalescing previews), `controller` (non-blocking API, poll() snapshots,
+  close via one closer thread after the run and preview workers returned).
+- Search depends on `storage.contracts.SourceSession`, not on the session
+  class. The v3 engine lives in `scanner.py`/`engine.py` next to the v2
+  `binary_scanner.py`/`search_engine.py`, still used by the active UI;
+  the v2 modules are deleted and the names settled at the R05 cutover.
+- Tests: byte oracles (4 000 scanner cases, 5 000 capture cases), the 120
+  randomized result-pipe scenarios plus limit/queue cancellation and a 20 000
+  hit stress, ScanRun on real files (oracle, pause without lease, limit,
+  release, stop, read fault, unexpected exception, source change), workers,
+  and the headless controller route on a real image (open → search →
+  pause/resume → preview → Add → second search on the same handle → close,
+  open failure, close while opening, close during a limited scan, blocked
+  native read during close, invalidation). 237 tests, isolation checks pass.
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
@@ -107,6 +141,6 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 | V8-A12 implicit debug FileHandler in temp dir | R02 | DONE |
 | import chain pulls `fcntl` / `geteuid` (Windows import failure) | R02 | DONE |
 | V8-A3/A4/A5 metadata not from the same handle, dir/FIFO accepted | R03 | DONE (new reader; v2 path removed in R05/R06) |
-| V8-A8/A9/A10, V12-A1/A2 stop, validation, converter hang, progress | R04 | TODO |
+| V8-A8/A9/A10, V12-A1/A2 stop, validation, converter hang, progress | R04 | DONE in the v3 engine/controller (UI loop tests in R05) |
 | V8-A15 fatal traceback with locals | R02 | DONE |
 | V8-A1/A2/A6/A7/A11/A13 save, symlink, IDs, markup, paste | R05 | TODO |
