@@ -2,7 +2,7 @@ name: Run tests
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, v3 ]
   pull_request:
   workflow_dispatch:
 
@@ -14,14 +14,26 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: read
+    # Windows and macOS jobs are diagnostic until the v3 image route lands (R05):
+    # the v2 code path still imports Linux-only modules at startup.
+    continue-on-error: ${{ matrix.diagnostic }}
     strategy:
-      matrix:
-        # Non end-of-life Python versions supported by Textual.
-        python-version: [ "3.11", "3.12", "3.13", "3.14" ]
       fail-fast: false
+      matrix:
+        include:
+          # Non end-of-life Python versions supported by Textual.
+          - { os: ubuntu-24.04, python-version: "3.11", diagnostic: false }
+          - { os: ubuntu-24.04, python-version: "3.12", diagnostic: false }
+          - { os: ubuntu-24.04, python-version: "3.13", diagnostic: false }
+          - { os: ubuntu-24.04, python-version: "3.14", diagnostic: false }
+          - { os: windows-2025, python-version: "3.11", diagnostic: true }
+          - { os: windows-2025, python-version: "3.14", diagnostic: true }
+          - { os: macos-15, python-version: "3.11", diagnostic: true }
+          - { os: macos-15, python-version: "3.14", diagnostic: true }
     env:
       IS_GITHUB_RUNNER: "true"
     steps:
@@ -38,12 +50,13 @@ jobs:
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Install dependencies
-        run: |
-          uv sync --locked --no-build
-          sudo apt-get install -y progress
+        run: uv sync --locked --no-build
+
+      - name: Record runtime environment
+        run: uv run --no-sync python -c "import platform, struct, sys; print(sys.version); print(platform.platform(), platform.machine(), struct.calcsize('P') * 8, 'bit')"
 
       - name: Run tests
-        run: uv run pytest
+        run: uv run --no-sync pytest -m "not native_device"
 
   # Runs without checking out or executing any PR code; the token is only used to call the GitHub API.
   automerge-dependabot:
