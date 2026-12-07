@@ -1,4 +1,12 @@
+import sys
+
+import pytest
+
 from recoverpy.lib.storage.byte_range_reader import extract_range, read_range
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="v2 Linux-only reader, replaced by the v3 reader in R05"
+)
 
 
 def test_extract_range_from_fake_disk_image(tmp_path):

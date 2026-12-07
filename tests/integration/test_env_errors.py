@@ -1,7 +1,14 @@
+import sys
+
 import pytest
 
 from recoverpy.lib.application.models import EnvironmentAdvice
 from recoverpy.ui.app import RecoverpyApp
+
+v2_linux_only = pytest.mark.skipif(
+    sys.platform != "linux", reason="v2 Linux-only behaviour, replaced by the v3 route in R05"
+)
+
 
 LINUX_ROOT = EnvironmentAdvice(platform="linux", raw_devices_supported=True, elevated=True)
 
@@ -51,6 +58,7 @@ async def test_not_linux():
         assert p.app.screen.name == "params"
 
 
+@v2_linux_only
 @pytest.mark.asyncio
 async def test_multiple_errors():
     advice = EnvironmentAdvice(platform="darwin", raw_devices_supported=False, elevated=False)

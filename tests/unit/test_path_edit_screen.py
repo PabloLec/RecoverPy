@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -5,7 +6,13 @@ import pytest
 
 from recoverpy.ui.screens.screen_path_edit import PathEditScreen
 
+v2_linux_only = pytest.mark.skipif(
+    sys.platform != "linux", reason="v2 Linux-only behaviour, replaced by the v3 route in R05"
+)
 
+
+
+@v2_linux_only
 @pytest.mark.asyncio
 async def test_directory_selected_updates_current_selection() -> None:
     screen = PathEditScreen()

@@ -20,6 +20,9 @@ _GUARD = textwrap.dedent(
     from importlib.abc import MetaPathFinder
 
     BLOCKED = {blocked!r}
+    # Modules the interpreter itself loaded before any project code (Windows
+    # startup imports winreg, for instance) are not attributed to RecoverPy.
+    PRELOADED = {{m for m in sys.modules if m.partition(".")[0] in BLOCKED}}
 
     class Refuse(MetaPathFinder):
         def find_spec(self, name, path=None, target=None):
@@ -48,7 +51,7 @@ def test_import_package_and_cli_loads_no_native_or_ui_module(tmp_path):
     result = _run_guarded(
         """
         import recoverpy, recoverpy.cli, recoverpy.__main__, recoverpy.log.logger
-        loaded = sorted(m for m in sys.modules if m.partition(".")[0] in BLOCKED)
+        loaded = sorted(m for m in sys.modules if m.partition(".")[0] in BLOCKED and m not in PRELOADED)
         assert not loaded, loaded
         print("ok")
         """,
@@ -69,7 +72,7 @@ def test_help_and_version_need_no_ui_backend_or_write(tmp_path, flag):
             code = exit_.code
         else:
             code = "no exit"
-        loaded = sorted(m for m in sys.modules if m.partition(".")[0] in BLOCKED)
+        loaded = sorted(m for m in sys.modules if m.partition(".")[0] in BLOCKED and m not in PRELOADED)
         assert not loaded, loaded
         assert "recoverpy.bootstrap" not in sys.modules
         raise SystemExit(code)

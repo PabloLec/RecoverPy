@@ -1,6 +1,13 @@
+import sys
 from threading import Event
 
+import pytest
+
 from recoverpy.lib.search.binary_scanner import iter_scan_hits
+
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="v2 Linux-only reader, replaced by the v3 reader in R05"
+)
 
 
 def test_scan_offsets_are_exact(tmp_path):
