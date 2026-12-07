@@ -18,9 +18,9 @@ async def test_directory_selected_updates_current_selection() -> None:
 
 
 @pytest.mark.asyncio
-async def test_file_selected_keeps_directory_only_and_notifies(session_mocker) -> None:
+async def test_file_selected_keeps_directory_only_and_notifies(mocker) -> None:
     screen = PathEditScreen()
-    notify_mock = session_mocker.patch.object(screen, "notify")
+    notify_mock = mocker.patch.object(screen, "notify")
     event = SimpleNamespace(path=Path("/tmp/file.txt"), stop=lambda: None)
 
     await screen.on_directory_tree_file_selected(event)  # type: ignore[arg-type]

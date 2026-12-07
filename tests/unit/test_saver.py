@@ -1,5 +1,3 @@
-from os import chdir
-
 from recoverpy.lib.saver import Saver
 
 
@@ -55,8 +53,8 @@ def test_save(tmp_path):
         assert f.read().splitlines() == ["test0", "test1", "test2"]
 
 
-def test_save_no_path(tmp_path):
-    chdir(tmp_path)
+def test_save_no_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     saver = Saver()
 
     saver.add_result(1, "test1")

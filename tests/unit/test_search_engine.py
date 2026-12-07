@@ -19,41 +19,57 @@ def test_search_progress_before_search(search_engine):
     assert int(search_engine.search_progress.progress_percent) == 0
 
 
+async def _run_to_completion(engine) -> None:
+    """Start a search and wait until both v2 workers have really finished."""
+    await engine.start_search()
+    await assert_with_timeout(
+        lambda: not engine._scan_thread.is_alive()
+        and not engine._convert_thread.is_alive(),
+        "workers finished",
+        (engine._scan_thread, engine._convert_thread),
+    )
+
+
 @pytest.mark.asyncio
 async def test_start_search(search_engine):
     await search_engine.start_search()
     assert search_engine._scan_thread is not None
     assert search_engine._convert_thread is not None
+    search_engine.stop_search()
 
 
 @pytest.mark.asyncio
 async def test_search_progress_after_search(search_engine):
-    await assert_with_timeout(
-        lambda: search_engine.search_progress.result_count == SCAN_HIT_COUNT,
-        SCAN_HIT_COUNT,
-        search_engine.search_progress.result_count,
-    )
+    await _run_to_completion(search_engine)
+
+    assert search_engine.search_progress.result_count == SCAN_HIT_COUNT
     assert int(search_engine.search_progress.progress_percent) == 100
+    assert search_engine.search_progress.error_message is None
 
 
-def test_list_items_queue_size(search_engine):
+@pytest.mark.asyncio
+async def test_list_items_queue_size(search_engine):
+    await _run_to_completion(search_engine)
+
     assert search_engine.formatted_results_queue.qsize() == SCAN_HIT_COUNT
 
 
-def test_list_items_queue_content(search_engine):
+@pytest.mark.asyncio
+async def test_list_items_queue_content(search_engine):
+    await _run_to_completion(search_engine)
     expected_list_items = [
-        [1, "Lorem ipsum dolor sit amet, test consectetur adipiscing elit, sed do "],
-        [2, "Lorem ipsum dolor sit amet, test consectetur adipiscing elit, sed da "],
-        [3, "Lorem ipsum dolor sit amet, test consectetur adipiscing elit, sed du"],
+        (1, "Lorem ipsum dolor sit amet, test consectetur adipiscing elit, sed do "),
+        (2, "Lorem ipsum dolor sit amet, test consectetur adipiscing elit, sed da "),
+        (3, "Lorem ipsum dolor sit amet, test consectetur adipiscing elit, sed du"),
     ]
 
     results = []
     while not search_engine.formatted_results_queue.empty():
         results.append(search_engine.formatted_results_queue.get_nowait())
 
-    for i, result in enumerate(results):
-        assert expected_list_items[i][0] == result.inode
-        assert expected_list_items[i][1] == result.line
+    # Cardinality first: an empty queue must not make the comparison vacuous.
+    assert len(results) == len(expected_list_items)
+    assert [(result.inode, result.line) for result in results] == expected_list_items
 
 
 @pytest.mark.asyncio

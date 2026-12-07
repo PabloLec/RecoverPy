@@ -15,16 +15,16 @@ def test_check_action_disables_open_when_button_disabled() -> None:
 
 
 @pytest.mark.asyncio
-async def test_search_start_error_returns_to_params(session_mocker) -> None:
-    session_mocker.patch(
+async def test_search_start_error_returns_to_params(mocker) -> None:
+    mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
         MagicMock(return_value=True),
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.env_check._is_linux",
         MagicMock(return_value=True),
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.ui.screens.screen_search.SearchEngine",
         side_effect=DeviceIOError(
             "Cannot open /dev/sdb1", "Permission denied: cannot open /dev/sdb1 (run as root)."

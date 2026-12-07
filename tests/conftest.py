@@ -10,17 +10,20 @@ from .fixtures import mock_block_reader, mock_device_discovery, mock_scan_hits
 TEST_BLOCK_SIZE = 4096
 
 
-@pytest.fixture(scope="session", autouse=True)
-def system_calls_mock(session_mocker):
-    session_mocker.patch(
+# Legacy v2 boundary mocks. Function-scoped so a patch never leaks into another
+# test. Removed once the v3 image route drives the UI tests with real fixtures
+# (lots R05/R06, see docs/v3/LEDGER.md).
+@pytest.fixture(autouse=True)
+def system_calls_mock(mocker):
+    mocker.patch(
         "recoverpy.lib.search.search_engine.iter_scan_hits",
         new=mock_scan_hits.mock_iter_scan_hits,
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.search.search_engine.read_block",
         side_effect=mock_block_reader.mock_read_block_output,
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.search.search_engine.get_device_info",
         return_value=DeviceInfo(
             size_bytes=1024 * 1024,
@@ -30,80 +33,80 @@ def system_calls_mock(session_mocker):
             is_block_device=True,
         ),
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.ui.screens.screen_result.read_block",
         side_effect=mock_block_reader.mock_read_block_output,
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.storage.block_device_inventory._read_proc_mounts",
         return_value=mock_device_discovery.MOCK_PROC_MOUNTS,
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.storage.block_device_inventory._read_proc_partition_sizes",
         return_value=mock_device_discovery.MOCK_PROC_PARTITION_SIZES,
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.storage.block_device_inventory._list_block_devices",
         return_value=mock_device_discovery.MOCK_BLOCK_DEVICES,
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.storage.block_device_inventory._read_device_type",
         side_effect=mock_device_discovery.mock_read_device_type,
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.models.search_params.get_block_size",
         MagicMock(return_value=TEST_BLOCK_SIZE),
     )
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def search_engine():
     return SearchEngine(partition="/dev/sda1", searched_string="Lorem ipsum")
 
 
 @pytest.fixture
-def mock_root(session_mocker):
-    session_mocker.patch(
+def mock_root(mocker):
+    mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
         MagicMock(return_value=True),
     )
 
 
 @pytest.fixture
-def mock_not_root(session_mocker):
-    session_mocker.patch(
+def mock_not_root(mocker):
+    mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
         MagicMock(return_value=False),
     )
 
 
 @pytest.fixture
-def mock_valid_version(session_mocker):
-    session_mocker.patch(
+def mock_valid_version(mocker):
+    mocker.patch(
         "recoverpy.lib.env_check._is_version_supported",
         MagicMock(return_value=True),
     )
 
 
 @pytest.fixture
-def mock_invalid_version(session_mocker):
-    session_mocker.patch(
+def mock_invalid_version(mocker):
+    mocker.patch(
         "recoverpy.lib.env_check._is_version_supported",
         MagicMock(return_value=False),
     )
 
 
 @pytest.fixture
-def mock_linux(session_mocker):
-    session_mocker.patch(
+def mock_linux(mocker):
+    mocker.patch(
         "recoverpy.lib.env_check._is_linux",
         MagicMock(return_value=True),
     )
 
 
 @pytest.fixture
-def mock_not_linux(session_mocker):
-    session_mocker.patch(
+def mock_not_linux(mocker):
+    mocker.patch(
         "recoverpy.lib.env_check._is_linux",
         MagicMock(return_value=False),
     )

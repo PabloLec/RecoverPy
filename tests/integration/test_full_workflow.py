@@ -18,17 +18,18 @@ from tests.integration.helper import (
 
 
 @pytest.mark.asyncio
-async def test_full_workflow(session_mocker, tmp_path: Path):
+async def test_full_workflow(mocker, tmp_path: Path):
+    expected_save: dict[int, str] = {}
     # Apply patches
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.env_check._is_user_root",
         MagicMock(return_value=True),
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.env_check._is_linux",
         MagicMock(return_value=True),
     )
-    session_mocker.patch(
+    mocker.patch(
         "recoverpy.lib.search.search_engine.get_device_info",
         return_value=DeviceInfo(
             size_bytes=1024 * 1024,
@@ -194,7 +195,7 @@ async def test_full_workflow(session_mocker, tmp_path: Path):
         await pilot.pause()
 
         assert len(pilot.app.screen._saver._results) == 1
-        add_expected_save_result(pilot)
+        add_expected_save_result(pilot, expected_save)
 
         # Test select next result
         current_inode = pilot.app.screen._inode
@@ -223,7 +224,7 @@ async def test_full_workflow(session_mocker, tmp_path: Path):
         await pilot.pause()
 
         assert len(pilot.app.screen._saver._results) == 2
-        add_expected_save_result(pilot)
+        add_expected_save_result(pilot, expected_save)
 
         # Test select previous result
         previous_button = pilot.app.screen.query("#previous-button").only_one()
@@ -265,7 +266,7 @@ async def test_full_workflow(session_mocker, tmp_path: Path):
         await pilot.pause()
 
         assert len(pilot.app.screen._saver._results) == 3
-        add_expected_save_result(pilot)
+        add_expected_save_result(pilot, expected_save)
 
         # Test start save process
         await pilot.click("#save-button")
@@ -321,4 +322,4 @@ async def test_full_workflow(session_mocker, tmp_path: Path):
 
         with open(dir_files[0], "r") as f:
             result = f.read()
-            assert result == get_expected_save_result()
+            assert result == get_expected_save_result(expected_save)

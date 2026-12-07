@@ -40,11 +40,20 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   into `recoverpy/`.
 - Native qualification lane Q: NOT RUN (no attested fixture workflow yet).
 
+## R01 — Suite independence and characterisation — DONE_LOCAL
+
+- All fixtures function-scoped, no `session_mocker`; per-test state only
+  (details and the 57-objective map in `TEST_MIGRATION.md`).
+- `scripts/qualification/check_test_isolation.py`: 57/57 pass in isolation,
+  reversed and shuffled (seed 20261207).
+- The v2 tests still characterise v2 behaviour; bug inversions happen in the
+  lot that fixes each bug, not here.
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
 |---|---|---|
-| V8-A14 order-dependent tests / vacuous assertion | R01 | TODO |
+| V8-A14 order-dependent tests / vacuous assertion | R01 | DONE |
 | V8-A12 implicit debug FileHandler in temp dir | R02 | TODO |
 | import chain pulls `fcntl` / `geteuid` (Windows import failure) | R02 | TODO |
 | V8-A3/A4/A5 metadata not from the same handle, dir/FIFO accepted | R03 | TODO |
