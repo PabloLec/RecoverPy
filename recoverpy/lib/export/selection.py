@@ -81,4 +81,5 @@ class Selection:
             total_bytes=self._bytes,
             source_id=blocks[0].source_id if blocks else None,
             contiguous=contiguous,
+            source_kind=blocks[0].source_kind if blocks else None,
         )

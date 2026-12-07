@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from recoverpy.lib.export.models import SelectionSummary
-from recoverpy.lib.search.capture import HitComparison
+from recoverpy.lib.export.models import SaveOutcome, SelectionSummary
+from recoverpy.lib.search.capture import CaptureRelation, HitComparison
 from recoverpy.lib.search.models import RunSnapshot
 from recoverpy.lib.storage.errors import StorageError
-from recoverpy.lib.storage.models import HealthState, OpenedInfo
+from recoverpy.lib.storage.models import DiscoveryReport, HealthState, OpenedInfo
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +23,14 @@ class EnvironmentAdvice:
     platform: str
     raw_devices_supported: bool
     elevated: bool | None
+
+
+class SaveStart(Enum):
+    STARTED = "started"
+    NEEDS_CONFIRMATION = "needs confirmation"
+    BUSY = "a save is already running"
+    EMPTY = "nothing is selected"
+    REFUSED = "refused"
 
 
 class SourcePhase(Enum):
@@ -48,6 +56,15 @@ class Preview:
     # Set when the preview was opened from a hit: historical vs current bytes.
     comparison: HitComparison | None = None
 
+    @property
+    def changed_since_scan(self) -> bool:
+        """True when the bytes read now differ from what the scan captured."""
+        comparison = self.comparison
+        return comparison is not None and CaptureRelation.CHANGED in (
+            comparison.anchor,
+            comparison.context,
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ControllerSnapshot:
@@ -62,6 +79,10 @@ class ControllerSnapshot:
     open_error: StorageError | None = None
     preview_error: StorageError | None = None
     close_error: StorageError | None = None
+    discovery: DiscoveryReport | None = None
+    discovering: bool = False
+    saving: bool = False
+    save_outcome: SaveOutcome | None = None
 
     @property
     def can_search(self) -> bool:

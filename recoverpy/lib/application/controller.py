@@ -18,10 +18,24 @@ from dataclasses import dataclass
 from itertools import count
 from threading import Event, Thread
 
-from recoverpy.lib.application.models import ControllerSnapshot, Preview, SourcePhase
+from recoverpy.lib.application.models import (
+    ControllerSnapshot,
+    Preview,
+    SaveStart,
+    SourcePhase,
+)
 from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
-from recoverpy.lib.export.models import AddResult, SelectedBlock
+from recoverpy.lib.export.models import (
+    AddResult,
+    DestinationVerdict,
+    ExportFormat,
+    SaveKind,
+    SaveOutcome,
+    SelectedBlock,
+)
+from recoverpy.lib.export.policy import ExportRefused, destination_verdict
 from recoverpy.lib.export.selection import Selection
+from recoverpy.lib.export.service import ExportService
 from recoverpy.lib.search.capture import Capture, compare_hit
 from recoverpy.lib.search.engine import ScanCancelled, ScanRun
 from recoverpy.lib.search.models import (
@@ -32,9 +46,9 @@ from recoverpy.lib.search.models import (
     ScanSettings,
     ScanState,
 )
-from recoverpy.lib.search.query import SearchQuery, parse_query
-from recoverpy.lib.storage.errors import StorageError
-from recoverpy.lib.storage.models import HealthState
+from recoverpy.lib.search.query import QueryError, SearchQuery, parse_query
+from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
+from recoverpy.lib.storage.models import DiscoveryReport, HealthState, SourceDescriptor
 from recoverpy.lib.storage.service import StorageService
 from recoverpy.lib.storage.session import ROLE_PREVIEW, OpenedSource
 
@@ -112,6 +126,31 @@ class _Closer:
         return self.done
 
 
+class _SaveJob:
+    """One export on its own non-daemon thread; the outcome is immutable."""
+
+    def __init__(
+        self,
+        run: Callable[[], SaveOutcome],
+        thread_factory: Callable[..., Thread],
+    ) -> None:
+        self._run = run
+        self.outcome: SaveOutcome | None = None
+        self._thread = thread_factory(target=self._work, name="recoverpy-save", daemon=False)
+        self._thread.start()
+
+    def _work(self) -> None:
+        self.outcome = self._run()
+
+    @property
+    def done(self) -> bool:
+        return not self._thread.is_alive()
+
+    def join(self, timeout: float | None = None) -> bool:
+        self._thread.join(timeout)
+        return self.done
+
+
 def _close_opened(source: OpenedSource) -> None:
     source.request_close()
     source.finish_close()
@@ -122,6 +161,7 @@ class Controller:
         self,
         storage: StorageService,
         *,
+        export: ExportService | None = None,
         settings: ScanSettings | None = None,
         budget: RetentionBudget | None = None,
         thread_factory: Callable[..., Thread] = Thread,
@@ -146,19 +186,36 @@ class Controller:
         self._close_error: StorageError | None = None
         self._shutdown = False
         self.selection = Selection()
+        self._export = export
+        self._save_job: _SaveJob | None = None
+        self._save_outcome: SaveOutcome | None = None
+        self._discovery_worker: LatestWorker[int, DiscoveryReport] | None = None
+        self._discovery_ticket: int | None = None
+        self._discovery: DiscoveryReport | None = None
 
     # ------------------------------------------------------------------ source
+    def _can_open(self) -> bool:
+        return not self._shutdown and self._phase in (SourcePhase.EMPTY, SourcePhase.FAILED)
+
     def open_image(self, path: str) -> bool:
         """Start opening an image file; False if another source is active."""
-        if self._shutdown or self._phase not in (SourcePhase.EMPTY, SourcePhase.FAILED):
+        if not self._can_open():
             return False
-        self._generation += 1
-        self._open_error = self._close_error = None
         try:
-            descriptor = self._storage.describe_image(path, self._generation)
+            descriptor = self._storage.describe_image(path, self._generation + 1)
         except StorageError as error:
             self._phase, self._open_error = SourcePhase.FAILED, error
             return False
+        return self.open_source(descriptor)
+
+    def open_source(self, descriptor: SourceDescriptor) -> bool:
+        """Start opening a discovered or described source (one at a time)."""
+        if not self._can_open():
+            return False
+        self._generation += 1
+        self._open_error = self._close_error = None
+        self._run_snapshot = None
+        self._clear_navigation()
         storage = self._storage
         self._handoff = OpenHandoff(
             lambda: storage.open(descriptor),
@@ -204,6 +261,8 @@ class Controller:
         self._shutdown = True
         if self._run is not None:
             self._run.stop()
+        if self._discovery_worker is not None:
+            self._discovery_worker.request_stop()
         self.close_source()
 
     @property
@@ -211,14 +270,114 @@ class Controller:
         """True once no owned worker is alive (safe to exit the process)."""
         if self._phase in (SourcePhase.OPENING, SourcePhase.OPEN):
             return False
+        if self._save_job is not None and not self._save_job.done:
+            return False
+        if self._discovery_worker is not None and self._discovery_worker.alive:
+            return False
         return self._closer is None or self._closer.done
 
     def wait_idle(self, timeout: float | None = None) -> bool:
         """For an outer supervisor only (never the UI thread)."""
-        closer = self._closer
-        return closer is None or closer.join(timeout)
+        done = True
+        for owner in (self._save_job, self._discovery_worker, self._closer):
+            if owner is not None:
+                done = owner.join(timeout) and done
+        return done
+
+    @property
+    def has_unsaved_selection(self) -> bool:
+        return self.selection.summary().count > 0
+
+    # --------------------------------------------------------------- discovery
+    def refresh_sources(self) -> bool:
+        """Ask for a new discovery pass (coalesced, off the UI thread)."""
+        if self._shutdown:
+            return False
+        if self._discovery_worker is None:
+            storage = self._storage
+            self._discovery_worker = LatestWorker(
+                lambda generation, _stop: storage.discover(generation),
+                name="recoverpy-discovery",
+                thread_factory=self._thread_factory,
+            )
+        self._discovery_ticket = self._discovery_worker.submit(self._generation)
+        return self._discovery_ticket is not None
+
+    def _poll_discovery(self) -> None:
+        worker = self._discovery_worker
+        if worker is None:
+            return
+        reply = worker.poll()
+        if reply is None or reply.ticket != self._discovery_ticket:
+            return
+        if reply.value is not None:
+            self._discovery = reply.value
+        elif reply.error is not None:
+            self._discovery = DiscoveryReport(self._generation, (), (reply.error,), False)
+
+    # -------------------------------------------------------------------- save
+    def save_selection(
+        self, directory: str, export_format: ExportFormat, *, confirmed: bool = False
+    ) -> SaveStart:
+        """Start saving the selection into a new file of `directory`."""
+        if self._export is None or self._shutdown:
+            return SaveStart.REFUSED
+        if self._save_job is not None and not self._save_job.done:
+            return SaveStart.BUSY
+        summary = self.selection.summary()
+        if summary.count == 0 or summary.source_kind is None:
+            return SaveStart.EMPTY
+        verdict = destination_verdict(summary.source_kind)
+        if verdict is DestinationVerdict.REFUSED:
+            return SaveStart.REFUSED
+        if verdict is DestinationVerdict.CONFIRM and not confirmed:
+            return SaveStart.NEEDS_CONFIRMATION
+        blocks = self.selection.blocks()
+        service = self._export
+
+        def run() -> SaveOutcome:
+            try:
+                return service.save(
+                    directory, blocks, export_format, selection_version=summary.version
+                )
+            except ExportRefused:
+                error = StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail="refused")
+            except Exception as failure:  # noqa: BLE001 - worker boundary, typed below
+                error = StorageError(
+                    ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail=type(failure).__name__
+                )
+            return SaveOutcome(
+                SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
+            )
+
+        self._save_outcome = None
+        self._save_job = _SaveJob(run, self._thread_factory)
+        return SaveStart.STARTED
+
+    def _poll_save(self) -> None:
+        job = self._save_job
+        if job is None or not job.done:
+            return
+        self._save_job = None
+        outcome = job.outcome
+        self._save_outcome = outcome
+        if (
+            outcome is not None
+            and outcome.kind is SaveKind.SAVED
+            and outcome.selection_version == self.selection.summary().version
+        ):
+            self.selection.clear()
 
     # ------------------------------------------------------------------ search
+    @staticmethod
+    def query_problem(text: str) -> str | None:
+        """User message explaining why `text` cannot be searched, else None."""
+        try:
+            parse_query(text)
+        except QueryError as error:
+            return error.problem.value
+        return None
+
     def start_search(self, text: str) -> bool:
         """Parse and start a search. Raises QueryError for an invalid query."""
         query: SearchQuery = parse_query(text)
@@ -294,6 +453,7 @@ class Controller:
             block_index=preview.block_index,
             offset=preview.offset,
             data=preview.data,
+            source_kind=source.info.kind,
         )
         return self.selection.add(block, replace=replace)
 
@@ -307,6 +467,8 @@ class Controller:
         """Advance owned state machines without blocking (UI timer)."""
         self._poll_opening()
         self._poll_closing()
+        self._poll_discovery()
+        self._poll_save()
         source = self._source
         health = source.health if source is not None else None
         if self._run is not None:
@@ -333,6 +495,10 @@ class Controller:
             open_error=self._open_error,
             preview_error=self._preview_error,
             close_error=self._close_error,
+            discovery=self._discovery,
+            discovering=self._discovery_worker is not None and self._discovery_worker.busy,
+            saving=self._save_job is not None,
+            save_outcome=self._save_outcome,
         )
 
     def _poll_opening(self) -> None:

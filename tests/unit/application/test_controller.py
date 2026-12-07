@@ -4,14 +4,19 @@ image -> open -> search -> pause/resume -> preview -> Add -> stop -> close,
 with fault injection, without any UI framework.
 """
 
+import os
 import threading
+from pathlib import Path
 
 import pytest
 
 from recoverpy.lib.application.controller import Controller
-from recoverpy.lib.application.models import SourcePhase
-from recoverpy.lib.export.models import AddResult
+from recoverpy.lib.application.models import SaveStart, SourcePhase
+from recoverpy.lib.export.models import AddResult, ExportFormat, SaveKind
+from recoverpy.lib.export.service import ExportService
 from recoverpy.lib.platforms.image import ImageBackend
+from recoverpy.lib.platforms.posix import PosixDestination
+from recoverpy.lib.platforms.windows.destination import WindowsDestination
 from recoverpy.lib.search.capture import CaptureRelation
 from recoverpy.lib.search.models import RetentionBudget, ScanSettings, ScanState
 from recoverpy.lib.search.query import QueryError
@@ -45,7 +50,10 @@ def setup(tmp_path):
     def make(data=b"", budget=None, name="disk.img"):
         path = tmp_path / name
         path.write_bytes(data)
-        controller = Controller(service, settings=SETTINGS, budget=budget)
+        destination = WindowsDestination() if os.name == "nt" else PosixDestination()
+        controller = Controller(
+            service, export=ExportService(destination), settings=SETTINGS, budget=budget
+        )
         controllers.append(controller)
         return controller, path
 
@@ -251,3 +259,57 @@ def test_blocked_native_read_never_blocks_the_caller(setup):
     release.set()
     wait_until(lambda: controller.poll().phase is SourcePhase.EMPTY)
     assert backend.transports[0]._closed and controller.idle
+
+
+def _select_blocks(controller, indexes):
+    for index in indexes:
+        controller.request_preview(index)
+        wait_until(
+            lambda i=index: (p := controller.poll().preview) is not None and p.block_index == i
+        )
+        assert controller.add_preview_to_selection() is AddResult.ADDED
+
+
+def test_save_selection_binary_exact_then_selection_reset(setup, tmp_path):
+    make, _ = setup
+    data = bytes(range(256)) * 8  # 4 blocks of 512
+    controller, path = make(data)
+    opened(controller, path)
+    assert controller.save_selection(str(tmp_path), ExportFormat.BINARY) is SaveStart.EMPTY
+    _select_blocks(controller, [2, 1])
+    out = tmp_path / "out"
+    out.mkdir()
+    assert controller.save_selection(str(out), ExportFormat.BINARY) is SaveStart.STARTED
+    assert controller.save_selection(str(out), ExportFormat.BINARY) is SaveStart.BUSY
+    wait_until(lambda: controller.poll().save_outcome is not None)
+    outcome = controller.poll().save_outcome
+    assert outcome.kind is SaveKind.SAVED and outcome.written == 1024
+    assert Path(outcome.path).read_bytes() == data[512:1536]
+    assert controller.poll().selection.count == 0  # reset only after SAVED
+    assert path.read_bytes() == data
+
+
+def test_failed_save_keeps_the_selection(setup, tmp_path):
+    make, _ = setup
+    controller, path = make(b"x" * 2048)
+    opened(controller, path)
+    _select_blocks(controller, [0, 2])  # not contiguous
+    assert controller.save_selection(str(tmp_path), ExportFormat.BINARY) is SaveStart.STARTED
+    wait_until(lambda: controller.poll().save_outcome is not None)
+    snapshot = controller.poll()
+    assert snapshot.save_outcome.kind is SaveKind.NOT_CREATED
+    assert snapshot.selection.count == 2
+    assert controller.save_selection(str(tmp_path / "missing"), ExportFormat.TEXT) is SaveStart.STARTED
+    wait_until(lambda: controller.poll().save_outcome is not None)
+    assert controller.poll().save_outcome.kind is SaveKind.NOT_CREATED
+    assert controller.poll().selection.count == 2
+
+
+def test_discovery_is_coalesced_and_off_thread(setup):
+    make, _ = setup
+    controller, _ = make()
+    for _ in range(5):
+        assert controller.refresh_sources()
+    wait_until(lambda: controller.poll().discovery is not None)
+    report = controller.poll().discovery
+    assert report.sources == () and report.complete

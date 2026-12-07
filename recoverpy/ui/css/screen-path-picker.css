@@ -1,0 +1,76 @@
+/* Path edit screen: destination folder picker. */
+
+PathPickerScreen {
+    layout: vertical;
+}
+
+#path-tree-card {
+    height: 1fr;
+    margin: 1 1 0 1;
+    padding: 0;
+}
+
+#path-directory-tree {
+    height: 1fr;
+    background: transparent;
+    padding: 0 1;
+}
+
+#path-directory-tree > .tree--guides {
+    color: $border;
+}
+
+#path-directory-tree > .tree--guides-hover {
+    color: $primary 60%;
+}
+
+#path-directory-tree > .tree--guides-selected {
+    color: $primary;
+}
+
+#path-directory-tree > .tree--cursor {
+    background: $primary 25%;
+    color: $foreground;
+    text-style: bold;
+}
+
+#path-directory-tree:focus > .tree--cursor {
+    background: $primary 40%;
+}
+
+#path-directory-tree > .tree--highlight-line {
+    background: $primary 10%;
+}
+
+#path-directory-tree > .directory-tree--folder {
+    color: $primary;
+    text-style: none;
+}
+
+#selected-dir-strip {
+    height: 1;
+    margin: 1 2 0 2;
+    padding: 0 1;
+}
+
+#selected-dir-icon {
+    color: $accent;
+    text-style: bold;
+    margin-right: 1;
+}
+
+#selected-dir-label {
+    width: 1fr;
+    text-overflow: ellipsis;
+    text-wrap: nowrap;
+}
+
+#path-edit-button-container {
+    height: auto;
+    margin: 1 0;
+}
+
+#path-edit-button-container > Button {
+    margin: 0 1;
+    min-width: 14;
+}

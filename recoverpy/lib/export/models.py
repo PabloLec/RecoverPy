@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from recoverpy.lib.storage.errors import StorageError
+from recoverpy.lib.storage.models import SourceKind
 
 MAX_SELECTION_BYTES = 16 << 20
 MAX_SELECTION_BLOCKS = 32768
@@ -22,6 +23,7 @@ class SelectedBlock:
     block_index: int
     offset: int
     data: bytes
+    source_kind: SourceKind = SourceKind.IMAGE
 
     @property
     def end(self) -> int:
@@ -44,6 +46,7 @@ class SelectionSummary:
     total_bytes: int
     source_id: str | None
     contiguous: bool
+    source_kind: SourceKind | None = None
 
 
 class ExportFormat(Enum):
