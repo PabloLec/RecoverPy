@@ -14,6 +14,8 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 - No release, tag or package publication from this branch until R09 gates pass
   and the maintainer approves.
 - One coherent change per commit; moves are separated from behaviour changes.
+- No v2 compatibility (maintainer decision during R05): v2 code and tests are
+  replaced directly, never kept in parallel or behind skip markers.
 
 ## R00 — Baseline and CI preparation — DONE_LOCAL
 
@@ -66,9 +68,9 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   search instead of two); `SearchResult` is a pure dataclass, Textual rows
   are built by the widget.
 - Architecture guard copied unchanged to `scripts/qualification/` (SHA
-  `faa4afa5…`); selftest 44/44 in normal and `-O` mode. Remaining findings are
-  the exact debt listed in `ARCHITECTURE_DEBT.md`, enforced by
-  `tests/architecture/test_architecture_guard.py`.
+  `faa4afa5…`); selftest 44/44 in normal and `-O` mode. The v2 findings were
+  tracked as transition debt until R05, which removed them: the guard is
+  strict since R05 (`tests/architecture/test_architecture_guard.py`).
 - Tests: 84 passed; reversed/shuffled order pass. Fresh-interpreter import
   tests block fcntl/termios/ctypes/msvcrt/winreg/textual/rich.
 - CI (`0b26573`): Ubuntu 3.11–3.14 pass; macOS 15 3.11/3.14 pass (diagnostic);
@@ -97,7 +99,7 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   directory, symlinks, replaced path, append and same-size rewrite detection,
   sparse 5 GiB image, failed handoff). Windows/macOS regular-file runs: CI
   (ordinary runners), native qualification NOT RUN.
-- Not yet wired into the UI: the v2 route stays active until R05.
+- Wired into the UI in R05.
 
 ## R04 — Engine and headless orchestration — DONE_LOCAL
 
@@ -121,9 +123,8 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   coalescing previews), `controller` (non-blocking API, poll() snapshots,
   close via one closer thread after the run and preview workers returned).
 - Search depends on `storage.contracts.SourceSession`, not on the session
-  class. The v3 engine lives in `scanner.py`/`engine.py` next to the v2
-  `binary_scanner.py`/`search_engine.py`, still used by the active UI;
-  the v2 modules are deleted and the names settled at the R05 cutover.
+  class. The v3 engine lives in `scanner.py`/`engine.py`; the v2 modules were
+  deleted at the R05 cutover.
 - Tests: byte oracles (4 000 scanner cases, 5 000 capture cases), the 120
   randomized result-pipe scenarios plus limit/queue cancellation and a 20 000
   hit stress, ScanRun on real files (oracle, pause without lease, limit,
@@ -133,6 +134,54 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   open failure, close while opening, close during a limited scan, blocked
   native read during close, invalidation). 237 tests, isolation checks pass.
 
+## R05 — Image vertical slice, safe export and TUI cutover — DONE_LOCAL
+
+- `lib/export`: `policy` (historical TEXT rendering, exact contiguous BINARY,
+  collision-free `recoverpy-<timestamp>-<token>` names, destination verdict:
+  image sources allowed, raw sources need a confirmation), `contracts`
+  (portable basename, `Destination`, `WriteReport`), `service` (bounded name
+  retries, outcomes NOT_CREATED / PARTIAL / COMPLETE_UNCONFIRMED / SAVED; a
+  failed output is never unlinked).
+- Destinations: `platforms/posix.PosixDestination` (parent pinned with an
+  O_DIRECTORY fd, exclusive create through `dir_fd`, O_NOFOLLOW, mode 0600,
+  fsync, single close, path confirmed after close) and
+  `platforms/windows/destination.WindowsDestination` (path-based exclusive
+  create with parent identity checks, device namespaces refused). Shared
+  helpers in `platforms/regular`.
+- Controller: coalesced off-thread discovery, `open_source(descriptor)`
+  (`open_image` describes then opens), one non-daemon save job, selection
+  reset only after SAVED with an unchanged version, `query_problem`, `idle`
+  and `wait_idle` cover every owned worker.
+- TUI rewired on the controller (same look as PR #652): one App timer polls
+  snapshots and hands them to every screen; multi-line query (TextArea);
+  devices from discovery plus a disk image path or file picker; paged results
+  (200 rows per page, never one widget per retained hit), pause distinct from
+  the limit, confirmed lot release; block viewer with coalesced previews,
+  capture/current comparison and explicit replace; save screen with no
+  default folder, Text/Binary (binary only for contiguous selections),
+  explicit outcomes and the raw-source confirmation; quit asks when the
+  selection is unsaved and exits only once every worker returned; environment
+  advice is a notice, never a blocking modal; recovered bytes are rendered
+  without markup and without control/bidi characters; F1 opens the help
+  (`?` stays typable in the query). Footer bindings refresh on state changes
+  only (they rebuilt the footer on every snapshot).
+- Bootstrap wires storage (image backend), export and the controller; the CLI
+  gains `--source IMAGE`; the supervisor shuts the controller down and waits
+  for it after `app.run()`.
+- Removed (no v2 left): `lib/saver.py`, `lib/search/binary_scanner.py`,
+  `lib/search/search_engine.py`, `lib/storage/byte_range_reader.py`,
+  `models/`, `platforms/linux/inventory.py` and `device.py`, the partition
+  list and folder-only tree widgets, every v2 test, fixture and skip marker.
+  Linux raw devices return with the v3 backend in R06; until then the
+  advice honestly reports disk images only.
+- Architecture guard: 0 findings, strict; `ARCHITECTURE_DEBT.md` removed.
+- Tests: controller save/discovery tests and `tests/ui/test_workflow.py`
+  (real temporary image, no mock: full workflow with the source hash
+  unchanged, double save → one file, empty selection, control sequences
+  never rendered, unreadable image, back then new search, quit confirmation
+  and worker shutdown, non-blocking advice, help). `scripts/ui_preview.py`
+  renders the screens from a synthetic image.
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
@@ -140,7 +189,7 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 | V8-A14 order-dependent tests / vacuous assertion | R01 | DONE |
 | V8-A12 implicit debug FileHandler in temp dir | R02 | DONE |
 | import chain pulls `fcntl` / `geteuid` (Windows import failure) | R02 | DONE |
-| V8-A3/A4/A5 metadata not from the same handle, dir/FIFO accepted | R03 | DONE (new reader; v2 path removed in R05/R06) |
-| V8-A8/A9/A10, V12-A1/A2 stop, validation, converter hang, progress | R04 | DONE in the v3 engine/controller (UI loop tests in R05) |
+| V8-A3/A4/A5 metadata not from the same handle, dir/FIFO accepted | R03 | DONE (v2 path removed in R05) |
+| V8-A8/A9/A10, V12-A1/A2 stop, validation, converter hang, progress | R04 | DONE (engine/controller; UI tests in R05) |
 | V8-A15 fatal traceback with locals | R02 | DONE |
-| V8-A1/A2/A6/A7/A11/A13 save, symlink, IDs, markup, paste | R05 | TODO |
+| V8-A1/A2/A6/A7/A11/A13 save, symlink, IDs, markup, paste | R05 | DONE (export service + destinations, O_NOFOLLOW, run/page-scoped row IDs, markup off + sanitized display, multi-line TextArea query) |
