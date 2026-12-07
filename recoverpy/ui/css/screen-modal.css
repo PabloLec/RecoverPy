@@ -1,32 +1,104 @@
+/* Modal dialogs: centered card over a dimmed backdrop. */
+
 Modal {
     align: center middle;
+    background: $background 70%;
 }
 
 #modal-container {
-   grid-size: 2 3;
-   grid-gutter: 1 2;
-   margin: 1 2;
-   height: auto;
-}
-
-#modal-error-label {
-    column-span: 2;
-    content-align: center bottom;
-    width: 100%;
+    width: 64;
+    max-width: 92%;
     height: auto;
+    max-height: 92%;
+    /* Borderless filled sheet: a rounded line on a filled box leaves a
+       half-cell halo of fill outside the line. The kind shows through a thin
+       top accent and the colored icon chip. */
+    padding: 1 3;
+    background: $surface;
+    border: none;
+    border-top: tall $primary;
+    overflow-y: auto;
 }
 
+Modal.-error #modal-container   { border-top: tall $error; }
+Modal.-success #modal-container { border-top: tall $success; }
+Modal.-help #modal-container    { border-top: tall $secondary; }
 
+/* ---------- Title row ---------- */
+#modal-title-row {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#modal-icon {
+    width: 3;
+    content-align: center middle;
+    text-style: bold;
+    background: $primary 25%;
+    color: $primary;
+    margin-right: 1;
+}
+
+.modal-title {
+    text-style: bold;
+    color: $primary;
+}
+
+Modal.-error #modal-icon   { background: $error 25%;     color: $error; }
+Modal.-error .modal-title  { color: $error; }
+Modal.-success #modal-icon { background: $success 25%;   color: $success; }
+Modal.-success .modal-title { color: $success; }
+Modal.-help #modal-icon    { background: $secondary 25%; color: $secondary; }
+Modal.-help .modal-title   { color: $secondary; }
+
+/* ---------- Body ---------- */
 #modal-message {
-    column-span: 2;
-    content-align: center bottom;
     width: 100%;
     height: auto;
 }
 
-#modal-button-container {
-    column-span: 2;
-    align: center bottom;
+#modal-path {
+    width: 100%;
     height: auto;
-    min-height: 25vh;
+    margin-top: 1;
+    color: $success;
+    text-style: bold;
+}
+
+#modal-shortcuts {
+    height: auto;
+}
+
+.shortcut-row {
+    height: 1;
+    margin-bottom: 0;
+}
+
+/* Keys: right-aligned accent column facing their descriptions. */
+.keycap {
+    content-align: right middle;
+    color: $primary;
+    text-style: bold;
+    margin-right: 1;
+}
+
+.shortcut-separator {
+    width: 2;
+    color: $foreground-muted;
+}
+
+.shortcut-description {
+    width: 1fr;
+}
+
+#modal-footnote {
+    width: 100%;
+    margin-top: 1;
+}
+
+/* ---------- Actions ---------- */
+#modal-button-container {
+    height: auto;
+    align: center middle;
+    margin: 1 0;
 }

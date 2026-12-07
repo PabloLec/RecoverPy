@@ -3,19 +3,27 @@
 from __future__ import annotations
 
 from asyncio import Lock, Queue, sleep
-from typing import List, cast
 
-from textual.widgets import Label, ListView
+from textual.widgets import ListView
 
 from recoverpy.log.logger import log
 from recoverpy.models.search_result import SearchResult
+from recoverpy.ui import motion
+
+# Cells reserved around the preview text besides the inode digits: row accent
+# bar (1), row padding (2), gap after the inode column (2) and scrollbar (1).
+_ROW_CHROME_WIDTH = 6
+_MIN_INODE_DIGITS = 5
+_FALLBACK_PREVIEW_WIDTH = 200
 
 
 class SearchResultList(ListView):
     def __init__(self, *children, **kwargs) -> None:  # type: ignore
         super().__init__(*children, **kwargs)
         self.lock = Lock()
-        self.search_results: List[SearchResult] = []
+        self.search_results: list[SearchResult] = []
+        self.highlight = ""
+        self._inode_digits = _MIN_INODE_DIGITS
         self.id = "search-result-list"
 
     async def start_consumer(self, queue: Queue[SearchResult]) -> None:
@@ -45,8 +53,16 @@ class SearchResultList(ListView):
         async with self.lock:
             self.search_results.append(search_result)
             new_index = len(self.search_results) - 1
+            if len(str(search_result.inode)) > self._inode_digits:
+                # Widen the inode column for every row so previews stay aligned.
+                self._inode_digits = len(str(search_result.inode))
+                self.on_resize()
             self._resize_item(new_index)
             await super().append(search_result.list_item)
+            # Fade in rows that land in the viewport; the lazy-load buffer
+            # below it is appended silently so long lists stay fast.
+            if new_index < self.size.height + int(self.scroll_y):
+                motion.fade_in(search_result.list_item, duration=motion.BASE)
 
     def _get_list_index_to_show(self) -> int:
         return int(self.size.height) + int(self.scroll_y) + 10
@@ -58,9 +74,17 @@ class SearchResultList(ListView):
         for index in range(len(self.children)):
             self._resize_item(index)
 
+    def _preview_width(self) -> int:
+        if self.size.width <= 0:
+            return _FALLBACK_PREVIEW_WIDTH
+        return max(1, self.size.width - self._inode_digits - _ROW_CHROME_WIDTH)
+
     def _resize_item(self, index: int) -> None:
-        max_item_width = self.size.width - self.size.width // 20
-        search_result_line = self.search_results[index].line
-        cast(Label, self.search_results[index].label).update(
-            search_result_line[:max_item_width]
+        search_result = self.search_results[index]
+        if search_result.inode_label is not None:
+            search_result.inode_label.styles.width = self._inode_digits
+        if search_result.label is None:
+            return
+        search_result.label.update(
+            search_result.render_preview(self._preview_width(), self.highlight)
         )

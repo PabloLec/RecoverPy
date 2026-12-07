@@ -1,59 +1,213 @@
+/* Search screen: live "mission control" dashboard.
+   Results card on the left, live stats panel on the right, action bar below. */
+
 SearchScreen {
-    layout: grid;
-    grid-size: 2 4;
-    grid-columns: 7fr 1fr;
-    grid-rows: 8fr 1fr 1fr 1fr;
+    layout: vertical;
 }
 
-#info-bar {
-    height: auto;
-    align: center top;
+#search-body {
+    height: 1fr;
+    padding: 0 1;
+    background: transparent;
 }
 
-.info-container {
-    height: auto;
-    align: center top;
-    width: 100%;
-}
-
-#result-count-title {
-    margin: 1 0 0 0;
-}
-
-#status-title {
-    margin: 1 0 0 0;
-}
-
-#progress-title {
-    margin: 1 0 0 0;
-}
-
-#open-button {
-    content-align: center bottom;
-    width: 100%;
-    margin: 0 1 0 1;
-}
-
-#pause-button {
-    content-align: center bottom;
-    width: 100%;
-    margin: 0 1 0 1;
-}
-
-#exit-button {
-    content-align: center bottom;
-    width: 100%;
-    margin: 0 1 0 1;
-}
-
-SearchResultList {
-    row-span: 5;
-    column-span: 1;
+/* ---------- Results card ---------- */
+#search-results-card {
+    width: 1fr;
     height: 100%;
 }
 
-SearchResultList > ListItem > Label {
-    padding: 0 0 0 1;
-    max-width: 98%;
-    overflow: hidden;
+#search-empty-hint {
+    width: 100%;
+    padding: 1 2;
+    text-align: center;
+}
+
+SearchResultList {
+    height: 1fr;
+}
+
+/* Rows inherit the shared inset + left accent bar highlight (00-theme). */
+SearchResultList > ListItem {
+    layout: horizontal;
+    height: 1;
+}
+
+/* Subtle zebra striping, inset by the card padding. */
+SearchResultList > ListItem.search-result-even {
+    background: $panel 70%;
+}
+
+SearchResultList > ListItem.search-result-even:hover {
+    background: $primary 8%;
+}
+
+SearchResultList > ListItem.search-result-even.-highlight {
+    background: $primary 12%;
+}
+
+SearchResultList:focus > ListItem.search-result-even.-highlight {
+    background: $primary 20%;
+}
+
+/* Inode column: colored text, right-aligned; width set by SearchResultList. */
+SearchResultList .search-inode {
+    width: 5;
+    margin-right: 2;
+    text-align: right;
+    text-style: bold;
+    color: $secondary;
+}
+
+SearchResultList > ListItem.-highlight .search-inode {
+    color: $primary;
+}
+
+SearchResultList .search-line {
+    width: 1fr;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+    color: $foreground;
+}
+
+/* ---------- Stats panel ---------- */
+#search-stats-panel {
+    width: 34;
+    height: 100%;
+    margin-left: 1;
+    overflow-y: auto;
+    scrollbar-size-vertical: 1;
+}
+
+SearchScreen.-narrow #search-stats-panel {
+    width: 26;
+}
+
+SearchScreen.-narrow #search-stats-panel .search-meta-row .search-key {
+    width: 8;
+}
+
+#search-status-row {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#search-pulse {
+    width: 2;
+    color: $foreground-muted;
+}
+
+#search-pulse.-searching { color: $primary; }
+#search-pulse.-paused    { color: $warning; }
+#search-pulse.-completed { color: $success; }
+#search-pulse.-failed    { color: $error; }
+
+#search-status {
+    width: auto;
+}
+
+#result-count {
+    width: 100%;
+    color: $primary;
+    text-style: bold;
+}
+
+#search-stats-panel.-waiting #result-count   { color: $foreground-muted; }
+#search-stats-panel.-paused #result-count    { color: $warning; }
+#search-stats-panel.-completed #result-count { color: $success; }
+#search-stats-panel.-failed #result-count    { color: $error; }
+
+#search-count-caption {
+    margin-bottom: 1;
+}
+
+#search-progress-row {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#search-progress-bar {
+    width: 1fr;
+}
+
+#search-progress-bar > Bar {
+    width: 1fr;
+}
+
+/* The unfilled track is drawn with the component background color. */
+#search-progress-bar > Bar > .bar--bar,
+#search-progress-bar > Bar > .bar--complete {
+    background: $foreground 15%;
+}
+
+/* Indeterminate sweep (before the scanner reports an offset). */
+#search-progress-bar > Bar > .bar--indeterminate {
+    color: $primary;
+    background: $foreground 15%;
+}
+
+#progress {
+    width: 8;
+    text-align: right;
+    color: $foreground;
+    text-style: bold;
+}
+
+#search-throughput-row {
+    height: 1;
+}
+
+#search-rate {
+    width: 1fr;
+    text-align: right;
+    color: $accent;
+    text-style: bold;
+}
+
+#search-throughput {
+    height: 1fr;
+    min-height: 2;
+    max-height: 6; /* A taller chart turns a single burst into a lone spike. */
+    margin-bottom: 1;
+}
+
+#search-throughput > .sparkline--max-color {
+    color: $accent;
+}
+
+#search-throughput > .sparkline--min-color {
+    color: $primary 40%;
+}
+
+.search-meta-row {
+    height: 1;
+}
+
+#search-stats-panel .search-key {
+    width: 9;
+    color: $foreground-muted;
+}
+
+#search-throughput-row .search-key {
+    width: auto;
+}
+
+.search-value {
+    width: 1fr;
+    color: $foreground;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Short terminals: drop vertical breathing room so everything stays visible. */
+SearchScreen.-short #search-status-row,
+SearchScreen.-short #search-count-caption,
+SearchScreen.-short #search-progress-row,
+SearchScreen.-short #search-throughput {
+    margin-bottom: 0;
+}
+
+/* ---------- Action bar ---------- */
+#search-actions {
+    height: auto;
 }

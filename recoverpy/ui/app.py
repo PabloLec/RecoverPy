@@ -18,9 +18,12 @@ from recoverpy.ui.screens.screen_path_edit import PathEditScreen
 from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
+from recoverpy.ui.theme import DEFAULT_THEME, THEMES
 
 
 class RecoverpyApp(App[None]):
+    TITLE = "RecoverPy"
+    SUB_TITLE = "Recover overwritten or deleted data"
     screens: Dict[str, Screen[None]]
     CSS_PATH = get_css()  # type: ignore[assignment]
     BINDINGS = [
@@ -36,6 +39,9 @@ class RecoverpyApp(App[None]):
 
     def __init__(self, *args, **kwargs) -> None:  # type: ignore
         super().__init__(*args, **kwargs)
+        for theme in THEMES:
+            self.register_theme(theme)
+        self.theme = DEFAULT_THEME
         self._is_user_root = False
         self._initialize_screens()
         log.debug("Recoverpy app initialized")
@@ -56,7 +62,6 @@ class RecoverpyApp(App[None]):
         yield Footer()
 
     async def on_mount(self) -> None:
-        self.theme = "atom-one-dark"
         await self.push_screen("params")
         await verify_app_environment(self)
         self.notify("Press ? for keyboard help", title="Tip", timeout=5)

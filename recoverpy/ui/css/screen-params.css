@@ -1,44 +1,124 @@
-ParamsScreen > Label {
-    margin: 1 0 0 1;
+/* Landing screen: banner, search card, partitions card, action bar. */
+
+/* Centered content column (web-like max width) on large terminals. */
+ParamsScreen {
     align-horizontal: center;
 }
 
-ParamsScreen > Input {
-    margin: 1;
+#params-body {
+    height: 1fr;
+    max-width: 124;
+    padding: 0 2;
+    align-vertical: middle;
+}
+
+/* No bottom margin: the banner's last row is the faint hex stream. */
+#params-banner {
+    margin: 1 0 0 0;
+}
+
+#params-banner.-compact {
+    margin: 0;
+}
+
+.params-card {
+    width: 100%;
+}
+
+/* ---------- Search card ---------- */
+#search-card {
+    height: auto;
+}
+
+#search-card > Input {
+    width: 100%;
+}
+
+/* Extra breathing room when the terminal is tall enough (set from Python). */
+ParamsScreen.-roomy #search-card {
+    padding: 1 1 0 1;
+}
+
+#search-hint {
+    height: 1;
+    padding: 0 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* ---------- Partitions card ---------- */
+#partitions-card {
+    height: 1fr;
+    min-height: 5;
+    max-height: 12; /* Refined from Python to fit the partition count. */
+    margin-top: 1;
+    border-subtitle-align: right;
+}
+
+#partition-columns {
+    height: 1;
+    padding: 0 1 0 2; /* ListItem: 1 cell marker + 1 cell padding. */
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 PartitionList {
-    margin: 1 1 0 1;
-    max-height: 80%;
-    height: auto;
+    height: 1fr;
+    background: transparent;
 }
 
 PartitionList > ListItem {
-    padding: 0 0 0 1;
+    height: 1;
 }
 
-PartitionList > ListItem.-highlight {
-    background: $primary 20%;
+PartitionList > ListItem > Label.partition-row {
+    width: 100%;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
-PartitionList > ListItem.mounted.-highlight,
-PartitionList > ListItem.mounted.-highlight > Label {
-    color: $block-cursor-foreground;
+/* Mounted partitions are risky to recover from: the selection turns amber. */
+PartitionList > ListItem.mounted.-highlight {
+    background: $warning 10%;
+    border-left: outer $warning 50%;
 }
 
-#start-search-button {
-    margin: 0 0 0 10;
+PartitionList:focus > ListItem.mounted.-highlight {
+    background: $warning 16%;
+    border-left: outer $warning;
 }
 
-ParamsScreen > Container {
-    align: center middle;
+#partition-empty {
+    height: 1fr;
+    content-align: center middle;
+    text-align: center;
+    color: $foreground-muted;
+    text-style: italic;
+}
+
+/* ---------- Action bar ---------- */
+#params-actions {
     height: auto;
-    min-height: 4;
-    dock: bottom;
-    margin: 1 1 1 1;
+    margin-top: 1;
+    padding: 0;
+    align: left middle;
 }
 
-ParamsScreen > Container > Checkbox {
-    margin: 1 0 0 1;
-    dock: right;
+#params-actions > #start-search-button {
+    margin: 0 2 0 0;
+}
+
+#params-actions > Checkbox {
+    width: auto;
+    margin-top: 1;
+}
+
+#params-keys {
+    width: 1fr;
+    height: 1;
+    margin-top: 1;
+    color: $foreground-muted;
+    text-align: right;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }

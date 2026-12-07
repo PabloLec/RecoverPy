@@ -2,22 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Optional, cast
+from typing import ClassVar, cast
 
 from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.binding import Binding, BindingType
+from textual.containers import Center, Horizontal, HorizontalGroup, Middle, Vertical
 from textual.message import Message
 from textual.screen import Screen
-from textual.widgets import Button, Label
+from textual.widgets import Button, Footer, Header, Label
 
 from recoverpy.lib.saver import Saver
 from recoverpy.log.logger import log
+from recoverpy.ui import motion
+from recoverpy.ui.screens.modal import slide_up
 from recoverpy.ui.screens.screen_path_edit import PathEditScreen
 
 
 class SaveScreen(Screen[None]):
-    BINDINGS = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding("e", "edit_save_path", "Edit path"),
         Binding("s", "save", "Save"),
         Binding("b", "go_back", "Go back"),
@@ -30,32 +32,81 @@ class SaveScreen(Screen[None]):
 
     def __init__(self, *args, **kwargs) -> None:  # type: ignore
         super().__init__(*args, **kwargs)
-        self._saver: Optional[Saver] = None
-        self._save_path_label = Label("", id="save-path-label")
+        self._saver: Saver | None = None
+        self._animate_entrance = False
+        # Paths are untrusted text: never interpret them as markup.
+        self._save_path_label = Label("", id="save-path-label", markup=False)
+        self._save_count_label = Label(
+            "No block selected", id="save-count-label", classes="badge -primary"
+        )
         self._edit_save_path_button = Button(
             "Edit save path", id="edit-save-path-button", variant="primary"
         )
+        self._save_card = Vertical(id="save-card", classes="card")
+        self._save_card.border_title = "Save recovered data"
 
     def compose(self) -> ComposeResult:
-        yield Vertical(
-            Label("Current save path:", id="save-path-title-label"),
-            self._save_path_label,
-            id="save-path-container",
-        )
-        yield Horizontal(
-            Button("Go back", id="go-back-button", variant="default"),
-            self._edit_save_path_button,
-            Button("Save", id="save-button", variant="success"),
-            id="action-buttons-container",
-        )
+        yield Header(icon="◆")
+        with Middle(id="save-middle"), Center(), self._save_card:
+            yield HorizontalGroup(
+                Label("▤", id="save-count-icon"),
+                self._save_count_label,
+                id="save-count-row",
+            )
+            yield Label(
+                "Current save path:", id="save-path-title-label", classes="muted"
+            )
+            yield HorizontalGroup(
+                Label("▸", id="save-path-icon"),
+                self._save_path_label,
+                id="save-path-container",
+            )
+            yield Label(
+                "Blocks are written in order to a new "
+                "recoverpy-save-<timestamp> file in this folder.",
+                id="save-hint",
+                classes="hint",
+                markup=False,
+            )
+            yield Horizontal(
+                Button("Go back", id="go-back-button", variant="default"),
+                self._edit_save_path_button,
+                Button("Save", id="save-button", variant="success"),
+                id="action-buttons-container",
+                classes="action-bar",
+            )
+        yield Footer()
         log.debug("save - Save screen composed")
 
     def on_mount(self) -> None:
         self.set_focus(self._edit_save_path_button)
 
+    def on_screen_resume(self) -> None:
+        # Only animate when arriving from the result screen, not when coming
+        # back from the path picker.
+        animate, self._animate_entrance = self._animate_entrance, False
+        if not animate or not motion.enabled(self):
+            return
+        # Card glides up and fades in, then its rows cascade in.
+        slide_up(self._save_card, rows=2, duration=motion.BASE)
+        motion.fade_in(self._save_card, duration=motion.FAST)
+        motion.stagger_in(self._save_card.children, delay=0.08, step=0.05)
+
     def set_saver(self, saver: Saver) -> None:
         self._saver = saver
+        self._animate_entrance = True
         self._update_save_path_label()
+        self._update_save_count_label()
+
+    def _update_save_count_label(self) -> None:
+        count = self._saver.get_blocks_to_save_count() if self._saver else 0
+        if count:
+            text = f"{count} block{'s' if count > 1 else ''} selected"
+        else:
+            text = "No block selected"
+        self._save_count_label.update(text)
+        self._save_count_label.set_class(bool(count), "-success")
+        self._save_count_label.set_class(not count, "-primary")
 
     def _update_save_path_label(self) -> None:
         if self._saver:
