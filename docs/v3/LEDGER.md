@@ -182,6 +182,57 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   and worker shutdown, non-blocking advice, help). `scripts/ui_preview.py`
   renders the screens from a synthetic image.
 
+## R06 — Linux raw backend and storage topology proof — DONE_LOCAL
+
+- `lib/storage/topology`: pure bounded closure over backing relations
+  (depth 64, 4096 nodes, 16384 edges, cycle vs diamond, longest path on the
+  DAG), SHARED / DISJOINT / UNKNOWN, semantic digest binding a consent to the
+  evidence and the request. Checked against an independent fixed-point
+  oracle on 6 000 random graphs.
+- `platforms/linux/mountinfo`: bounded mountinfo/fdinfo parsers (split on
+  ` - `, one-pass octal unescape, pseudo roots such as nsfs accepted) and
+  `ProcMounts.observe_directory` (mount ID of a pinned fd joined to
+  mountinfo, device and namespace cross-checked, two agreeing observations).
+- `platforms/linux/sysfs`: verified block nodes (subsystem + dev index),
+  partition parent and `slaves` as backing (never `holders`, never a name
+  suffix), incarnation from `diskseq`, conservative terminal policy (whole
+  disk outside `devices/virtual` with `diskseq` and an empty `slaves`);
+  inventory with sizes in 512-byte sysfs units and `mapper/<name>` labels.
+- `platforms/linux/device`: `LinuxBlockBackend` — discovery from sysfs and
+  mountinfo only (no device opened, no command), loops/RAM disks/zram and
+  empty devices hidden by default (`include_all` exists, no UI toggle yet);
+  open read-only, S_ISBLK and major:minor checked before and on the handle,
+  incarnation compared, size/logical/physical sector sizes from the handle
+  through native-endian ioctls (64-bit ABI only, refused otherwise),
+  optional capabilities (BLKPBSZGET, BLKGETDISKSEQ) never fail an open; no
+  root check. Health observation compares device, incarnation and size.
+- `platforms/linux/proof`: `LinuxStorageProof` — destination mount from the
+  pinned directory fd, filesystem node backed by the verified data device
+  (FAT family complete; ext*/XFS/Btrfs/overlay/network/tmpfs incomplete),
+  mount source device used only as a positive (shared) hint.
+- Export: destinations call a guard with the pinned parent descriptor just
+  before the exclusive create and again before the first byte;
+  `application/consent.ExportAttempt` takes a fresh proof each time: SHARED
+  stops for good, DISJOINT proceeds, UNKNOWN needs a consent for that exact
+  digest, a changed digest retires the consent for the attempt. The UI asks
+  only after an attempt stopped with nothing created. Image sources need no
+  proof (a new file cannot modify the image). `destination_verdict` and the
+  blanket raw-source confirmation were removed.
+- Bootstrap registers the Linux backend and proof on Linux only; the advice
+  reports raw devices as supported there again.
+- Verified on the development machine (read-only sysfs/procfs, no device
+  opened): discovery lists the NVMe disk, its partitions and the dm-crypt/LVM
+  volumes with mounts; with a partition of that disk as source, `/boot` and
+  `/tmp` (ext4 on LVM on dm-crypt on the same disk) are SHARED and
+  `/dev/shm` is UNKNOWN.
+- Tests: synthetic sysfs/procfs trees and an image posing as a block device
+  through injected stat/fstat/ioctl (reads still use `pread`), proof and
+  consent stages, destination guard contracts, raw-source controller saves,
+  UI consent flow. Windows destinations pass no pinned handle yet: raw
+  saves there would always need a consent (R07).
+- NOT RUN: native raw fixture (loop device, G3), Btrfs device enumeration and
+  loop backing resolution (P1, they stay UNKNOWN), DM fault injection.
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
