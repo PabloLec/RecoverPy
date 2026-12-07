@@ -1,0 +1,78 @@
+import pytest
+
+from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
+from recoverpy.lib.storage.geometry import MAX_NATIVE_TRANSFER, View
+from recoverpy.lib.storage.reader import read_view
+
+DATA = bytes(range(256)) * 64  # 16 KiB
+
+
+def _read(transport, offset, length, *, raw=False, exact=False, view=None, checkpoint=lambda: None):
+    view = view or View(len(DATA), 0, len(DATA), 512 if raw else 1)
+    return read_view(view, transport, offset, length, exact=exact, raw=raw, checkpoint=checkpoint)
+
+
+def test_regular_short_positive_transfers_resume_at_exact_position():
+    calls = []
+
+    def dribble(position, n):
+        calls.append((position, n))
+        return DATA[position : position + min(n, 7)]
+
+    assert _read(dribble, 100, 50) == DATA[100:150]
+    assert calls[1] == (107, 43)
+
+
+def test_zero_bytes_inside_the_source_is_a_short_read_not_eof():
+    with pytest.raises(StorageError) as info:
+        _read(lambda position, n: b"", 0, 10)
+    assert info.value.kind is ErrorKind.SHORT_READ
+
+
+def test_raw_short_transfer_fails_without_partial_result():
+    with pytest.raises(StorageError) as info:
+        _read(lambda position, n: DATA[position : position + n - 1], 0, 512, raw=True)
+    assert info.value.kind is ErrorKind.SHORT_READ
+
+
+@pytest.mark.parametrize("bad", [None, bytearray(b"x"), "x", b"x" * 20])
+def test_invalid_transfer_results_are_rejected(bad):
+    with pytest.raises(StorageError):
+        _read(lambda position, n: bad, 0, 10)
+
+
+def test_failure_after_first_segment_returns_nothing():
+    big = View(3 * MAX_NATIVE_TRANSFER, 0, 3 * MAX_NATIVE_TRANSFER)
+    calls = []
+
+    def flaky(position, n):
+        calls.append(position)
+        if len(calls) == 2:
+            raise StorageError(ErrorKind.READ_ERROR, Stage.READ)
+        return bytes(n)
+
+    with pytest.raises(StorageError):
+        _read(flaky, 0, 2 * MAX_NATIVE_TRANSFER, view=big)
+    assert len(calls) == 2
+
+
+def test_checkpoint_runs_before_io_and_can_cancel():
+    calls = []
+
+    class Stop(Exception):
+        pass
+
+    def checkpoint():
+        raise Stop
+
+    with pytest.raises(Stop):
+        _read(lambda position, n: calls.append(position) or DATA[:n], 0, 10, checkpoint=checkpoint)
+    assert calls == []
+
+
+def test_exact_range_errors_happen_before_any_io():
+    calls = []
+    with pytest.raises(StorageError) as info:
+        _read(lambda position, n: calls.append(position) or b"", len(DATA) - 1, 2, exact=True)
+    assert info.value.kind is ErrorKind.OUT_OF_RANGE
+    assert calls == []

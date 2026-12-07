@@ -4,19 +4,18 @@ Legacy v2 inventory, moved here unchanged in behaviour; reworked in R06.
 """
 
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 from recoverpy.models.partition import Partition
 
 _SECTOR_SIZE = 512
-_IGNORED_PARTITION_TYPES: Tuple[str, str] = ("loop", "swap")
+_IGNORED_PARTITION_TYPES: tuple[str, str] = ("loop", "swap")
 
 
 class DeviceDiscoveryError(Exception):
     """Raised when block device discovery fails."""
 
 
-def get_partitions(filtered: bool) -> List[Partition]:
+def get_partitions(filtered: bool) -> list[Partition]:
     try:
         mount_info = _read_proc_mounts()
         proc_sizes = _read_proc_partition_sizes()
@@ -26,7 +25,7 @@ def get_partitions(filtered: bool) -> List[Partition]:
             f"Cannot access mount/device info: {error}"
         ) from error
 
-    partitions: List[Partition] = []
+    partitions: list[Partition] = []
     for name in block_devices:
         partition = _build_partition(name, mount_info, proc_sizes)
         if partition is None:
@@ -38,9 +37,9 @@ def get_partitions(filtered: bool) -> List[Partition]:
     return partitions
 
 
-def _read_proc_mounts() -> Dict[str, List[Tuple[str, str]]]:
-    mounts: Dict[str, List[Tuple[str, str]]] = {}
-    with open("/proc/mounts", "r", encoding="utf-8") as mounts_file:
+def _read_proc_mounts() -> dict[str, list[tuple[str, str]]]:
+    mounts: dict[str, list[tuple[str, str]]] = {}
+    with open("/proc/mounts", encoding="utf-8") as mounts_file:
         for line in mounts_file:
             values = line.split()
             if len(values) < 3:
@@ -55,9 +54,9 @@ def _read_proc_mounts() -> Dict[str, List[Tuple[str, str]]]:
     return mounts
 
 
-def _read_proc_partition_sizes() -> Dict[str, int]:
-    sizes: Dict[str, int] = {}
-    with open("/proc/partitions", "r", encoding="utf-8") as partitions_file:
+def _read_proc_partition_sizes() -> dict[str, int]:
+    sizes: dict[str, int] = {}
+    with open("/proc/partitions", encoding="utf-8") as partitions_file:
         for line in partitions_file:
             values = line.split()
             if len(values) != 4 or values[0] == "major":
@@ -71,15 +70,15 @@ def _read_proc_partition_sizes() -> Dict[str, int]:
     return sizes
 
 
-def _list_block_devices() -> List[str]:
+def _list_block_devices() -> list[str]:
     return sorted(path.name for path in Path("/sys/class/block").iterdir())
 
 
 def _build_partition(
     name: str,
-    mount_info: Dict[str, List[Tuple[str, str]]],
-    proc_sizes: Dict[str, int],
-) -> Optional[Partition]:
+    mount_info: dict[str, list[tuple[str, str]]],
+    proc_sizes: dict[str, int],
+) -> Partition | None:
     device_path = f"/dev/{name}"
     mounts = mount_info.get(device_path, [])
     is_mounted = len(mounts) > 0
@@ -104,10 +103,10 @@ def _build_partition(
     )
 
 
-def _read_device_type(name: str) -> Optional[str]:
+def _read_device_type(name: str) -> str | None:
     uevent_path = Path("/sys/class/block") / name / "uevent"
     try:
-        with open(uevent_path, "r", encoding="utf-8") as uevent_file:
+        with open(uevent_path, encoding="utf-8") as uevent_file:
             for line in uevent_file:
                 if line.startswith("DEVTYPE="):
                     return line.strip().split("=", maxsplit=1)[1]
@@ -116,10 +115,10 @@ def _read_device_type(name: str) -> Optional[str]:
     return None
 
 
-def _read_size_bytes(name: str, proc_sizes: Dict[str, int]) -> int:
+def _read_size_bytes(name: str, proc_sizes: dict[str, int]) -> int:
     size_path = Path("/sys/class/block") / name / "size"
     try:
-        with open(size_path, "r", encoding="utf-8") as size_file:
+        with open(size_path, encoding="utf-8") as size_file:
             sectors = int(size_file.read().strip())
             return sectors * _SECTOR_SIZE
     except (FileNotFoundError, PermissionError, OSError, ValueError):

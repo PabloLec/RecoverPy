@@ -74,6 +74,31 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 - CI (`0b26573`): Ubuntu 3.11–3.14 pass; macOS 15 3.11/3.14 pass (diagnostic);
   Windows 2025 fails (diagnostic, legacy v2 route).
 
+## R03 — Reader, session, health and regular image — DONE_LOCAL
+
+- `lib/storage`: `errors` (typed, redacted, errno/Win32 domains kept apart),
+  `geometry` (signed 64-bit views, aligned ≤8 MiB transfer plan, ≤64 MiB per
+  logical read, exact-integer progress), `models` (SourceDescriptor,
+  DiscoveryReport, OpenedInfo, Observation), `contracts` (NativeTransport,
+  StorageBackend, Reader protocols), `reader` (short-read rules, raw strict),
+  `health` (frozen baseline, sticky epoch, 2 s / 64 MiB cadence), `session`
+  (single owner, lease, non-blocking close request, close exactly once after
+  in-flight reads, no I/O after invalidation; native observations never run
+  under the state lock), `service` (injected backends, open handoff closes
+  the transport on failure).
+- `lib/platforms/regular.py` (type precheck before open, `O_NONBLOCK`,
+  `O_BINARY`, same-handle revalidation, pread or locked lseek+read) and
+  `lib/platforms/image.py` (no raw namespace, block size 512, alignment 1).
+- Version evidence of an image = size + mtime of the handle (ctime is not
+  compared: a rename updates it without touching the content).
+- Tests: `tests/unit/storage` (random byte oracle on 2 000 views, >4 GiB
+  offsets, float progress trap, read/close races, blocked observation) and
+  `tests/contract/test_image_source.py` (real files, both read paths, FIFO,
+  directory, symlinks, replaced path, append and same-size rewrite detection,
+  sparse 5 GiB image, failed handoff). Windows/macOS regular-file runs: CI
+  (ordinary runners), native qualification NOT RUN.
+- Not yet wired into the UI: the v2 route stays active until R05.
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
@@ -81,7 +106,7 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 | V8-A14 order-dependent tests / vacuous assertion | R01 | DONE |
 | V8-A12 implicit debug FileHandler in temp dir | R02 | DONE |
 | import chain pulls `fcntl` / `geteuid` (Windows import failure) | R02 | DONE |
-| V8-A3/A4/A5 metadata not from the same handle, dir/FIFO accepted | R03 | TODO |
+| V8-A3/A4/A5 metadata not from the same handle, dir/FIFO accepted | R03 | DONE (new reader; v2 path removed in R05/R06) |
 | V8-A8/A9/A10, V12-A1/A2 stop, validation, converter hang, progress | R04 | TODO |
 | V8-A15 fatal traceback with locals | R02 | DONE |
 | V8-A1/A2/A6/A7/A11/A13 save, symlink, IDs, markup, paste | R05 | TODO |

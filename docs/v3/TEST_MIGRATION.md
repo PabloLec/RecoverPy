@@ -10,7 +10,7 @@ Status: `v2` = still the v2 test, `v3` = replaced (new node IDs listed).
 | v2 test (file::function) | Lot | Status | v3 test(s) |
 |---|---|---|---|
 | integration/test_block_extractor_integration::extract_range_from_fake_disk_image | R05 | v2 | |
-| integration/test_block_extractor_integration::read_range_exact_bytes_from_fake_disk_image | R03 | v2 | |
+| integration/test_block_extractor_integration::read_range_exact_bytes_from_fake_disk_image | R03 | v3 (v2 kept until R05) | contract/test_image_source::reads_match_file_bytes_for_odd_sizes |
 | integration/test_env_errors::not_root (*inverted*: non-blocking advice) | R05 | v2 | |
 | integration/test_env_errors::invalid_python_version (CLI refusal, no modal) | R02 | v2 | |
 | integration/test_env_errors::not_linux (*inverted*: 3 OS supported) | R05 | v2 | |
@@ -20,7 +20,7 @@ Status: `v2` = still the v2 test, `v3` = replaced (new node IDs listed).
 | unit/test_app_ui (3 tests: footer, help modal, idempotent help) | R05 | v2 | |
 | unit/test_block_extractor (4 tests) | R03/R05 | v2 | |
 | unit/test_device_discovery (3 tests) | R06 | v2 | |
-| unit/test_device_io (5 tests) | R03/R06 | v2 | |
+| unit/test_device_io (5 tests) | R03/R06 | partly v3 | fallback_for_regular_file → contract/test_image_source (size, alignment 1, B=512); ioctl cases → R06 |
 | unit/test_folder_only_directory_tree (2 tests) | R05 | v2 | |
 | unit/test_params_screen::check_action_disables_start_without_input | R05 | v2 | |
 | unit/test_partition_list::partition_list_discovery_error_does_not_crash | R05/R06 | v2 | |
