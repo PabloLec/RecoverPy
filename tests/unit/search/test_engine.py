@@ -86,8 +86,9 @@ def test_paused_scan_holds_no_lease(open_image):
     data = make_data()
     source = open_image(data)
     run = ScanRun(source, parse_query("MARKER"), run_id=1, settings=SETTINGS)
-    run.start()
+    # Paused before starting: a fast runner could otherwise finish first.
     run.pause()
+    run.start()
     wait_until(lambda: run.poll().state is ScanState.PAUSED)
     # A preview read succeeds while the scan is paused.
     result = []
