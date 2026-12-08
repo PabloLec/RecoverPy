@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -54,9 +55,20 @@ def path_match(value: object, expected: Path) -> bool:
 
 
 # ------------------------------------------------------------------- macOS
-def whole_disk(record: object) -> str:
+def _own(root: str, node: str) -> bool:
+    """`node` is `root` itself or one of its slices (`rootsM`, `rootsMsK`)."""
+    return node == root or re.fullmatch(re.escape(root) + r"(?:s[0-9]+)+", node) is not None
+
+
+def whole_disk(record: object, containers: Mapping[str, Sequence[str]] | None = None) -> str:
     """The single `/dev/diskN` of an `hdiutil` record whose other nodes are
-    all its own slices (`/dev/diskNsM`)."""
+    all its own slices (`/dev/diskNsM`).
+
+    `containers` maps each APFS container disk macOS synthesized to its
+    physical stores (from `diskutil apfs list`). A container and its volumes
+    are accepted in the record only when every store is a slice of the disk:
+    that is what formatting the fixture as APFS creates, nothing else.
+    """
     entities = mapping(record, "attachment record").get("system-entities")
     nodes: list[str] = []
     for entity in bounded_list(entities, MAX_ENTITIES, "entities"):
@@ -66,23 +78,31 @@ def whole_disk(record: object) -> str:
         if not isinstance(node, str) or DISK_NODE.fullmatch(node) is None:
             raise AttachmentError("bad BSD node")
         nodes.append(node)
-    wholes = [node for node in nodes if WHOLE_DISK.fullmatch(node)]
-    check(len(wholes) == 1, "one whole disk required for this fixture")
+    containers = containers or {}
+    wholes = [node for node in nodes if WHOLE_DISK.fullmatch(node) and node not in containers]
+    check(len(wholes) == 1, f"one whole disk required for this fixture, found {sorted(nodes)}")
     root = wholes[0]
-    own_slice = re.compile(re.escape(root) + r"(?:s[0-9]+)+")
-    check(all(node == root or own_slice.fullmatch(node) for node in nodes), "unrelated partition node")
+    hosted = [container for container, stores in containers.items()
+              if stores and all(_own(root, store) and store != root for store in stores)]
+    check(all(_own(root, node) or any(_own(container, node) for container in hosted)
+              for node in nodes), f"unrelated partition node in {sorted(nodes)}")
     return root
 
 
-def mac_attestation(attachment: object, info: object, fixture: Path) -> str:
+def mac_attestation(
+    attachment: object,
+    info: object,
+    fixture: Path,
+    containers: Mapping[str, Sequence[str]] | None = None,
+) -> str:
     """The whole disk `hdiutil attach` reported, confirmed by `hdiutil info`
     as the only image backed by `fixture`."""
-    root = whole_disk(attachment)
+    root = whole_disk(attachment, containers)
     images = bounded_list(mapping(info, "hdiutil info").get("images"), MAX_IMAGES, "images")
     backed = [image for image in images
               if path_match(mapping(image, "image").get("image-path"), fixture)]
     check(len(backed) == 1, "fixture backing association ambiguous")
-    check(whole_disk(backed[0]) == root, "changed device association")
+    check(whole_disk(backed[0], containers) == root, "changed device association")
     return root
 
 

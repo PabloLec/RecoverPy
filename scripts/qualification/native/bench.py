@@ -153,9 +153,21 @@ def attached_loop(image: Path, sector: int) -> Generator[str]:
 HDIUTIL = "/usr/bin/hdiutil"
 
 
+def apfs_containers() -> dict[str, list[str]]:
+    """Every APFS container disk and its physical stores, as `/dev` nodes."""
+    listing = plistlib.loads(tool("/usr/sbin/diskutil", "apfs", "list", "-plist"))
+    return {
+        f"/dev/{container['ContainerReference']}": [
+            f"/dev/{store['DeviceIdentifier']}" for store in container.get("PhysicalStores", [])
+        ]
+        for container in listing.get("Containers", [])
+    }
+
+
 def attested_whole_disk(attachment: object, image: Path) -> str:
     """The `/dev/diskN` node `hdiutil info` associates with `image`."""
-    return mac_attestation(attachment, plistlib.loads(tool(HDIUTIL, "info", "-plist")), image)
+    info = plistlib.loads(tool(HDIUTIL, "info", "-plist"))
+    return mac_attestation(attachment, info, image, apfs_containers())
 
 
 @contextmanager
@@ -209,7 +221,7 @@ def ext4_filesystem(image: Path, mount: Path, markers: Markers) -> dict[str, boo
 def _apfs_volume(disk: str) -> str:
     """The single APFS volume whose container lives on `disk` (by IOMedia
     identifiers from diskutil, never by guessing a name)."""
-    listing = plistlib.loads(tool("diskutil", "apfs", "list", "-plist"))
+    listing = plistlib.loads(tool("/usr/sbin/diskutil", "apfs", "list", "-plist"))
     prefix = Path(disk).name + "s"
     found = [
         volume["DeviceIdentifier"]
@@ -228,9 +240,9 @@ def apfs_filesystem(image: Path, markers: Markers) -> dict[str, bool]:
     attachment = plistlib.loads(reply)
     disk = attested_whole_disk(attachment, image)
     try:
-        tool("diskutil", "eraseDisk", "APFS", "RPYFS", "GPT", disk)
+        tool("/usr/sbin/diskutil", "eraseDisk", "APFS", "RPYFS", "GPT", disk)
         volume = _apfs_volume(disk)
-        info = plistlib.loads(tool("diskutil", "info", "-plist", volume))
+        info = plistlib.loads(tool("/usr/sbin/diskutil", "info", "-plist", volume))
         mount = Path(str(info.get("MountPoint", "")))
         require(mount.is_absolute() and mount != Path("/"), "APFS volume not mounted")
         _attested_mount(mount, f"/dev/{volume}")

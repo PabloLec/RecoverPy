@@ -61,6 +61,36 @@ def test_hdiutil_info_must_confirm_the_same_disk(fixture, info):
         mac_attestation(ATTACHED, info(fixture), fixture)
 
 
+APFS = {"system-entities": [
+    {"dev-entry": "/dev/disk27"}, {"dev-entry": "/dev/disk27s1"}, {"dev-entry": "/dev/disk27s2"},
+    {"dev-entry": "/dev/disk28"}, {"dev-entry": "/dev/disk28s1"},
+]}
+
+
+def test_the_apfs_container_of_the_fixture_is_accepted(fixture):
+    containers = {"/dev/disk28": ["/dev/disk27s2"], "/dev/disk3": ["/dev/disk0s2"]}
+    info = hdiutil_info(fixture, APFS)
+    assert mac_attestation(APFS, info, fixture, containers) == "/dev/disk27"
+
+
+@pytest.mark.parametrize("containers", [
+    {},  # no proof that disk28 is a container
+    {"/dev/disk28": ["/dev/disk0s2"]},  # a container of another disk
+    {"/dev/disk28": []},  # a container without a known store
+    {"/dev/disk28": ["/dev/disk27s2", "/dev/disk0s2"]},  # also stored elsewhere
+    {"/dev/disk28": ["/dev/disk27"]},  # the whole fixture is not a store
+])
+def test_an_unproven_apfs_container_is_refused(fixture, containers):
+    with pytest.raises(AttachmentError):
+        mac_attestation(APFS, hdiutil_info(fixture, APFS), fixture, containers)
+
+
+def test_the_fixture_disk_itself_is_never_taken_for_a_container(fixture):
+    with pytest.raises(AttachmentError):
+        mac_attestation(APFS, hdiutil_info(fixture, APFS), fixture,
+                        {"/dev/disk27": ["/dev/disk28s1"], "/dev/disk28": ["/dev/disk27s2"]})
+
+
 # ----------------------------------------------------------------- Windows
 def test_the_attached_vhd_is_attested(fixture):
     assert win_attestation(vhd_report(fixture), fixture, SIZE, "GPT") == 27
@@ -94,3 +124,18 @@ def test_a_disk_without_partition_table_is_attested_as_raw(fixture):
 def test_an_unexpected_partition_style_is_refused(fixture, reported, expected):
     with pytest.raises(AttachmentError):
         win_attestation(vhd_report(fixture, partition_style=reported), fixture, SIZE, expected)
+
+
+def test_the_reserved_disk_number_is_refused(fixture):
+    assert win_attestation(vhd_report(fixture, disk_number=0xFFFFFFFE), fixture, SIZE, "GPT")
+    with pytest.raises(AttachmentError):
+        win_attestation(vhd_report(fixture, disk_number=0xFFFFFFFF), fixture, SIZE, "GPT")
+
+
+def test_a_writable_attachment_is_accepted_only_when_asked(fixture):
+    writable = vhd_report(fixture, is_read_only=False)
+    assert win_attestation(writable, fixture, SIZE, "GPT", read_only=False) == 27
+    with pytest.raises(AttachmentError):
+        win_attestation(writable, fixture, SIZE, "GPT")
+    with pytest.raises(AttachmentError):
+        win_attestation(vhd_report(fixture), fixture, SIZE, "GPT", read_only=False)
