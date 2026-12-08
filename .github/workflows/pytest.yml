@@ -31,8 +31,6 @@ jobs:
           - { os: windows-2025, python-version: "3.14" }
           - { os: macos-15, python-version: "3.11" }
           - { os: macos-15, python-version: "3.14" }
-    env:
-      IS_GITHUB_RUNNER: "true"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,7 +51,43 @@ jobs:
         run: uv run --no-sync python -c "import platform, struct, sys; print(sys.version); print(platform.platform(), platform.machine(), struct.calcsize('P') * 8, 'bit')"
 
       - name: Run tests
-        run: uv run --no-sync pytest -m "not native_device"
+        run: uv run --no-sync pytest
+
+  # Ruff, and pyright strict on the product and the qualification scripts,
+  # once per target platform (the POSIX adapters are not Windows code).
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          save-cache: false
+
+      - name: Install dependencies
+        run: uv sync --locked --no-build
+
+      - name: Ruff
+        run: uv run --no-sync ruff check recoverpy scripts tests
+
+      - name: Pyright for Linux
+        run: uv run --no-sync pyright --pythonplatform Linux
+
+      - name: Pyright for macOS
+        run: uv run --no-sync pyright --pythonplatform Darwin
+
+      - name: Pyright for Windows
+        run: |
+          uv run --no-sync pyright --pythonplatform Windows $(git ls-files 'recoverpy/*.py' 'scripts/*.py' \
+            | grep -v -e /platforms/linux/ -e /platforms/darwin/ -e /platforms/posix.py)
 
   # The native constants and layouts used by the Python adapters, asserted
   # against the real SDK headers at compile time (no disk access).
@@ -170,7 +204,7 @@ jobs:
   # Runs without checking out or executing any PR code; the token is only used to call the GitHub API.
   automerge-dependabot:
     runs-on: ubuntu-latest
-    needs: [ test, native-raw, abi ]
+    needs: [ test, lint, native-raw, abi ]
     permissions: {}
     if: >-
       github.event_name == 'pull_request'

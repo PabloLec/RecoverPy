@@ -105,15 +105,11 @@ publish-url = "https://test.pypi.org/legacy/"
 explicit = true
 
 [tool.pyright]
-include = ["recoverpy"]
+include = ["recoverpy", "scripts"]
 exclude = []
 typeCheckingMode = "strict"
 reportUnknownArgumentType = "none"
 reportUnknownMemberType = "none"
 
 [tool.pytest.ini_options]
-markers = [
-    "incremental",
-    "native_device: needs an attested native storage fixture; never run on ordinary CI",
-]
 asyncio_default_fixture_loop_scope = "function"

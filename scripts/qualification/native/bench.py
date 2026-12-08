@@ -211,10 +211,10 @@ def ordinary_user(disk_name: str, report_path: Path | None) -> int:
 
 # -------------------------------------------------------------- qualification
 def require_privileges() -> None:
-    if hasattr(os, "geteuid"):
-        require(os.geteuid() == 0, "run as root (sudo)")
+    if sys.platform == "win32":
+        require(bool(ctypes.windll.shell32.IsUserAnAdmin()), "run with an elevated token")
     else:
-        require(bool(ctypes.windll.shell32.IsUserAnAdmin()), "run with an elevated token")  # type: ignore[attr-defined]
+        require(os.geteuid() == 0, "run as root (sudo)")
 
 
 def environment() -> dict[str, object]:

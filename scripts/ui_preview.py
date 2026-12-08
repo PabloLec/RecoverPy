@@ -6,6 +6,7 @@ Produces one SVG per screen: params, search, result, save, path_picker, modal.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import os
 import sys
@@ -38,6 +39,8 @@ def _sample_image(directory: Path) -> Path:
 
 
 async def render(out: Path, theme: str | None, size: tuple[int, int], image: Path) -> None:
+    from textual.widgets import TextArea
+
     from recoverpy.bootstrap import build_controller
     from recoverpy.ui.app import RecoverpyApp
 
@@ -56,7 +59,7 @@ async def render(out: Path, theme: str | None, size: tuple[int, int], image: Pat
         await pilot.pause(1.0)
 
         shot("params")
-        app.screen.query_one("#search-input").load_text("Lorem ipsum")
+        app.screen.query_one("#search-input", TextArea).load_text("Lorem ipsum")
         await pilot.pause(0.3)
         shot("params_filled")
         await pilot.press("ctrl+s")
@@ -81,22 +84,19 @@ async def render(out: Path, theme: str | None, size: tuple[int, int], image: Pat
         shot("modal")
 
 
+def screen_size(text: str) -> tuple[int, int]:
+    width, _, height = text.partition("x")
+    return int(width), int(height)
+
+
 def main() -> None:
-    args = sys.argv[1:]
-    theme = None
-    size = (120, 36)
-    if "--theme" in args:
-        i = args.index("--theme")
-        theme = args[i + 1]
-        del args[i : i + 2]
-    if "--size" in args:
-        i = args.index("--size")
-        w, h = args[i + 1].split("x")
-        size = (int(w), int(h))
-        del args[i : i + 2]
-    out = Path(args[0]) if args else ROOT / ".ui-preview"
+    parser = argparse.ArgumentParser(description="Render every screen to SVG.")
+    parser.add_argument("output", type=Path, nargs="?", default=ROOT / ".ui-preview")
+    parser.add_argument("--theme", help="a Textual theme name")
+    parser.add_argument("--size", type=screen_size, default=(120, 36), help="WIDTHxHEIGHT")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as scratch:
-        asyncio.run(render(out, theme, size, _sample_image(Path(scratch))))
+        asyncio.run(render(args.output, args.theme, args.size, _sample_image(Path(scratch))))
 
 
 if __name__ == "__main__":
