@@ -41,21 +41,55 @@ def scan_grouped(
         raise ValueError("size")
     if type(block_size) is not int or block_size <= 0:
         raise ValueError("block_size")
-    needle = query.anchor
-    lines = query.lines
-    chunk = settings.chunk_size
-    before, after = settings.preview_before, settings.preview_after
-    cap = min(settings.preview_cap, before + after)
-    window = PROXIMITY_BLOCKS * block_size
+    plan = _Plan(size, query, block_size, settings)
     last_block = -1
-    for position in range(0, size, chunk):
+    for position in range(0, size, settings.chunk_size):
         checkpoint()
-        end = min(position + chunk, size)
-        lo = max(0, position - before)
-        hi = min(size, end + max(len(needle) - 1, after - 1, 0))
-        if lines:
-            lo = min(lo, position // window * window)
-            hi = max(hi, min(size, ((end - 1) // window + 2) * window))
+        end = min(position + settings.chunk_size, size)
+        window = plan.read(read_exact, position, end)
+        # Skip the rest of a block that already produced its hit.
+        cursor = max(position, (last_block + 1) * block_size)
+        while cursor < end:
+            checkpoint()
+            start = window.find(query.anchor, cursor, end)
+            if start is None:
+                break
+            if not window.lines_near(start):
+                # Same predicate for every start of this proximity group.
+                cursor = min(end, plan.group_end(start))
+                continue
+            block = start // block_size
+            yield window.hit(start, block)
+            last_block = block
+            cursor = (block + 1) * block_size
+        commit(end)
+        del window
+
+
+class _Plan:
+    """The geometry of a scan: which bytes each chunk needs."""
+
+    def __init__(self, size: int, query: SearchQuery, block_size: int, settings: ScanSettings) -> None:
+        self.size = size
+        self.query = query
+        self.before = settings.preview_before
+        self.after = settings.preview_after
+        self.preview_cap = min(settings.preview_cap, self.before + self.after)
+        self.proximity = PROXIMITY_BLOCKS * block_size  # W
+
+    def group_end(self, start: int) -> int:
+        return (start // self.proximity + 1) * self.proximity
+
+    def read(self, read_exact: Callable[[int, int], bytes], position: int, end: int) -> _Window:
+        """Read the chunk [position, end) with what its matches need around
+        them: preview context, the anchor overlap, and the proximity groups
+        of a multi-line query."""
+        lo = max(0, position - self.before)
+        hi = min(self.size, end + max(len(self.query.anchor) - 1, self.after - 1, 0))
+        if self.query.lines:
+            w = self.proximity
+            lo = min(lo, position // w * w)
+            hi = max(hi, min(self.size, ((end - 1) // w + 2) * w))
         if hi - lo > MAX_LOGICAL_READ:
             raise StorageError(
                 ErrorKind.INVALID_REQUEST, Stage.READ, offset=lo, detail="scan window budget"
@@ -63,31 +97,43 @@ def scan_grouped(
         data = read_exact(lo, hi - lo)
         if type(data) is not bytes or len(data) != hi - lo:
             raise StorageError(ErrorKind.SHORT_READ, Stage.READ, offset=lo, length=hi - lo)
-        # Skip the rest of a block that already produced its hit.
-        cursor = max(position, (last_block + 1) * block_size)
-        group, group_ok = -1, False
-        while cursor < end:
-            checkpoint()
-            found = data.find(needle, cursor - lo)
-            if found < 0 or found + lo >= end:
-                break
-            start = found + lo
-            block = start // block_size
-            if lines:
-                current = start // window
-                if current != group:
-                    group = current
-                    a = current * window - lo
-                    z = min(size, (current + 2) * window) - lo
-                    group_ok = all(data.find(line, a, z) >= 0 for line in lines)
-                if not group_ok:
-                    # Same predicate for every start in this group.
-                    cursor = min(end, (current + 1) * window)
-                    continue
-            a = max(0, start - before)
-            z = min(size, start + after, a + cap)
-            yield Hit(start, block, a, data[a - lo : z - lo])
-            last_block = block
-            cursor = (block + 1) * block_size
-        commit(end)
-        del data
+        return _Window(self, lo, data)
+
+
+class _Window:
+    """Bytes [origin, origin + len(data)) of the source, in absolute offsets."""
+
+    def __init__(self, plan: _Plan, origin: int, data: bytes) -> None:
+        self._plan = plan
+        self._origin = origin
+        self._data = data
+        self._group = -1
+        self._group_ok = False
+
+    def find(self, needle: bytes, cursor: int, end: int) -> int | None:
+        """Absolute offset of the next `needle` starting in [cursor, end)."""
+        found = self._data.find(needle, cursor - self._origin)
+        if found < 0 or found + self._origin >= end:
+            return None
+        return found + self._origin
+
+    def lines_near(self, start: int) -> bool:
+        """Every query line is in the proximity window [g*W, (g+2)*W) of
+        `start` (always true for a single-line query)."""
+        lines = self._plan.query.lines
+        if not lines:
+            return True
+        w = self._plan.proximity
+        group = start // w
+        if group != self._group:
+            self._group = group
+            first = group * w - self._origin
+            last = min(self._plan.size, (group + 2) * w) - self._origin
+            self._group_ok = all(self._data.find(line, first, last) >= 0 for line in lines)
+        return self._group_ok
+
+    def hit(self, start: int, block: int) -> Hit:
+        plan = self._plan
+        first = max(0, start - plan.before)
+        last = min(plan.size, start + plan.after, first + plan.preview_cap)
+        return Hit(start, block, first, self._data[first - self._origin : last - self._origin])
