@@ -12,10 +12,11 @@
 
 ---
 
-> **RecoverPy 3 is an alpha.** It now runs on Linux, Windows and macOS. Searching
-> disk image files is qualified on all three; reading devices directly is
-> implemented on all three but not yet qualified on real hardware everywhere
-> (see [Support](#-support)). Do not rely on it as your only copy of a recovery.
+> **RecoverPy 3 is an alpha.** It now runs on Linux, Windows and macOS, on x86-64
+> and arm64. Searching disk image files is qualified on all three; reading
+> devices directly is qualified on a disk attached by the OS (loop device,
+> hdiutil, VHD), not yet on physical hardware (see [Support](#-support)).
+> Do not rely on it as your only copy of a recovery.
 
 ## 🎬 Demo
 
@@ -58,7 +59,7 @@ recoverpy                        # pick a device or open an image file
 recoverpy --source disk.img      # pre-fill a disk image to search
 ```
 
-1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>).
+1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>). Loop devices, RAM disks and other technical devices are listed on demand (<kbd>Ctrl</kbd>+<kbd>T</kbd>).
 2. Enter a distinctive search string and start the scan (<kbd>Ctrl</kbd>+<kbd>S</kbd>).
 3. Open a result (<kbd>O</kbd>), move between blocks (<kbd>←</kbd> <kbd>→</kbd>) and add useful ones (<kbd>A</kbd>).
 4. Save (<kbd>S</kbd>) into a folder **on another disk** than the source.
@@ -92,12 +93,12 @@ A save always creates a new file and never replaces an existing one.
 | | Linux | Windows | macOS |
 |---|---|---|---|
 | Disk image files (`.img`, `.dd`, `.bin`...) | qualified | qualified | qualified |
-| Disks, partitions | implemented, native inventory tested | implemented, native inventory tested | implemented, native inventory tested |
+| Disks, partitions | qualified on an attached disk (loop) | qualified on an attached disk (VHD) | qualified on an attached disk (hdiutil) |
 | Volumes / logical views | LVM, device-mapper, loop | volume GUID paths | APFS volumes and containers (raw view) |
 | Destination check | block devices + mount table | volume extents + bus type | IOKit providers + `fstatfs` |
-| Architectures tested | x86-64 | x86-64 | arm64 |
+| Architectures tested | x86-64, arm64 | x86-64, arm64 | arm64, x86-64 |
 
-"Qualified" means the whole route (open, search, inspect, save, source unchanged) runs in CI on that OS from the built wheel and sdist. Direct reads of real devices are not run in CI (the test machines' own disks are never opened); they need a manual, attested fixture and remain to be qualified. Container files such as VHD or DMG are read as plain bytes, not unpacked.
+"Qualified" means the whole route runs in CI on that OS and architecture. For image files: open, search, inspect, save and source unchanged, from the built wheel and sdist, also launched in a real terminal. For devices: a synthetic GPT disk is attached read-only by the OS, attested to be that file, then read in full as a disk and as a partition (every byte, end of media, unaligned reads), searched and saved from as an administrator; an ordinary account is refused. A second disk of more than 8 GiB checks reads beyond 4 GiB and up to the last sector. The test machines' own disks are never opened. Physical hardware (USB, NVMe, SD cards), encrypted volumes and RAID remain to be qualified. When you open a VHD or DMG *file* directly, it is read as plain bytes, not unpacked.
 
 ## ⚙️ How it works
 
@@ -110,7 +111,6 @@ Inspection reads blocks at explicit offsets from the same opened handle. The ide
 * Deleted is not erased, but **overwritten, trimmed (SSD TRIM) or securely erased data is gone**.
 * Fragmented files appear as separate pieces; compressed or encrypted files do not contain your text as-is.
 * Encrypted storage (BitLocker, FileVault, LUKS, Apple T2/Apple silicon internal disks) shows ciphertext unless the OS exposes an unlocked view. Recovering the internal disk of a modern Mac is not promised.
-* Untested on Windows ARM64 and Intel Macs.
 
 ## 🤝 Contributing
 
@@ -123,11 +123,14 @@ If you run into a bug or think something could be improved, feel free to open an
 * `recoverpy/lib/search/` — streaming search engine
 * `recoverpy/lib/storage/`, `recoverpy/lib/export/` — sources, sessions, safe saves
 * `recoverpy/lib/platforms/` — Linux, Windows and macOS adapters
-* `tests/` — unit, contract, UI and native tests
+* `tests/` — unit, contract and UI tests
+* `scripts/qualification/` — CI qualification: native raw bench, ABI check, package and terminal smoke tests, architecture guard
 
 ```bash
 uv sync --dev
 uv run pytest -q
 uv run recoverpy --source some.img
+uv run ruff check recoverpy scripts tests
+uv run pyright
 python scripts/qualification/architecture_guard_v3.py .
 ```

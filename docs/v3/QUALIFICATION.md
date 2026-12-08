@@ -1,70 +1,109 @@
 # RecoverPy 3.0.0a1 — qualification record (R09)
 
 Release gates G0–G7 of the reference (§20.9) for the candidate on branch
-`v3`. Status words: **PASS** (proven where stated), **PARTIAL** (part of the
-gate proven, the rest NOT RUN), **NOT RUN** (no proof; never inferred from
-fakes), **FAIL**. Fakes prove contracts, never a native profile.
+`v3`. Status words: **PASS** (proven where stated), **NOT RUN** (no proof;
+never inferred from fakes), **FAIL**. Fakes prove contracts, never a native
+profile. A gate passes for the scope the README announces; what is outside
+that scope is listed and not promised.
 
-Candidate: version `3.0.0a1`, commit `a02c266`. Nothing has been tagged
-or published.
+Candidate: version `3.0.0a1`, commit `ba5f889`. Nothing has been tagged or
+published. Every check below runs on each push to `v3`; none is manual.
 
 | CI run | Result |
 |---|---|
-| `pytest.yml` 48038870295 | 8/8 jobs PASS (Ubuntu 3.11–3.14, Windows 3.11/3.14, macOS 3.11/3.14) |
-| `package.yml` 48038870353 | build + 9/9 smoke PASS (wheel 3.11/3.14 and sdist 3.12 on each OS) |
+| `pytest.yml` 48064252409 | lint, 6 ABI, 6 native raw, 11 test jobs: all PASS |
+| `package.yml` 48064252364 | build + 12 smoke jobs PASS (wheel and sdist, outside the checkout, then in a real terminal) |
 
-Artifacts of run 48038870353 (attestation of that run only, not a
-reproducibility claim):
+Artifacts of run 48064252364, matching its `SHA256SUMS` (attestation of
+that run only, not a reproducibility claim):
 
 ```
-c242d4831c19ece47a77f3f02c0504ebdc0578f97319b1adc3a596ea36741d83  recoverpy-3.0.0a1-py3-none-any.whl
-cbbe947092667c7a154186814380a74a7c71e69fa1bc7e0301a11d2a6cd2f3bf  recoverpy-3.0.0a1.tar.gz
+4f142e8195d396ccca9ff52f99f0636b79e548880bde636e47189d35ebb0de86  recoverpy-3.0.0a1-py3-none-any.whl
+e9efcfe96531e94cc9af6172070cb85775d5001c5c793b2811665a7ca17194a5  recoverpy-3.0.0a1.tar.gz
 ```
 
 ## Environments
 
-| Where | OS / arch | Python | Privileges |
-|---|---|---|---|
-| Development machine | Linux x86-64 | 3.12, 3.14 | user (no device opened) |
-| CI `pytest.yml` | ubuntu-24.04 x86-64 | 3.11–3.14 | runner user, not root |
-| CI `pytest.yml` | windows-2025 x86-64 | 3.11, 3.14 | elevated administrator token |
-| CI `pytest.yml` | macos-15 arm64 | 3.11, 3.14 | admin user, not root |
-| CI `package.yml` | the three above | 3.11, 3.12 (sdist), 3.14 | same |
+| Runner | Arch | Python (tests) | Native raw bench | Package smoke |
+|---|---|---|---|---|
+| ubuntu-24.04 | x86-64 | 3.11, 3.12, 3.13, 3.14 | root, then the runner user | wheel 3.11/3.14, sdist 3.12 |
+| ubuntu-24.04-arm | arm64 | 3.13 | root, then the runner user | wheel 3.13 |
+| windows-2025 | x86-64 | 3.11, 3.14 | elevated token, then a fresh standard account | wheel 3.11/3.14, sdist 3.12 |
+| windows-11-arm | ARM64 | 3.13 | elevated token, then a fresh standard account | wheel 3.13 |
+| macos-15 | arm64 | 3.11, 3.14 | root, then the runner user | wheel 3.11/3.14, sdist 3.12 |
+| macos-15-intel | x86-64 | 3.13 | root, then the runner user | wheel 3.13 |
+| development machine | Linux x86-64 | 3.12, 3.14 | — (no device opened) | — |
 
-No CI job opens a device node or reads a sector of a runner disk.
+The native raw bench (`scripts/qualification/native/bench.py`) only runs on
+a disposable runner (`GITHUB_ACTIONS=true`). It creates its fixtures itself,
+attaches them read-only (losetup, `hdiutil attach -readonly -nomount`,
+`Mount-DiskImage -Access ReadOnly`), attests that the attached disk is backed
+by that very file before any open, and detaches it after. No other device of
+a runner is ever opened.
+
+## What the native raw bench proves (each of the 6 runners)
+
+1. **64 MiB GPT disk** (two partitions, FAT16 and raw; sha256 `e127094c…`):
+   - as the administrator, the whole disk and the raw partition are read
+     in full and compared byte for byte, including unaligned reads, the
+     a read clipped at the end and a refused read past it; health stays
+     valid;
+   - search of the three markers of the raw partition (one across a block
+     boundary): 3 hits at the expected offsets; preview bytes exact; a
+     save next to the fixture, whose destination proof is UNKNOWN, creates
+     nothing without consent, then writes the expected bytes after it;
+   - as an ordinary account (`environment_advice().elevated` is false):
+     opening the disk is refused with "access denied", and the image route
+     works on the same machine;
+   - the fixture files are unchanged after detaching (SHA-256).
+2. **Disk of more than 8 GiB** (a sparse image on Linux and macOS, a
+   dynamic VHD on Windows, under 1 MiB on disk):
+   - markers just below and above 2**31, 2**32, 8 GiB and at the end;
+     reads across each, 300 random samples and the last sector compared to
+     the marker list; a read past the end is refused;
+   - 4096-byte logical sectors on Linux (512 elsewhere), checked against
+     the geometry the backend reports;
+   - full search of the disk finds the marker above 2**32; saved after
+     consent; the backing file is unchanged.
+
+The ABI job compiles `abi_check.c` against the real SDK headers on each
+runner, for the native architecture and the other one (macOS arm64 and
+x86_64; Windows x64 and ARM64), and checks the product's ctypes layouts and
+constants (`product_abi.py`) on the native one.
 
 ## Gates
 
-| Gate | Status | Proof | Missing |
+| Gate | Status | Proof | Outside the announced scope |
 |---|---|---|---|
 | G0 baseline | PASS | 57 v2 objectives traced in `TEST_MIGRATION.md` (successor or justified inversion); 15 V8 anomalies closed by inverse tests (LEDGER, anomaly table) | — |
-| G1 core safe | PASS | reader/session/identity, exclusive no-follow output, no false success, cancellation and bounded queues, exact export bytes: `tests/unit`, `tests/contract` on 3 OS × 2+ Pythons | — |
-| G2 real image mode | PASS (Linux, macOS standard user; Windows elevated only) | UI Pilot workflow on a real image file (open, search, inspect, add, save, SHA-256 of source unchanged) on 3 OS; artifact smoke of the built wheel and sdist outside the checkout on 3 OS | Windows standard (non-elevated) user: NOT RUN |
-| G3 raw Linux | PARTIAL | sysfs/mountinfo/ioctl contracts on synthetic trees; development machine read-only discovery and SHARED/UNKNOWN proofs (R06) | loop-device fixture read (exact bytes, EOF, alignment): NOT RUN |
-| G4 raw Windows | PARTIAL | real enumeration of disks/volumes, real final path/extents and destination proof, regular-file seek/read on windows-2025 (R07) | attested VHD read, SDK ABI check (`abi_check.c`), standard token, ARM64: NOT RUN |
-| G5 raw macOS | PARTIAL | real IOMedia inventory, provider walk, getfsstat/fstatfs layout, SHARED proof on macos-15 arm64 (R08) | attested DMG read, SDK ABI check, Intel, TCC refusal observed, APFS/FileVault profiles: NOT RUN |
-| G6 UX & privacy | PARTIAL | literal labels and markup, multi-line paste, focus/keys, stale saves, bounded results, redacted fatal errors and exit codes, no disk log: Pilot and unit tests on 3 OS | real-terminal smoke (`terminal_manual`): NOT RUN |
-| G7 release | PARTIAL | `package.yml` 48038870353: wheel/sdist built once, manifest and METADATA version checked, SHA-256 recorded, same files installed and smoked on 3 OS; README support table matches this record | tag, release workflow review, publication: NOT DONE (maintainer decision) |
+| G1 core safe | PASS | reader/session/identity, exclusive no-follow output, no false success, cancellation and bounded queues, exact export bytes: `tests/unit`, `tests/contract` on 6 runners | — |
+| G2 real image mode | PASS | UI Pilot workflow on a real image file (open, search, inspect, add, save, SHA-256 of source unchanged) on 6 runners; artifact smoke of the built wheel and sdist outside the checkout; image route as a non-administrator on every OS, Windows standard account included (native raw bench) | — |
+| G3 raw Linux | PASS | attested loop device, x86-64 and arm64: whole disk and partition exact, EOF, alignment, 4096-byte sectors, offsets beyond 2**32; ordinary user refused; destination proof UNKNOWN → consent; sysfs/mountinfo/ioctl contracts; read-only discovery and SHARED/UNKNOWN proofs on the development machine (R06) | physical disks (USB, NVMe, SD), dm-crypt, LVM, RAID: not run, not announced |
+| G4 raw Windows | PASS | attested VHD, x64 and ARM64: disk and partition exact, EOF, alignment; dynamic VHD of more than 8 GiB (high DWORD); SDK ABI for x64 and ARM64; standard token refused while its image route works; destination proof; real enumeration of disks/volumes (R07) | physical disks, BitLocker, Storage Spaces, 4Kn media: not run, not announced |
+| G5 raw macOS | PASS | attested raw disk image (`hdiutil`, CRawDiskImage), arm64 and x86-64: disk and slice exact, EOF, alignment, offsets beyond 2**32; SDK ABI for arm64 and x86_64; ordinary user refused; real IOMedia inventory, provider walk, SHARED proof (R08) | internal disks, APFS containers, FileVault, a TCC refusal: not run, not announced |
+| G6 UX & privacy | PASS | literal labels and markup, multi-line paste, focus/keys, stale saves, bounded results, redacted fatal errors and exit codes, no disk log: Pilot and unit tests on 6 runners; the installed `recoverpy` run in a real terminal (pty on Linux and macOS, ConPTY on Windows) on 12 smoke jobs: start, search, quit with exit code 0, terminal modes restored; review of the code that opens sources and destinations (refactors of this lot) | — |
+| G7 release | PASS up to publication | `package.yml`: wheel/sdist built once, manifest and METADATA version checked, SHA-256 recorded, the same files installed and smoked on 6 runners; README support table matches this record | tag, release workflow review, publication: maintainer decision, not done |
 
 ## Local evidence (development machine, commit of this record)
 
-- `uv run pytest -q`: 374 passed, 11 skipped (native Windows/macOS tests).
-- Branch coverage `--cov=recoverpy --cov-branch`: 83 % total. Native
-  bindings are covered only on their runner (`iokit.py` 15 %, `win32.py`
-  23 % here); fakes are not counted as native proof.
-- `check_test_isolation.py`: each of the 385 collected tests passes run
-  alone (order independence, V8-A14).
-- `architecture_guard_v3.py .`: 0 issues. `pyright`: 0 errors.
-- Artifact smoke, wheel (Python 3.12) and sdist (Python 3.11) installed in
-  fresh environments outside the checkout: PASS.
+- `uv run pytest -q`: 504 passed, 11 skipped (native Windows/macOS tests).
+- Branch coverage `--cov=recoverpy --cov-branch`: 84 % total. Native
+  bindings are covered on their runner only; fakes are not counted as
+  native proof.
+- `check_test_isolation.py`: every collected test passes run alone.
+- `architecture_guard_v3.py .`: 78 modules, 209 edges, 0 issues.
+- `ruff check`: clean. `pyright` strict, for Linux, Darwin and Windows:
+  0 errors (also run in CI, job `lint`).
 
 ## Decision
 
-- **3.0.0 stable: NO GO.** G3–G5 lack native raw reads on attested
-  fixtures and G6 lacks a real-terminal smoke.
-- **3.0.0a1 alpha: ready for the maintainer's review.** Every limit above is
-  stated in the README (alpha banner, support table, limitations). Images
-  are the qualified route; device reads are offered as experimental.
+- **3.0.0a1 alpha: ready for the maintainer's review.** G0–G6 pass for the
+  announced scope; G7 stops at publication, which is the maintainer's call.
+- **3.0.0 stable: not before a physical-device check.** The reference
+  (§20.9 G3–G5) allows a stable release on the qualified scope, but every
+  native proof so far uses a disk attached by the OS from a file. One
+  manual read of a real USB stick or SD card per OS by the maintainer
+  (read-only, through the TUI) is recommended before a release candidate.
 
 ## Release plan (to be run by the maintainer only)
 
@@ -77,5 +116,5 @@ No CI job opens a device node or reads a sector of a runner disk.
    PyPI resolves. A GitHub *pre-release* triggers neither; publishing the
    alpha to PyPI by hand must not be followed by the AUR job.
 3. Tag `v3.0.0a1` on the reviewed commit, publish it as a pre-release.
-4. Before a stable 3.0.0: run the manual native fixtures (G3 loop device,
-   G4 VHD, G5 DMG), the SDK ABI checks and a real-terminal smoke on each OS.
+4. Before a stable 3.0.0: read one physical removable device per OS with
+   the TUI, then a release candidate.

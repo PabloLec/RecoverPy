@@ -356,6 +356,50 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 - Not changed on purpose: publication workflows (secrets, maintainer
   decision), no tag, no release, no upload.
 
+## R09 — Native qualification in CI and gate closure — DONE (CI)
+
+Every proof below runs on each push to `v3` (`pytest.yml`, `package.yml`);
+nothing is manual. Record and decision: `docs/v3/QUALIFICATION.md`.
+
+- Runners: ubuntu-24.04 (x86-64, arm64), windows-2025 (x64),
+  windows-11-arm (ARM64), macos-15 (arm64), macos-15-intel (x86-64).
+- `lint` job: ruff, then pyright strict on the product and the
+  qualification scripts for Linux, Darwin and Windows (three passes: the
+  stdlib stubs ignore per-environment platforms).
+- `abi` job: `abi_check.c` compiled against the real SDK headers for the
+  native and the other architecture; product ctypes layouts and constants
+  asserted on the native one (`product_abi.py`).
+- `native-raw` job (`scripts/qualification/native/bench.py`), as root or
+  an elevated token, on fixtures the job creates and attaches read-only,
+  attested before any open:
+  - 64 MiB GPT disk: whole disk and raw partition read in full and
+    compared, EOF and alignment, search and save with the UNKNOWN →
+    consent path; then an ordinary account (sudo user, or a fresh Windows
+    standard account through Secondary Logon, credentials in masked
+    environment variables) is refused the disk and searches an image;
+  - disk of more than 8 GiB (sparse raw image, or dynamic VHD on Windows,
+    under 1 MiB on disk; `large_fixtures.py`): markers around 2**31, 2**32
+    and 8 GiB compared, 4096-byte sectors on Linux, full search;
+  - fixture files unchanged after detaching.
+- `package.yml`: the installed command is also run in a real terminal
+  (`terminal_smoke.py`: pty on POSIX, ConPTY through ctypes on Windows),
+  searched, quit with exit code 0, terminal modes restored.
+- Product: technical devices (`ram`, `zram`, `loop`) are flagged
+  `SourceDescriptor.technical` and hidden behind Ctrl+T on the source
+  screen (the loop fixture needs them; users rarely do); empty devices are
+  not listed. The Linux qualification driver uses `build_controller`
+  instead of a parallel wiring.
+- Removed: `scripts/run_tests_anywhere.py`, `tests/conftest.py`, the
+  `incremental` and `native_device` markers (the native tests now run in
+  CI on their runner).
+- Code review: long functions split into named steps, each checked
+  against the previous version on random inputs (topology closure,
+  grouped scanner, scan admission, sysfs snapshot, regular-file save,
+  POSIX and Windows destinations, native fixture generator, attestation,
+  architecture guard).
+- Gates: G0–G6 PASS on the announced scope; G7 PASS up to publication
+  (tag and upload are the maintainer's decision).
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
