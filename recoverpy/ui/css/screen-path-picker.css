@@ -1,4 +1,4 @@
-/* Path edit screen: destination folder picker. */
+/* Path picker screen: image file or destination folder. */
 
 PathPickerScreen {
     layout: vertical;
@@ -73,4 +73,23 @@ PathPickerScreen {
 #path-edit-button-container > Button {
     margin: 0 1;
     min-width: 14;
+}
+
+#path-bar {
+    height: auto;
+    margin: 1 1 0 1;
+}
+
+#path-input {
+    width: 1fr;
+}
+
+#path-bar > Button {
+    min-width: 6;
+    margin: 0 0 0 1;
+}
+
+#path-places {
+    width: 28;
+    margin: 0 0 0 1;
 }

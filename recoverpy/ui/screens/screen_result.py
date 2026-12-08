@@ -14,7 +14,11 @@ from recoverpy.lib.application.models import ControllerSnapshot, Preview, Source
 from recoverpy.lib.export.models import AddResult
 from recoverpy.lib.search.models import Hit
 from recoverpy.lib.storage.models import HealthState
-from recoverpy.lib.text.text_processing import printable_block, printable_ratio
+from recoverpy.lib.text.text_processing import (
+    printable_block,
+    printable_label,
+    printable_ratio,
+)
 from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal
@@ -31,7 +35,7 @@ class ResultScreen(Screen[None]):
         # Priority: the focusable RichLog would otherwise swallow left/right.
         Binding("left", "previous", "Previous", priority=True),
         Binding("right", "next", "Next", priority=True),
-        Binding("a", "add_block", "Add block"),
+        Binding("a", "add_block", "Add / remove block"),
         Binding("s", "save", "Save"),
         Binding("b", "go_back", "Go back"),
     ]
@@ -116,7 +120,9 @@ class ResultScreen(Screen[None]):
         if snapshot.source is not None:
             self._block_count = snapshot.source.block_count()
             self._block_size = snapshot.source.display_block_size
-            self._meta_label.update(f"{self._source_label} · {self._block_size:,} B blocks")
+            self._meta_label.update(
+                f"{printable_label(self._source_label)} · {self._block_size:,} B blocks"
+            )
         self._count_label.update(_block_count_text(snapshot.selection.count))
         self._count_label.set_class(snapshot.selection.count > 0, "-success")
         self._count_label.set_class(snapshot.selection.count == 0, "-primary")
@@ -147,11 +153,17 @@ class ResultScreen(Screen[None]):
             self._gauge.remove_class(level)
         self._gauge.update(f"{'▰' * filled}{'▱' * (_GAUGE_CELLS - filled)} {ratio:4.0%} text")
         self._gauge.add_class("-high" if ratio >= 0.8 else "-mid" if ratio >= 0.4 else "-low")
-        subtitle = f"block {preview.block_index} · {len(preview.data):,} bytes"
+        subtitle = (
+            f"block {preview.block_index} · offset {preview.offset:,} (0x{preview.offset:x})"
+            f" · {len(preview.data):,} bytes"
+        )
+        hit = self._hit
+        if hit is not None and hit.block_index == preview.block_index:
+            subtitle = f"match at offset {hit.offset:,} (0x{hit.offset:x}) · " + subtitle
         if preview.changed_since_scan:
             subtitle = "⚠ differs from what the scan read · " + subtitle
         self._card.border_subtitle = subtitle
-        if self._app.controller.selection.contains(preview.block_index):
+        if self._app.controller.preview_is_selected():
             self._card.add_class("-selected")
             self._card.border_subtitle = "✓ in selection · " + subtitle
         else:
@@ -170,6 +182,8 @@ class ResultScreen(Screen[None]):
         self._previous_button.disabled = self._block_index <= 0
         self._next_button.disabled = self._block_index + 1 >= self._block_count > 0
         self._add_button.disabled = self._preview is None
+        selected = self._preview is not None and self._app.controller.preview_is_selected()
+        self._add_button.label = "− Remove block" if selected else "+ Add block"
         if self.is_mounted:
             focused = self.focused
             if focused is None or focused.disabled:
@@ -205,38 +219,78 @@ class ResultScreen(Screen[None]):
             self._navigate(self._block_index + 1)
 
     async def action_add_block(self) -> None:
+        """Add the block shown, or remove it when it is already selected."""
         if self._preview is None:
             return
-        result = self._app.controller.add_preview_to_selection()
-        if result is AddResult.CONFLICT:
-
-            def answered(confirmed: bool | None) -> None:
-                if confirmed:
-                    self._app.controller.add_preview_to_selection(replace=True)
-                    self.notify(f"Block {self._block_index} replaced in the selection")
-
-            self.app.push_screen(
-                ConfirmModal(
-                    "Replace the selected block?",
-                    "This block was already added with different bytes. "
-                    "Replace the previous copy with what is shown now?",
-                    "Replace",
-                ),
-                answered,
-            )
+        controller = self._app.controller
+        if controller.preview_is_selected():
+            if controller.remove_preview_from_selection():
+                self._card.remove_class("-selected")
+                self.notify(f"Block {self._block_index} removed from selection", timeout=2.5)
+            else:
+                self.notify("The selection cannot change while saving.", severity="warning")
+            self._refresh_actions()
             return
-        if result is AddResult.ADDED:
-            self._card.add_class("-selected")
-            if motion.enabled(self):
-                motion.flash(self._count_label, self.app.current_theme.success or "green")
-            self.notify(
-                f"Block {self._block_index} added to selection",
-                title="✓ Added",
-                timeout=2.5,
-                markup=False,
-            )
+        result = controller.add_preview_to_selection()
+        if result is AddResult.CONFLICT:
+            self._confirm_replace()
+        elif result is AddResult.OTHER_SOURCE:
+            self._confirm_new_selection()
+        elif result is AddResult.ADDED:
+            self._added()
         elif result is not AddResult.ALREADY_SELECTED:
             self.notify(result.value.capitalize() + ".", severity="warning")
+        self._refresh_actions()
+
+    def _added(self) -> None:
+        self._card.add_class("-selected")
+        if motion.enabled(self):
+            motion.flash(self._count_label, self.app.current_theme.success or "green")
+        self.notify(
+            f"Block {self._block_index} added to selection",
+            title="✓ Added",
+            timeout=2.5,
+            markup=False,
+        )
+
+    def _confirm_replace(self) -> None:
+        def answered(confirmed: bool | None) -> None:
+            if confirmed:
+                self._app.controller.add_preview_to_selection(replace=True)
+                self.notify(f"Block {self._block_index} replaced in the selection")
+                self._refresh_actions()
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Replace the selected block?",
+                "This block was already added with different bytes. "
+                "Replace the previous copy with what is shown now?",
+                "Replace",
+            ),
+            answered,
+        )
+
+    def _confirm_new_selection(self) -> None:
+        count = self._app.controller.selection.summary().count
+        noun = "block" if count == 1 else "blocks"
+
+        def answered(confirmed: bool | None) -> None:
+            controller = self._app.controller
+            if confirmed and controller.discard_selection():
+                if controller.add_preview_to_selection() is AddResult.ADDED:
+                    self._added()
+                self._refresh_actions()
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Start a new selection?",
+                f"The selection holds {count} {noun} of a previous search that were not "
+                "saved. Blocks of different searches are never mixed. Discard them and "
+                "add this block?",
+                "Discard and add",
+            ),
+            answered,
+        )
 
     async def action_save(self) -> None:
         if self._app.controller.selection.summary().count:

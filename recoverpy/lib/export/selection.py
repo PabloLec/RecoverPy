@@ -65,8 +65,10 @@ class Selection:
             self._bytes = 0
             self._version += 1
 
-    def contains(self, block_index: int) -> bool:
-        return block_index in self._blocks
+    def contains(self, session_id: int, block_index: int) -> bool:
+        """True when `block_index` of that session (not of another one) is selected."""
+        block = self._blocks.get(block_index)
+        return block is not None and block.session_id == session_id
 
     def blocks(self) -> tuple[SelectedBlock, ...]:
         """Blocks in offset order (immutable snapshot)."""

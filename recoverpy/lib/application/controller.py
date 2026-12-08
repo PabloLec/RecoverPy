@@ -508,6 +508,27 @@ class Controller:
         )
         return self.selection.add(block, replace=replace)
 
+    def preview_is_selected(self) -> bool:
+        """True when the block shown now is in the selection (same session)."""
+        preview = self._preview
+        return preview is not None and self.selection.contains(
+            preview.session_id, preview.block_index
+        )
+
+    def remove_preview_from_selection(self) -> bool:
+        """Drop the block shown now from the selection; refused while saving."""
+        if self._save_job is not None or not self.preview_is_selected():
+            return False
+        preview = self._preview
+        return preview is not None and self.selection.remove(preview.block_index)
+
+    def discard_selection(self) -> bool:
+        """Forget every selected block (the user confirmed); refused while saving."""
+        if self._save_job is not None:
+            return False
+        self.selection.clear()
+        return True
+
     def _clear_navigation(self) -> None:
         self._nav_ticket = None
         self._preview = None
