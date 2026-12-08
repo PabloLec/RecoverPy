@@ -63,9 +63,11 @@ def require(condition: bool, message: str) -> None:
         raise BenchError(message)
 
 
-def tool(*args: object, timeout: int = TOOL_TIMEOUT) -> bytes:
+def tool(*args: object, timeout: int = TOOL_TIMEOUT, env: dict[str, str] | None = None) -> bytes:
     """Run a trusted OS tool; fail with a short, bounded diagnostic."""
-    done = subprocess.run([str(a) for a in args], check=False, capture_output=True, timeout=timeout)
+    done = subprocess.run(
+        [str(a) for a in args], check=False, capture_output=True, timeout=timeout, env=env
+    )
     if done.returncode:
         detail = done.stderr.decode("utf-8", "replace").replace("\n", " ")[:384]
         raise BenchError(f"{Path(str(args[0])).name} exited with {done.returncode}: {detail}")
@@ -167,7 +169,11 @@ def powershell(work: Path, name: str, script: str, *args: object, timeout: int =
     require(shell is not None, "PowerShell unavailable")
     path = work / name
     path.write_text(script, encoding="utf-8")
-    return tool(shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-File", path, *args, timeout=timeout)
+    # A PSModulePath inherited from PowerShell 7 breaks the 5.1 modules.
+    env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+    return tool(
+        shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-File", path, *args, timeout=timeout, env=env
+    )
 
 
 @contextmanager
