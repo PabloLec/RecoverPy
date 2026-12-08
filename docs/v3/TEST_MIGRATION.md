@@ -17,8 +17,11 @@ defective (*inverted*).
 | integration/test_search_ui_responsiveness | R05 | application/test_controller (non-blocking API), search/test_engine (bounded queue); UI paging bounded by design |
 | unit/test_app_ui (footer, help modal, idempotent help) | R05 | ui/test_workflow::keyboard_help_is_idempotent |
 | unit/test_block_extractor (4 tests) | R03/R05 | storage/test_reader, contract/test_image_source |
-| unit/test_device_discovery (3 tests) | R06 | Linux raw backend tests (R06) |
-| unit/test_device_io (5 tests) | R03/R06 | contract/test_image_source; ioctl geometry → R06 |
+| unit/test_device_discovery::get_partitions_filtered, ::get_partitions_unfiltered | R06 | platforms/linux/test_device::discovery_reports_kinds_mounts_and_technical_loops (technical loops listed on demand); platforms/linux/test_sysfs::inventory_lists_devices_with_sizes_and_mapper_labels |
+| unit/test_device_discovery::get_partitions_permission_error | R06 | contract/test_image_source::a_failing_backend_is_reported_without_hiding_the_others |
+| unit/test_device_io::get_device_info_fallback_for_regular_file | R03 | contract/test_image_source::reads_match_file_bytes_for_odd_sizes, ::sparse_image_beyond_4_gib |
+| unit/test_device_io::get_device_info_block_device_ioctl_success, ::…_physical_ioctl_fallback | R06 | platforms/linux/test_device::open_reads_through_the_session_and_freezes_geometry, ::optional_capabilities_absent_do_not_fail_the_open |
+| unit/test_device_io::get_logical_block_size_permission_error, ::…_ioctl_error (*inverted*: v2 fell back to 512, v3 refuses an unknown geometry) | R06 | platforms/linux/test_device::open_refuses_another_device_or_unusable_geometry, ::unsupported_ioctl_abi_is_refused |
 | unit/test_folder_only_directory_tree (2 tests) | R05 | dropped: widget replaced by the path picker (directory mode filters folders) |
 | unit/test_params_screen::check_action_disables_start_without_input | R05 | ui/test_workflow (start refused without a valid source) |
 | unit/test_partition_list::discovery_error_does_not_crash | R05 | application/test_controller::discovery_is_coalesced_and_off_thread; errors land in the report |

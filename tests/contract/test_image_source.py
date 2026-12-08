@@ -14,8 +14,8 @@ import threading
 import pytest
 
 from recoverpy.lib.platforms.image import ImageBackend
-from recoverpy.lib.storage.errors import ErrorKind, StorageError
-from recoverpy.lib.storage.models import HealthState, SourceKind
+from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
+from recoverpy.lib.storage.models import DiscoveryReport, HealthState, SourceKind
 from recoverpy.lib.storage.service import StorageService
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX special files")
@@ -218,3 +218,26 @@ def test_same_size_rewrite_is_detected_through_modification_time(service, tmp_pa
     os.utime(image, ns=(stat_before.st_atime_ns, stat_before.st_mtime_ns + 2_000_000_000))
     assert source.check_health() is HealthState.SOURCE_CHANGED
     _closed(source)
+
+
+class _Backend:
+    def __init__(self, report=None, error=None):
+        self._report, self._error = report, error
+
+    def discover(self, generation):
+        if self._error is not None:
+            raise self._error
+        return self._report
+
+
+def test_a_failing_backend_is_reported_without_hiding_the_others(tmp_path):
+    listed = ImageBackend().describe(str(tmp_path / "listed.img"), 4)
+    partial = StorageError(ErrorKind.ACCESS_DENIED, Stage.DISCOVER, detail="one source")
+    denied = StorageError(ErrorKind.ACCESS_DENIED, Stage.DISCOVER)
+    report = StorageService({
+        "denied": _Backend(error=denied),
+        "partial": _Backend(DiscoveryReport(4, (listed,), (partial,), complete=False)),
+    }).discover(4)
+    assert report.sources == (listed,)
+    assert report.errors == (denied, partial)
+    assert report.complete is False  # an empty or short list is never "nothing found"
