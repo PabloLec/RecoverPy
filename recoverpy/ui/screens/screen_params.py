@@ -32,6 +32,7 @@ class ParamsScreen(Screen[None]):
         Binding("ctrl+s", "start_search", "Start search", priority=True),
         Binding("ctrl+o", "browse_image", "Open image", priority=True),
         Binding("ctrl+r", "refresh_sources", "Refresh devices", priority=True),
+        Binding("ctrl+t", "toggle_technical", "Technical devices", priority=True),
     ]
 
     class StartRequested(Message):
@@ -49,7 +50,8 @@ class ParamsScreen(Screen[None]):
         super().__init__(**kwargs)  # type: ignore[arg-type]
         self._initial_image = initial_image
         self._has_entered = False
-        self._source_count = 0
+        self._discovered: tuple[SourceDescriptor, ...] = ()
+        self._show_technical = False
 
     def compose(self) -> ComposeResult:
         self._search_input = TextArea(
@@ -143,7 +145,23 @@ class ParamsScreen(Screen[None]):
         report = snapshot.discovery
         if report is None:
             return
-        sources = report.sources
+        self._discovered = report.sources
+        await self._show_sources()
+        if snapshot.discovering:
+            self._sources_card.border_subtitle = "scanning…"
+        elif report.errors and not report.sources:
+            self._sources_card.border_subtitle = "[$error]discovery failed[/]"
+        else:
+            self._refresh_sources_subtitle()
+        self._refresh_start_button()
+
+    def _visible_sources(self) -> tuple[SourceDescriptor, ...]:
+        if self._show_technical:
+            return self._discovered
+        return tuple(source for source in self._discovered if not source.technical)
+
+    async def _show_sources(self) -> None:
+        sources = self._visible_sources()
         if sources != self._source_list.sources:
             await self._source_list.show(sources)
             self._columns.update(columns_header(name_width(sources)))
@@ -151,18 +169,17 @@ class ParamsScreen(Screen[None]):
                 motion.stagger_in(
                     self._source_list.children, delay=0.15, step=0.035, duration=0.25
                 )
-        self._source_count = len(sources)
         empty = not sources
         self._empty_state.display = empty
         self._columns.display = not empty
         self._source_list.display = not empty
         self._sources_card.styles.max_height = _EMPTY_CARD_HEIGHT if empty else len(sources) + 3
-        if snapshot.discovering:
-            self._sources_card.border_subtitle = "scanning…"
-        elif report.errors and empty:
-            self._sources_card.border_subtitle = "[$error]discovery failed[/]"
-        else:
-            self._refresh_sources_subtitle()
+
+    async def action_toggle_technical(self) -> None:
+        """Show or hide loop devices, RAM disks and other technical sources."""
+        self._show_technical = not self._show_technical
+        await self._show_sources()
+        self._refresh_sources_subtitle()
         self._refresh_start_button()
 
     def _refresh_sources_subtitle(self) -> None:
@@ -173,8 +190,13 @@ class ParamsScreen(Screen[None]):
                 f"[$warning]⚠ {label} is mounted: unmount it for safer recovery[/]"
             )
             return
-        noun = "device" if self._source_count == 1 else "devices"
-        self._sources_card.border_subtitle = f"{self._source_count} {noun} found"
+        shown = len(self._source_list.sources)
+        noun = "device" if shown == 1 else "devices"
+        subtitle = f"{shown} {noun} found"
+        hidden = len(self._discovered) - shown
+        if hidden:
+            subtitle += f" · {hidden} technical hidden (Ctrl+T)"
+        self._sources_card.border_subtitle = subtitle
 
     def _highlighted_classes(self) -> set[str]:
         child = self._source_list.highlighted_child

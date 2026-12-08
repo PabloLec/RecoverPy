@@ -264,3 +264,43 @@ def test_refused_open_on_macos_mentions_privacy_settings_as_a_possibility():
         assert message.startswith(error.user_message)
         assert (MACOS_PRIVACY_HINT in message) is hinted
         app.controller.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_technical_devices_are_listed_only_on_demand():
+    from dataclasses import replace
+
+    from recoverpy.lib.application.controller import Controller
+    from recoverpy.lib.export.service import ExportService
+    from recoverpy.lib.platforms.image import ImageBackend
+    from recoverpy.lib.platforms.posix import PosixDestination
+    from recoverpy.lib.storage.models import DiscoveryReport, SourceKind
+    from recoverpy.lib.storage.service import StorageService
+    from recoverpy.ui.widgets.source_list import SourceList
+
+    class TwoDevices(ImageBackend):
+        name = "devices"
+
+        def discover(self, generation):
+            disk = replace(
+                self.describe("/dev/sda", generation), backend=self.name,
+                kind=SourceKind.PHYSICAL_DISK, label="sda", source_id=f"d-{generation}-1",
+            )
+            loop = replace(disk, label="loop0", source_id=f"d-{generation}-2", technical=True)
+            return DiscoveryReport(generation, (disk, loop))
+
+    controller = Controller(
+        StorageService({"devices": TwoDevices()}), export=ExportService(PosixDestination())
+    )
+    app = RecoverpyApp(controller)
+    async with app.run_test(size=(120, 40)) as pilot:
+        listed = app.screen.query_one(SourceList)
+        await _until(pilot, lambda: len(listed.sources) == 1)
+        assert [source.label for source in listed.sources] == ["sda"]
+        card = app.screen.query_one("#partitions-card")
+        await _until(pilot, lambda: "1 technical hidden" in str(card.border_subtitle))
+        await pilot.press("ctrl+t")
+        await _until(pilot, lambda: len(listed.sources) == 2)
+        assert "hidden" not in str(card.border_subtitle)
+        await pilot.press("ctrl+t")
+        await _until(pilot, lambda: len(listed.sources) == 1)

@@ -31,7 +31,8 @@ def block(root: Path, name: str, dev, *, seq=None, part=None, parent=None, size=
 
 
 def sysfs(root: Path):
-    """Two physical disks, two partitions, a dm mapping and a loop device."""
+    """Two physical disks, two partitions, a dm mapping, an attached loop
+    device and an unattached (empty) one."""
     (root / "devices").mkdir()
     (root / "class" / "block").mkdir(parents=True)
     (root / "dev" / "block").mkdir(parents=True)
@@ -41,6 +42,7 @@ def sysfs(root: Path):
     a2 = block(root, "sda2", (8, 2), part=2, parent=a, size=4 << 20)
     dm = block(root, "virtual/block/dm-0", (253, 0), seq=103, size=2 << 20, dm_name="vault")
     loop = block(root, "virtual/block/loop0", (7, 0), seq=104, size=1 << 20)
+    block(root, "virtual/block/loop1", (7, 1), seq=105, size=0)
     (dm / "slaves" / "sda1").symlink_to(a1)
     (dm / "slaves" / "sdb").symlink_to(b)
     (a / "holders").mkdir()

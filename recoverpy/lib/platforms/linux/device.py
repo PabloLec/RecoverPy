@@ -175,13 +175,9 @@ class _Expected:
     kind: SourceKind
 
 
-def _is_hidden(entry: BlockEntry) -> bool:
-    """Default view: no RAM disks, compressed swap or unattached loops."""
-    if entry.size_bytes == 0:
-        return True
-    if not entry.virtual:
-        return False
-    return entry.name.startswith(("ram", "zram")) or entry.name.startswith("loop")
+def _is_technical(entry: BlockEntry) -> bool:
+    """RAM disks, compressed swap and loop devices: listed on demand only."""
+    return entry.virtual and entry.name.startswith(("ram", "zram", "loop"))
 
 
 class LinuxBlockBackend:
@@ -193,7 +189,6 @@ class LinuxBlockBackend:
         sysfs_root: Path = Path("/sys"),
         proc_root: Path = Path("/proc"),
         dev_root: Path = Path("/dev"),
-        include_all: bool = False,
         open_device: Callable[[str, int], int] = os.open,
         fstat: Callable[[int], os.stat_result] = os.fstat,
         stat_path: Callable[[str], os.stat_result] = os.stat,
@@ -202,7 +197,6 @@ class LinuxBlockBackend:
         self._sysfs_root = sysfs_root
         self._mounts = ProcMounts(proc_root)
         self._dev_root = dev_root
-        self._include_all = include_all
         self._open = open_device
         self._fstat = fstat
         self._stat = stat_path
@@ -234,8 +228,8 @@ class LinuxBlockBackend:
         known: dict[str, _Expected] = {}
         sources: list[SourceDescriptor] = []
         for entry in entries:
-            if not self._include_all and _is_hidden(entry):
-                continue
+            if entry.size_bytes == 0:
+                continue  # an empty node (unattached loop) has no byte to read
             descriptor, expected = self._describe(entry, generation, mounts)
             known[descriptor.source_id] = expected
             sources.append(descriptor)
@@ -277,6 +271,7 @@ class LinuxBlockBackend:
             mount_state=mount_state,
             mount_points=points,
             access=access,
+            technical=_is_technical(entry),
         )
         return descriptor, _Expected(entry.dev, entry.seq, devnode, kind)
 

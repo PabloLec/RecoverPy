@@ -60,7 +60,7 @@ def test_inventory_lists_devices_with_sizes_and_mapper_labels(tree):
     entries, failures = Sysfs(root).entries()
     by_name = {e.name: e for e in entries}
     assert failures == 0
-    assert set(by_name) == {"sda", "sdb", "sda1", "sda2", "dm-0", "loop0"}
+    assert set(by_name) == {"sda", "sdb", "sda1", "sda2", "dm-0", "loop0", "loop1"}
     assert by_name["sda"].size_bytes == 8 << 20 and not by_name["sda"].partition
     assert by_name["sda1"].partition and by_name["sda1"].seq == 101  # inherits the disk
     assert by_name["dm-0"].virtual and by_name["dm-0"].label == "mapper/vault"

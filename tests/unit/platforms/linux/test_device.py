@@ -116,19 +116,19 @@ def _source(report, label):
     return next(s for s in report.sources if s.label == label)
 
 
-def test_discovery_reports_kinds_mounts_and_hides_loops(setup):
+def test_discovery_reports_kinds_mounts_and_technical_loops(setup):
     make, _, _ = setup
     report = make().discover(1)
     assert report.complete and not report.errors
     labels = {s.label: s for s in report.sources}
-    assert set(labels) == {"sda", "sdb", "sda1", "sda2", "mapper/vault"}
+    assert set(labels) == {"sda", "sdb", "sda1", "sda2", "mapper/vault", "loop0"}
+    assert [s.label for s in report.sources if s.technical] == ["loop0"]
     assert labels["sda"].kind is SourceKind.PHYSICAL_DISK
     assert labels["sda1"].kind is SourceKind.PARTITION
     assert labels["mapper/vault"].kind is SourceKind.LOGICAL_VOLUME
     assert labels["sda2"].mount_state is MountState.MOUNTED
     assert labels["sda2"].mount_points == ("/data",) and labels["sda2"].filesystem == "ext4"
     assert labels["sda1"].mount_state is MountState.UNMOUNTED
-    assert "loop0" in {s.label for s in make(include_all=True).discover(2).sources}
 
 
 def test_open_reads_through_the_session_and_freezes_geometry(setup):

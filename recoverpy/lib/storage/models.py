@@ -54,7 +54,8 @@ class SourceDescriptor:
     `source_id` is opaque and unique within a discovery `generation`; it is
     never derived from the label. `locator` is the exact native designation
     (path, device node, volume GUID...) and is only interpreted by the backend
-    that produced it.
+    that produced it. A `technical` source (loop device, RAM disk...) is left
+    out of the default list but stays selectable on demand.
     """
 
     source_id: str
@@ -69,6 +70,7 @@ class SourceDescriptor:
     mount_points: tuple[str, ...] = ()
     access: AccessState = AccessState.UNKNOWN
     parents: tuple[str, ...] = ()
+    technical: bool = False
 
 
 @dataclass(frozen=True, slots=True)
