@@ -74,6 +74,7 @@ class AppDriver:
 
     def __init__(self, controller: Controller) -> None:
         self._controller = controller
+        self._sources: tuple[SourceDescriptor, ...] | None = None
 
     @classmethod
     def for_platform(cls, platform: str, *, show_loop_devices: bool = False) -> AppDriver:
@@ -92,11 +93,18 @@ class AppDriver:
 
     # ----------------------------------------------------------- sources
     def sources(self) -> tuple[SourceDescriptor, ...]:
-        expect(self._controller.refresh_sources(), "discovery refused")
-        wait_for(lambda: self._controller.poll().discovery is not None, "discovery")
-        report = self._controller.poll().discovery
-        assert report is not None
-        return report.sources
+        """The source list, discovered once per session.
+
+        A new discovery makes every earlier descriptor stale, exactly as
+        refreshing the list does in the application.
+        """
+        if self._sources is None:
+            expect(self._controller.refresh_sources(), "discovery refused")
+            wait_for(lambda: self._controller.poll().discovery is not None, "discovery")
+            report = self._controller.poll().discovery
+            assert report is not None
+            self._sources = report.sources
+        return self._sources
 
     def source(self, matches: Callable[[SourceDescriptor], bool], what: str) -> SourceDescriptor:
         found = [source for source in self.sources() if matches(source)]
