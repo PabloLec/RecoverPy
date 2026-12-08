@@ -6,20 +6,20 @@ never inferred from fakes), **FAIL**. Fakes prove contracts, never a native
 profile. A gate passes for the scope the README announces; what is outside
 that scope is listed and not promised.
 
-Candidate: version `3.0.0a1`, commit `ba5f889`. Nothing has been tagged or
+Candidate: version `3.0.0a1`, commit `324eddd`. Nothing has been tagged or
 published. Every check below runs on each push to `v3`; none is manual.
 
 | CI run | Result |
 |---|---|
-| `pytest.yml` 48064252409 | lint, 6 ABI, 6 native raw, 11 test jobs: all PASS |
-| `package.yml` 48064252364 | build + 12 smoke jobs PASS (wheel and sdist, outside the checkout, then in a real terminal) |
+| `pytest.yml` 48091527826 | lint, mutation, 6 ABI, 6 native raw, 3 performance, 11 test jobs: all PASS (three macOS jobs re-run after GitHub assigned them no runner) |
+| `package.yml` 48091527723 | build + 12 smoke jobs PASS (wheel and sdist, outside the checkout, then in a real terminal) |
 
-Artifacts of run 48064252364, matching its `SHA256SUMS` (attestation of
+Artifacts of run 48091527723, matching its `SHA256SUMS` (attestation of
 that run only, not a reproducibility claim):
 
 ```
-4f142e8195d396ccca9ff52f99f0636b79e548880bde636e47189d35ebb0de86  recoverpy-3.0.0a1-py3-none-any.whl
-e9efcfe96531e94cc9af6172070cb85775d5001c5c793b2811665a7ca17194a5  recoverpy-3.0.0a1.tar.gz
+1929a77b3935698a0c2e46f18cae56a71c8fbc9e4f1be95f5b23c6153b51c303  recoverpy-3.0.0a1-py3-none-any.whl
+b623630e224bba8dc7bc0e64ab10bd6dc40314811902c749d5996228f7703a2a  recoverpy-3.0.0a1.tar.gz
 ```
 
 ## Environments
