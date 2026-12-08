@@ -26,7 +26,7 @@ def _pytest(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _collect(selection: list[str]) -> list[str]:
-    result = _pytest("--collect-only", "-m", "not native_device", *selection)
+    result = _pytest("--collect-only", *selection)
     if result.returncode != 0:
         sys.exit(f"collection failed:\n{result.stdout}\n{result.stderr}")
     return [line for line in result.stdout.splitlines() if "::" in line]
