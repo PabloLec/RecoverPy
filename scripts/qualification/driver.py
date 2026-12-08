@@ -135,7 +135,7 @@ class AppDriver:
     def search(self, query: str, timeout: float = 300.0) -> list[Hit]:
         """Run a whole scan and return every hit, in offset order."""
         expect(self._controller.start_search(query), "search refused")
-        wait_for(self._scan_finished, "scan", timeout)
+        self.wait_scan(timeout)
         run = self._controller.poll().run
         expect(run is not None and run.state is ScanState.COMPLETED, "scan did not complete")
         hits: list[Hit] = []
@@ -144,6 +144,10 @@ class AppDriver:
             hits.extend(page.rows)
             number += 1
         return sorted(hits, key=lambda hit: hit.offset)
+
+    def wait_scan(self, timeout: float = 300.0) -> None:
+        """Wait until the current scan ended, whatever its outcome."""
+        wait_for(self._scan_finished, "scan", timeout)
 
     def _scan_finished(self) -> bool:
         run = self._controller.poll().run

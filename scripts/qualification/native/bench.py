@@ -11,7 +11,14 @@ attached device is backed by that very file, runs the scenarios of
 - a 64 MiB GPT disk, read whole as a disk and as a partition by the
   administrator, then refused to an ordinary account;
 - a disk of more than 8 GiB, read across the 2**31 and 2**32 byte limits
-  and up to its last sector (4096-byte sectors on Linux).
+  and up to its last sector (4096-byte sectors on Linux);
+- a fresh disk formatted with this OS's filesystem (ext4, NTFS, APFS),
+  mounted writable on a private folder only long enough to write, delete
+  and replace files through the file API (`filesystems.py`), then searched
+  read-only against an oracle of its bytes; before that, a descriptor of a
+  detached disk must not open the disk attached in its place;
+- on Linux, a device-mapper device made of `zero` and `error` targets only,
+  whose bad range must fail reads and end a search FAILED.
 
 The fixture files must be unchanged at the end. The OS tools are test tooling only: RecoverPy itself never runs a
 command.
@@ -29,6 +36,7 @@ import os
 import platform
 import plistlib
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -40,18 +48,25 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parents[1]))  # driver.py
 sys.path.insert(0, str(Path(__file__).parent))
 
 from attest import mac_attestation, path_match, win_attestation
+from driver import AppDriver
+from filesystems import FS_SIZE, Markers, seed_and_transition
 from large_fixtures import Marker
 from scenarios import (
     AttachedFixture,
     Fixture,
     LargeFixture,
     Match,
+    check_filesystem_disk,
+    check_read_error,
     check_refused,
+    check_stale_descriptor,
     check_user_image,
     device_node,
+    fixture_disk,
     qualify_device,
     qualify_large_device,
     windows_partition,
@@ -73,10 +88,16 @@ def require(condition: bool, message: str) -> None:
         raise BenchError(message)
 
 
-def tool(*args: object, timeout: int = TOOL_TIMEOUT, env: dict[str, str] | None = None) -> bytes:
+def tool(
+    *args: object,
+    timeout: int = TOOL_TIMEOUT,
+    env: dict[str, str] | None = None,
+    stdin: bytes | None = None,
+) -> bytes:
     """Run a trusted OS tool; fail with a short, bounded diagnostic."""
     done = subprocess.run(
-        [str(arg) for arg in args], check=False, capture_output=True, timeout=timeout, env=env
+        [str(arg) for arg in args], check=False, capture_output=True, timeout=timeout, env=env,
+        input=stdin,
     )
     if done.returncode:
         detail = done.stderr.decode("utf-8", "replace").replace("\n", " ")[:384]
@@ -103,12 +124,13 @@ def wait_for_node(path: str) -> None:
 
 
 # ------------------------------------------------------------------- Linux
-def attest_loop(device: str, image: Path) -> None:
-    """`device` is a read-only loop device backed by `image`, whole."""
+def attest_loop(device: str, image: Path, *, writable: bool = False) -> None:
+    """`device` is a loop device backed by `image`, whole, read-only unless
+    `writable` (only the filesystem preparation attaches one writable)."""
     require(re.fullmatch(r"/dev/loop[0-9]+", device) is not None, "unexpected loop name")
     sysfs = Path("/sys/class/block") / Path(device).name
     require(path_match((sysfs / "loop/backing_file").read_text().strip(), image), "loop backing")
-    require((sysfs / "ro").read_text().strip() == "1", "loop is writable")
+    require((sysfs / "ro").read_text().strip() == ("0" if writable else "1"), "loop access mode")
     require((sysfs / "loop/offset").read_text().strip() == "0", "loop offset")
     require((sysfs / "loop/sizelimit").read_text().strip() == "0", "loop size limit")
     require(stat.S_ISBLK(os.stat(device, follow_symlinks=False).st_mode), "not a block device")
@@ -158,6 +180,140 @@ def attached_vhd(vhd: Path, size: int, partition_style: str) -> Generator[str]:
         yield f"PhysicalDrive{win_attestation(report, vhd, size, partition_style)}"
     finally:
         powershell("detach-vhd.ps1", "-Image", vhd)
+
+
+# ------------------------------------------------- filesystem preparation
+# Only these functions attach a fixture writable: a fresh file created by the
+# bench, attested before formatting, mounted on a private empty folder.
+def _attested_mount(mount: Path, device: str) -> None:
+    assert sys.platform != "win32"  # the NTFS script attests its own access path
+    require(os.stat(mount).st_dev == os.stat(device).st_rdev, "mount is not the fixture")
+
+
+def ext4_filesystem(image: Path, mount: Path, markers: Markers) -> dict[str, bool]:
+    tool("mkfs.ext4", "-q", "-F", "-L", "RPYFS", image)  # on the regular file itself
+    device = tool("losetup", "--find", "--show", image).decode("ascii").strip()
+    try:
+        attest_loop(device, image, writable=True)
+        tool("mount", "-t", "ext4", device, mount)
+        try:
+            _attested_mount(mount, device)
+            return seed_and_transition(mount, markers)
+        finally:
+            tool("umount", mount)
+    finally:
+        attest_loop(device, image, writable=True)
+        tool("losetup", "--detach", device)
+
+
+def _apfs_volume(disk: str) -> str:
+    """The single APFS volume whose container lives on `disk` (by IOMedia
+    identifiers from diskutil, never by guessing a name)."""
+    listing = plistlib.loads(tool("diskutil", "apfs", "list", "-plist"))
+    prefix = Path(disk).name + "s"
+    found = [
+        volume["DeviceIdentifier"]
+        for container in listing.get("Containers", [])
+        if any(str(store.get("DeviceIdentifier", "")).startswith(prefix)
+               for store in container.get("PhysicalStores", []))
+        for volume in container.get("Volumes", [])
+    ]
+    require(len(found) == 1, f"{len(found)} APFS volumes on the fixture")
+    return str(found[0])
+
+
+def apfs_filesystem(image: Path, markers: Markers) -> dict[str, bool]:
+    reply = tool(HDIUTIL, "attach", "-nomount", "-plist",
+                 "-imagekey", "diskimage-class=CRawDiskImage", image)
+    attachment = plistlib.loads(reply)
+    disk = attested_whole_disk(attachment, image)
+    try:
+        tool("diskutil", "eraseDisk", "APFS", "RPYFS", "GPT", disk)
+        volume = _apfs_volume(disk)
+        info = plistlib.loads(tool("diskutil", "info", "-plist", volume))
+        mount = Path(str(info.get("MountPoint", "")))
+        require(mount.is_absolute() and mount != Path("/"), "APFS volume not mounted")
+        _attested_mount(mount, f"/dev/{volume}")
+        return seed_and_transition(mount, markers)
+    finally:
+        tool(HDIUTIL, "detach", attested_whole_disk(attachment, image))
+
+
+def ntfs_filesystem(vhd: Path, size: int, mount: Path, markers: Markers) -> dict[str, bool]:
+    reply = powershell("prepare-ntfs.ps1", "-Image", vhd, "-AccessPath", mount, timeout=300)
+    try:
+        report = json.loads(reply.decode("utf-8-sig"))
+        win_attestation(report, vhd, size, "GPT", read_only=False)
+        require(report.get("file_system") == "NTFS", "partition not formatted NTFS")
+        return seed_and_transition(mount, markers)
+    finally:
+        powershell("release-ntfs.ps1", "-Image", vhd, "-AccessPath", mount)
+
+
+def create_filesystem_disk(work: Path, markers: Markers) -> tuple[DiskToAttach, dict[str, bool]]:
+    """A fresh disk of this OS's filesystem where files were written,
+    deleted and replaced; detached when this returns."""
+    folder = work / "filesystem"
+    mount = folder / "mount"
+    mount.mkdir(parents=True)
+    if sys.platform == "win32":
+        manifest = json.loads(tool(sys.executable, HERE / "generate_native_fixture.py", folder / "vhd"))
+        vhd = folder / "vhd" / VHD_NAME
+        size = int(manifest[FIXTURE_NAME]["bytes"])
+        proof = ntfs_filesystem(vhd, size, mount, markers)
+        return DiskToAttach(vhd, vhd, size, partitioned=True), proof
+    image = folder / "filesystem.img"
+    with image.open("xb") as handle:
+        handle.truncate(FS_SIZE)
+    if sys.platform == "darwin":
+        proof = apfs_filesystem(image, markers)
+    else:
+        proof = ext4_filesystem(image, mount, markers)
+    return DiskToAttach(image, image, FS_SIZE, partitioned=sys.platform == "darwin"), proof
+
+
+def disk_bytes(disk: DiskToAttach) -> bytes:
+    """What the detached disk holds: the raw image, or the payload of the
+    fixed VHD (its footer excluded)."""
+    with (disk.vhd if sys.platform == "win32" else disk.image).open("rb") as handle:
+        data = handle.read(disk.size)
+    require(len(data) == disk.size, "short disk file")
+    return data
+
+
+# --------------------------------------------------------- Linux read error
+DM_TABLE = b"0 128 zero\n128 128 error\n256 128 zero\n"  # 512-byte sectors
+DM_ERROR = (128 * 512, 256 * 512)
+
+
+@contextmanager
+def read_error_device() -> Generator[str]:
+    """A new read-only device-mapper device made only of `zero` and `error`
+    targets: no backing disk at all. Removed by its own name and UUID only."""
+    if not Path("/sys/module/dm_mod").exists():
+        tool("modprobe", "dm_mod")
+    token = secrets.token_hex(6)
+    name, uuid = f"recoverpy-error-{token}", f"RECOVERPY-ERROR-{token}"
+    tool("dmsetup", "create", name, "--uuid", uuid, "--readonly", "--readahead", "none",
+         stdin=DM_TABLE)
+    try:
+        node = os.path.realpath(f"/dev/mapper/{name}")
+        sysfs = Path("/sys/class/block") / Path(node).name
+        require((sysfs / "dm/uuid").read_text().strip() == uuid, "device-mapper UUID")
+        require((sysfs / "ro").read_text().strip() == "1", "device-mapper device is writable")
+        require(not any((sysfs / "slaves").iterdir()), "device-mapper device has a backing disk")
+        require(tool("dmsetup", "table", name).decode().split() == DM_TABLE.decode().split(),
+                "device-mapper table")
+        yield name
+    finally:
+        tool("dmsetup", "remove", name)
+
+
+def qualify_read_error() -> dict[str, object]:
+    if not sys.platform.startswith("linux"):
+        return {"status": "not applicable: device-mapper is Linux only"}
+    with read_error_device() as name:
+        return check_read_error(sys.platform, f"mapper/{name}", *DM_ERROR)
 
 
 # ------------------------------------------------------------ per platform
@@ -319,6 +475,24 @@ def qualify_large_fixture(work: Path) -> dict[str, object]:
     return {"disk": disk_name, **report, "detached": True, "fixture_unchanged": True}
 
 
+def qualify_filesystem(work: Path) -> dict[str, object]:
+    """Deleted and replaced files on this OS's filesystem; on the way, a
+    descriptor of a detached disk must not open the disk attached after it."""
+    markers = Markers.unique()
+    disk, logical = create_filesystem_disk(work, markers)
+    data = disk_bytes(disk)
+    (work / "stale").mkdir()
+    stale_disk, _fixture, _digests = create_fixture(work / "stale")
+    with AppDriver.for_platform(sys.platform) as app:
+        with attached(stale_disk) as stale_name:
+            stale = app.source(fixture_disk(stale_name), "fixture disk")
+        with attached(disk) as disk_name:
+            refused = check_stale_descriptor(app, stale)
+            report = check_filesystem_disk(sys.platform, disk_name, data, markers)
+    require(disk_bytes(disk) == data, "the filesystem disk changed while read-only")
+    return {"disk": disk_name, "logical": logical, "stale_descriptor": refused, **report}
+
+
 def qualify() -> int:
     require(os.environ.get("GITHUB_ACTIONS") == "true", "only on a disposable CI runner")
     runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
@@ -328,6 +502,8 @@ def qualify() -> int:
         require_privileges()
         report.update(qualify_attached_fixture(work))
         report["large_disk"] = qualify_large_fixture(work)
+        report["filesystem"] = qualify_filesystem(work)
+        report["read_error"] = qualify_read_error()
         report["status"] = "PASS"
     except Exception as error:  # noqa: BLE001 - every failure is reported
         report["status"] = "FAIL"

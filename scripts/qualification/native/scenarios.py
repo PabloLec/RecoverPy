@@ -20,9 +20,11 @@ sys.path.insert(0, str(Path(__file__).parents[1]))  # driver.py, image_route.py
 
 import large_fixtures
 from driver import AppDriver, expect
+from filesystems import Markers, first_per_block, occurrences
 from image_route import BLOCK, MarkedImage, check_image_route
 
 from recoverpy.lib.export.models import SaveKind
+from recoverpy.lib.search.models import ScanState
 from recoverpy.lib.storage.errors import ErrorKind, StorageError
 from recoverpy.lib.storage.models import SourceDescriptor, SourceKind
 
@@ -30,6 +32,11 @@ MIB = 1 << 20
 READ_CHUNK = 4 * MIB
 MARKER = "RECOVERPY-MARKER"
 RAW_PARTITION = slice(50 * MIB, 60 * MIB)  # second GPT partition of the fixture
+
+STALE_REFUSALS = frozenset({
+    ErrorKind.NOT_FOUND, ErrorKind.DEVICE_CHANGED, ErrorKind.SOURCE_CHANGED,
+    ErrorKind.SOURCE_REMOVED, ErrorKind.PROOF_LOST,
+})
 
 Match = Callable[[SourceDescriptor], bool]
 
@@ -242,6 +249,80 @@ def check_search_and_save(
         destination = "unknown, saved after consent"
     app.close()
     return {"hits": len(hits), "destination": destination}
+
+
+def check_filesystem_disk(
+    platform: str, disk_name: str, data: bytes, markers: Markers
+) -> dict[str, object]:
+    """The disk of a filesystem where files were deleted and replaced.
+
+    Every marker is searched: the hits must be exactly the oracle's (first
+    occurrence per display block of the bytes read back from the detached
+    file). The live file's marker must be present; the deleted and old
+    contents are reported as observed, never required.
+    """
+    with AppDriver.for_platform(platform) as app:
+        disk = app.source(fixture_disk(disk_name), "filesystem disk")
+        view = check_whole_view(app, disk, data)
+        app.open(disk)
+        snapshot = app.controller.poll().source
+        assert snapshot is not None
+        block = snapshot.display_block_size
+        observed: dict[str, object] = {}
+        for name, needle in markers.named().items():
+            hits = [hit.offset for hit in app.search(needle.decode())]
+            oracle = occurrences(data, needle)
+            expect(hits == first_per_block(oracle, block), f"{name}: hits {hits}, oracle {oracle}")
+            observed[name] = {"occurrences": len(oracle), "hits": len(hits)}
+        app.close()
+    live = observed["live"]
+    expect(isinstance(live, dict) and live["hits"] >= 1, "the live file's marker was not found")
+    return {"view": view, "markers": observed}
+
+
+def check_stale_descriptor(app: AppDriver, stale: SourceDescriptor) -> str:
+    """A descriptor listed before its disk was detached and another disk was
+    attached must never open that other disk (reference §30.7 RAW-CHANGE)."""
+    error = app.open_refusal(stale)
+    expect(error.kind in STALE_REFUSALS, f"refused for another reason: {error}")
+    return error.kind.value
+
+
+def check_read_error(platform: str, label: str, error_start: int, error_end: int) -> dict[str, object]:
+    """A device whose middle cannot be read (device-mapper `error` target).
+
+    Reads before and after the bad range succeed, every read touching it
+    fails as a read error (never zeros, never a short success), and a search
+    ends FAILED with the frontier at or before the bad range: never
+    COMPLETED, never past bytes it could not read (reference §24.5).
+    """
+    with AppDriver.for_platform(platform) as app:
+        device = app.source(lambda source: source.label == label, "read-error device")
+        with app.direct_reader(device) as source:
+            size = source.info.size
+            expect(source.read_exact(0, 4096) == bytes(4096), "good range before")
+            expect(source.read_exact(error_end, 4096) == bytes(4096), "good range after")
+            failures: list[str] = []
+            for offset, length in ((error_start, 512), (error_start - 512, 1024),
+                                   (error_end - 512, 4096)):
+                try:
+                    source.read_exact(offset, length)
+                except StorageError as error:
+                    failures.append(error.kind.value)
+                else:
+                    expect(False, f"read of [{offset}, +{length}) succeeded")
+        app.open(device)
+        expect(app.controller.start_search("RECOVERPY"), "search refused")
+        app.wait_scan()
+        run = app.controller.poll().run
+        assert run is not None
+        expect(run.state is ScanState.FAILED, f"scan ended {run.state.value}")
+        expect(run.frontier <= error_start, f"frontier {run.frontier} past the bad range")
+        expect(run.error is not None, "no error reported")
+        assert run.error is not None
+        app.close()
+        return {"size": size, "read_failures": failures, "scan": run.state.value,
+                "frontier": run.frontier, "error": run.error.kind.value}
 
 
 # -------------------------------------------------------------- unprivileged
