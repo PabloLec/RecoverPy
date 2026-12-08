@@ -8,6 +8,7 @@ from textual.content import Content
 from textual.widgets import Label, ListItem, ListView
 
 from recoverpy.lib.storage.models import AccessState, MountState, SourceDescriptor
+from recoverpy.lib.text.text_processing import printable_label
 
 _NAME_WIDTH_RANGE = (6, 24)
 _FS_WIDTH = 8
@@ -41,7 +42,7 @@ def _fit(text: str, width: int) -> str:
 
 def name_width(sources: tuple[SourceDescriptor, ...]) -> int:
     low, high = _NAME_WIDTH_RANGE
-    longest = max((len(source.label) for source in sources), default=low)
+    longest = max((len(printable_label(source.label)) for source in sources), default=low)
     return min(max(longest, low), high)
 
 
@@ -61,10 +62,10 @@ def columns_header(width: int = _NAME_WIDTH_RANGE[1]) -> Content:
 
 
 def _row(source: SourceDescriptor, width: int) -> Label:
-    """One aligned row. Every value is plain text, never markup."""
+    """One aligned row. Every value is plain, printable text, never markup."""
     if source.mount_state is MountState.MOUNTED:
         status: tuple[str, str] = ("● ", "bold $warning")
-        where = f" on {source.mount_points[0]}" if source.mount_points else ""
+        where = f" on {printable_label(source.mount_points[0])}" if source.mount_points else ""
         state: tuple[str | tuple[str, str], ...] = (
             ("mounted", "$warning"),
             (where, "$foreground-muted"),
@@ -76,11 +77,11 @@ def _row(source: SourceDescriptor, width: int) -> Label:
         status = ("○ ", "$success")
         known = source.mount_state is MountState.UNMOUNTED
         state = (("not mounted" if known else "mount unknown", "$foreground-muted"),)
-    filesystem = source.filesystem or "—"
+    filesystem = printable_label(source.filesystem) if source.filesystem else "—"
     return Label(
         Content.assemble(
             status,
-            (_fit(source.label, width), "bold"),
+            (_fit(printable_label(source.label), width), "bold"),
             " ",
             (_fit(filesystem, _FS_WIDTH), "bold $primary" if source.filesystem else "$foreground-muted"),
             " ",

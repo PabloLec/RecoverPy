@@ -12,6 +12,7 @@ from textual.widgets import Button, Footer, Header, Label, RadioButton, RadioSet
 
 from recoverpy.lib.application.models import ControllerSnapshot, SaveStart
 from recoverpy.lib.export.models import ExportFormat, SaveKind, SaveOutcome
+from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.log.logger import log
 from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
@@ -28,12 +29,13 @@ _BINARY_HINT = "Binary: the exact bytes of the selected blocks, which must be co
 
 def describe_outcome(outcome: SaveOutcome) -> str:
     written = f"{outcome.written:,} of {outcome.expected:,} bytes"
+    path = printable_label(outcome.path) if outcome.path else None
     if outcome.kind is SaveKind.SAVED:
-        return f"Saved results to {outcome.path}"
+        return f"Saved results to {path}"
     reason = outcome.error.user_message if outcome.error else ""
     if outcome.kind is SaveKind.NOT_CREATED:
         return f"Nothing was saved. {reason} Your selection is kept.".strip()
-    where = outcome.path or "a location that could not be confirmed"
+    where = path or "a location that could not be confirmed"
     if outcome.kind is SaveKind.PARTIAL:
         return (
             f"The save stopped after {written}. The incomplete file was kept at {where}. "
@@ -161,7 +163,7 @@ class SaveScreen(Screen[None]):
         def chosen(path: str | None) -> None:
             if path is not None:
                 self._directory = path
-                self._path_label.update(path)
+                self._path_label.update(printable_label(path))
                 self._save_button.disabled = self._saving
                 sync_bindings(self, self._save_button.disabled)
 

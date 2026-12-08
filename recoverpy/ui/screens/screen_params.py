@@ -15,6 +15,7 @@ from textual.widgets import Button, Footer, Header, Input, ListView, Static, Tex
 
 from recoverpy.lib.application.models import ControllerSnapshot
 from recoverpy.lib.storage.models import SourceDescriptor
+from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.ui import motion
 from recoverpy.ui.host import host, sync_bindings
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
@@ -185,7 +186,7 @@ class ParamsScreen(Screen[None]):
     def _refresh_sources_subtitle(self) -> None:
         selected = self._source_list.selected()
         if selected is not None and "mounted" in self._highlighted_classes():
-            label = escape(selected.label)
+            label = escape(printable_label(selected.label))
             self._sources_card.border_subtitle = (
                 f"[$warning]⚠ {label} is mounted: unmount it for safer recovery[/]"
             )

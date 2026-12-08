@@ -24,7 +24,7 @@ from textual.widgets import (
 
 from recoverpy.lib.application.models import ControllerSnapshot, SourcePhase
 from recoverpy.lib.search.models import MAX_PAGE_SIZE, RunSnapshot, ScanState
-from recoverpy.lib.text.text_processing import get_printable
+from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.log.logger import log
 from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
@@ -205,9 +205,9 @@ class SearchScreen(Screen[None]):
         self._terminal_notified = False
         self._throughput.extend([0.0] * _THROUGHPUT_WINDOW)
         lines = [line for line in text.strip().splitlines() if line]
-        self._result_list.highlight = get_printable(lines[0]) if lines else ""
-        self._query_label.update(get_printable(" ⏎ ".join(lines)))
-        self._source_label.update(get_printable(source_label))
+        self._result_list.highlight = printable_label(lines[0]) if lines else ""
+        self._query_label.update(printable_label(" ⏎ ".join(lines)))
+        self._source_label.update(printable_label(source_label))
         self._empty_hint.update("Opening the source…")
         self._set_status("Opening...", "waiting")
 
@@ -261,8 +261,13 @@ class SearchScreen(Screen[None]):
         self._empty_hint.display = retained == 0
         if run.state is ScanState.FAILED and retained == 0:
             self._empty_hint.update("The scan stopped before finding any match.")
+        elif run.state is ScanState.CANCELLED and run.counters.admitted == 0:
+            self._empty_hint.update("Stopped: no match in the part searched so far.")
         elif run.state.terminal and run.counters.admitted == 0:
-            self._empty_hint.update("No matches found in this source.")
+            self._empty_hint.update(
+                "No matches found in this source. This does not prove the text is gone: "
+                "encryption, compression or fragmentation can hide it."
+            )
         elif retained == 0:
             self._empty_hint.update("Scanning… matches will appear here.")
 
