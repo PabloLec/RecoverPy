@@ -106,7 +106,8 @@ explicit = true
 
 [tool.pyright]
 include = ["recoverpy", "scripts"]
-exclude = []
+# Windows only: type-checked by the Windows pass of the lint job.
+exclude = ["scripts/qualification/conpty.py"]
 typeCheckingMode = "strict"
 reportUnknownArgumentType = "none"
 reportUnknownMemberType = "none"

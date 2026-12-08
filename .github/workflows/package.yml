@@ -97,6 +97,10 @@ jobs:
             scripts/qualification/artifact_smoke.py
             scripts/qualification/driver.py
             scripts/qualification/image_route.py
+            scripts/qualification/terminal_smoke.py
+            scripts/qualification/terminals.py
+            scripts/qualification/posix_pty.py
+            scripts/qualification/conpty.py
           sparse-checkout-cone-mode: false
 
       - name: Install uv and Python
@@ -134,3 +138,8 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then DIST=$(cygpath -u "$DIST"); fi
           cd "$RUNNER_TEMP"
           "$PY" -I "$SCRIPT" --version "$(cat "$DIST/VERSION")" --checkout "$GITHUB_WORKSPACE"
+
+      - name: Run the installed command in a real terminal (pty, ConPTY)
+        run: |
+          cd "$RUNNER_TEMP"
+          "$PY" -I "$GITHUB_WORKSPACE/scripts/qualification/terminal_smoke.py"

@@ -91,7 +91,7 @@ jobs:
       - name: Pyright for Windows
         run: |
           uv run --no-sync pyright --pythonplatform Windows $(git ls-files 'recoverpy/*.py' 'scripts/*.py' \
-            | grep -v -e /platforms/linux/ -e /platforms/darwin/ -e /platforms/posix.py)
+            | grep -v -e /platforms/linux/ -e /platforms/darwin/ -e /platforms/posix.py -e /posix_pty.py)
 
   # The native constants and layouts used by the Python adapters, asserted
   # against the real SDK headers at compile time (no disk access).
