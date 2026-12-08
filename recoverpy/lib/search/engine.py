@@ -17,10 +17,11 @@ The run never closes the source. Methods other than `start`, `pause`,
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from threading import Condition, Thread
 
 from recoverpy.lib.search.models import (
+    Hit,
     RetentionBudget,
     RunSnapshot,
     ScanSettings,
@@ -175,6 +176,26 @@ class ScanRun:
     def _admissible(self) -> bool:
         return self._source.health is HealthState.VALID
 
+    def _admit_all(self, hits: Iterator[Hit]) -> bool:
+        """Hand every hit to the result pipe; False if the run was stopped."""
+        for hit in hits:
+            admission = self.pipe.put(hit, self._admissible)
+            if admission is Admission.STOPPED:
+                return False
+            if admission is Admission.REJECTED:
+                raise _health_error(self._source.health)
+        return True
+
+    def _verify_complete(self, size: int) -> None:
+        """A completed scan read a still valid source up to its end."""
+        state = self._source.check_health()
+        if state is not HealthState.VALID:
+            raise _health_error(state)
+        with self._cv:
+            covered = self._frontier == size
+        if not covered:
+            raise StorageError(ErrorKind.NATIVE_ERROR, Stage.READ, detail="coverage")
+
     def _run(self) -> None:
         outcome = ScanState.COMPLETED
         error: StorageError | None = None
@@ -192,21 +213,10 @@ class ScanRun:
                 checkpoint=self._checkpoint,
                 commit=self._commit,
             )
-            for hit in hits:
-                admission = self.pipe.put(hit, self._admissible)
-                if admission is Admission.STOPPED:
-                    outcome = ScanState.CANCELLED
-                    break
-                if admission is Admission.REJECTED:
-                    raise _health_error(self._source.health)
+            if self._admit_all(hits):
+                self._verify_complete(size)
             else:
-                state = self._source.check_health()
-                if state is not HealthState.VALID:
-                    raise _health_error(state)
-                with self._cv:
-                    covered = self._frontier == size
-                if not covered:
-                    raise StorageError(ErrorKind.NATIVE_ERROR, Stage.READ, detail="coverage")
+                outcome = ScanState.CANCELLED
         except ScanCancelled:
             outcome = ScanState.CANCELLED if self._stop else ScanState.FAILED
         except StorageError as failure:
