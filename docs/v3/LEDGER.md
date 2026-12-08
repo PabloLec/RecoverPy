@@ -287,7 +287,7 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   a hot-plug: the source handle re-checks its own identity, the proof
   re-reads numbers on query-only handles but cannot tell a reused number.
 
-## R08 — macOS raw backend and destination proof — DOING
+## R08 — macOS raw backend and destination proof — DONE_LOCAL
 
 - `platforms/darwin/wire`: pure decoders. CFString extents decoded from the
   exact byte count CFStringGetBytes reports (never `.value`), BSD names
@@ -329,6 +329,11 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   and SHARED/DISJOINT/UNKNOWN; native runner tests read no sector and open
   no device node (inventory, provider walk, getfsstat/fstatfs vs st_dev,
   SHARED proof for the medium holding a folder).
+- CI run 48033693609 (eb28608): native tests PASS on macos-15 arm64 with
+  Python 3.11 and 3.14 (real IOMedia inventory stable, lookup by BSD name,
+  provider walk to the registry root, getfsstat/fstatfs fsid equal to
+  st_dev, discovery without opening a node, SHARED proof for the medium
+  holding a folder); all 8 jobs green.
 - NOT RUN: abi_check.c with the macOS SDK, raw reads of an attested DMG
   (G5, manual workflow), Intel runner, APFS container qualification,
   FileVault/T2 behaviour, Disk Arbitration enrichment (P1).
