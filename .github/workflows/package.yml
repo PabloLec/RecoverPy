@@ -82,6 +82,9 @@ jobs:
           - { os: macos-15, python-version: "3.11", artifact: wheel }
           - { os: macos-15, python-version: "3.14", artifact: wheel }
           - { os: macos-15, python-version: "3.12", artifact: sdist }
+          - { os: ubuntu-24.04-arm, python-version: "3.13", artifact: wheel }
+          - { os: windows-11-arm, python-version: "3.13", artifact: wheel }
+          - { os: macos-15-intel, python-version: "3.13", artifact: wheel }
     defaults:
       run:
         shell: bash
