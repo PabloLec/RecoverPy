@@ -104,55 +104,13 @@ class Sysfs:
 
     # ------------------------------------------------------------- evidence
     def snapshot(self, dev: tuple[int, int]) -> Evidence:
+        """What sysfs says of `dev` and of what backs it, read once."""
         path = self.path_of(dev)
         reasons: set[str] = set()
         parents: set[tuple[int, int]] = set()
-        partition = False
-        parent: Path | None = None
-        try:
-            parse_uint(self._attr(path / "partition"), positive=True)
-            partition = True
-        except FileNotFoundError:
-            pass
-        except _FAILURES:
-            reasons.add("partition_unverified")
-        if partition:
-            try:
-                parent, parent_dev = self.verify(path.parent)
-                parents.add(parent_dev)
-            except _FAILURES:
-                reasons.add("partition_parent_unverified")
-        seq: int | None = None
-        try:
-            base = parent if partition else path
-            if base is not None:
-                seq = self._seq(base)
-            if seq is None:
-                reasons.add("diskseq_unverified")
-        except _FAILURES:
-            reasons.add("diskseq_unverified")
-        slaves_known = False
-        try:
-            with os.scandir(path / "slaves") as entries:
-                slaves_known = True
-                for index, entry in enumerate(entries):
-                    if index >= MAX_LINKS:
-                        reasons.add("slave_budget")
-                        break
-                    try:
-                        if not entry.is_symlink():
-                            raise MountProofLost("slave not a link")
-                        _, slave = self.verify(Path(entry.path))
-                        parents.add(slave)
-                        if partition:
-                            reasons.add("partition_has_slaves")
-                    except _FAILURES:
-                        reasons.add("slave_unverified")
-        except FileNotFoundError:
-            if not partition:
-                reasons.add("slaves_unknown")
-        except OSError:
-            reasons.add("slaves_unknown")
+        partition, parent = self._partition_parent(path, reasons, parents)
+        seq = self._incarnation(parent if partition else path, reasons)
+        slaves_known = self._read_slaves(path, partition, reasons, parents)
         if self.path_of(dev) != path:
             raise MountProofLost("sysfs node changed")
         target = path.relative_to(self.devices).as_posix()
@@ -167,34 +125,114 @@ class Sysfs:
             tuple(sorted(reasons)),
         )
 
+    def _partition_parent(
+        self, path: Path, reasons: set[str], parents: set[tuple[int, int]]
+    ) -> tuple[bool, Path | None]:
+        """Is `path` a partition, and its verified whole disk if so."""
+        try:
+            parse_uint(self._attr(path / "partition"), positive=True)
+        except FileNotFoundError:
+            return False, None
+        except _FAILURES:
+            reasons.add("partition_unverified")
+            return False, None
+        try:
+            parent, parent_dev = self.verify(path.parent)
+        except _FAILURES:
+            reasons.add("partition_parent_unverified")
+            return True, None
+        parents.add(parent_dev)
+        return True, parent
+
+    def _incarnation(self, disk: Path | None, reasons: set[str]) -> int | None:
+        """The `diskseq` of the whole disk, if it can be read."""
+        try:
+            seq = self._seq(disk) if disk is not None else None
+        except _FAILURES:
+            seq = None
+        if seq is None:
+            reasons.add("diskseq_unverified")
+        return seq
+
+    def _read_slaves(
+        self, path: Path, partition: bool, reasons: set[str], parents: set[tuple[int, int]]
+    ) -> bool:
+        """Add the verified `slaves` (backing devices) of `path` to `parents`;
+        return whether the `slaves` directory could be listed."""
+        listed = False
+        try:
+            with os.scandir(path / "slaves") as entries:
+                listed = True
+                for index, entry in enumerate(entries):
+                    if index >= MAX_LINKS:
+                        reasons.add("slave_budget")
+                        break
+                    self._add_slave(entry, partition, reasons, parents)
+        except FileNotFoundError:
+            if not partition:
+                reasons.add("slaves_unknown")
+        except OSError:
+            reasons.add("slaves_unknown")
+        return listed
+
+    def _add_slave(
+        self, entry: os.DirEntry[str], partition: bool, reasons: set[str], parents: set[tuple[int, int]]
+    ) -> None:
+        try:
+            if not entry.is_symlink():
+                raise MountProofLost("slave not a link")
+            _, slave = self.verify(Path(entry.path))
+        except _FAILURES:
+            reasons.add("slave_unverified")
+            return
+        parents.add(slave)
+        if partition:
+            reasons.add("partition_has_slaves")
+
     def collect(self, roots: list[tuple[int, int]]) -> tuple[Graph, dict[tuple[int, int], str]]:
         """Backing graph of `roots` in one observation, each node read twice."""
+        records, budget_lost = self._gather(roots)
+        self._reconfirm(records)
+        nodes = [
+            _node(seen, records, budget_lost) for seen in records.values() if seen is not None
+        ]
+        keys = {dev: seen.key for dev, seen in records.items() if seen is not None}
+        return Graph(nodes), keys
+
+    def _gather(
+        self, roots: list[tuple[int, int]]
+    ) -> tuple[dict[tuple[int, int], Evidence | None], bool]:
+        """Walk from `roots` along the backing relations, under budgets.
+        A device whose two readings differ or fail is recorded as None."""
         records: dict[tuple[int, int], Evidence | None] = {}
         todo = list(roots)
         edges = 0
-        budget_lost = False
         while todo:
             dev = todo.pop()
             if dev in records:
                 continue
             if len(records) >= MAX_DEVICES:
-                budget_lost = True
-                break
-            try:
-                first, second = self.snapshot(dev), self.snapshot(dev)
-            except _FAILURES:
-                records[dev] = None
+                return records, True
+            seen = self._stable_snapshot(dev)
+            records[dev] = seen
+            if seen is None:
                 continue
-            if first != second:
-                records[dev] = None
-                continue
-            edges += len(first.parents)
+            edges += len(seen.parents)
             if edges > MAX_EDGES:
-                budget_lost = True
                 records[dev] = None
-                break
-            records[dev] = first
-            todo.extend(first.parents)
+                return records, True
+            todo.extend(seen.parents)
+        return records, False
+
+    def _stable_snapshot(self, dev: tuple[int, int]) -> Evidence | None:
+        try:
+            first, second = self.snapshot(dev), self.snapshot(dev)
+        except _FAILURES:
+            return None
+        return first if first == second else None
+
+    def _reconfirm(self, records: dict[tuple[int, int], Evidence | None]) -> None:
+        """Read every device once more, now the whole graph is known."""
         for dev, seen in tuple(records.items()):
             if seen is None:
                 continue
@@ -203,35 +241,6 @@ class Sysfs:
                     records[dev] = None
             except _FAILURES:
                 records[dev] = None
-        nodes: list[Node] = []
-        for seen in records.values():
-            if seen is None:
-                continue
-            reasons = set(seen.reasons)
-            if budget_lost:
-                reasons.add("collection_budget")
-            parent_keys: list[str] = []
-            for parent in seen.parents:
-                found = records.get(parent)
-                if found is None:
-                    reasons.add("parent_unverified")
-                else:
-                    parent_keys.append(found.key)
-            terminal = False
-            if seen.partition:
-                if len(seen.parents) != 1:
-                    reasons.add("partition_parent_incomplete")
-            elif seen.parents:
-                reasons.add("mapping_completeness_unverified")
-            elif seen.slaves_known and seen.seq is not None and not seen.virtual:
-                terminal = True
-            else:
-                reasons.add("terminal_unverified")
-            nodes.append(
-                Node(seen.key, tuple(parent_keys), not reasons, terminal, True, tuple(sorted(reasons)))
-            )
-        keys = {dev: seen.key for dev, seen in records.items() if seen is not None}
-        return Graph(nodes), keys
 
     # ------------------------------------------------------------ inventory
     def entries(self) -> tuple[list[BlockEntry], int]:
@@ -292,3 +301,36 @@ class Sysfs:
             removable=flag("removable") if not partition else False,
             seq=seq,
         )
+
+
+def _node(
+    seen: Evidence, records: dict[tuple[int, int], Evidence | None], budget_lost: bool
+) -> Node:
+    """The topology node of one confirmed device."""
+    reasons = set(seen.reasons)
+    if budget_lost:
+        reasons.add("collection_budget")
+    parent_keys: list[str] = []
+    for parent in seen.parents:
+        found = records.get(parent)
+        if found is None:
+            reasons.add("parent_unverified")
+        else:
+            parent_keys.append(found.key)
+    terminal = _is_terminal(seen, reasons)
+    return Node(seen.key, tuple(parent_keys), not reasons, terminal, True, tuple(sorted(reasons)))
+
+
+def _is_terminal(seen: Evidence, reasons: set[str]) -> bool:
+    """The P0 terminal policy of the module docstring; otherwise say why not."""
+    if seen.partition:
+        if len(seen.parents) != 1:
+            reasons.add("partition_parent_incomplete")
+        return False
+    if seen.parents:
+        reasons.add("mapping_completeness_unverified")
+        return False
+    if seen.slaves_known and seen.seq is not None and not seen.virtual:
+        return True
+    reasons.add("terminal_unverified")
+    return False
