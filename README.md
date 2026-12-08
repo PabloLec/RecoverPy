@@ -57,6 +57,7 @@ Install RecoverPy **before** you need it, and never on the disk you want to reco
 ```bash
 recoverpy                        # pick a device or open an image file
 recoverpy --source disk.img      # pre-fill a disk image to search
+recoverpy --debug                # print a redacted technical log on exit (never written to disk)
 ```
 
 1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>). Loop devices, RAM disks and other technical devices are listed on demand (<kbd>Ctrl</kbd>+<kbd>T</kbd>).
@@ -98,13 +99,15 @@ A save always creates a new file and never replaces an existing one.
 | Destination check | block devices + mount table | volume extents + bus type | IOKit providers + `fstatfs` |
 | Architectures tested | x86-64, arm64 | x86-64, arm64 | arm64, x86-64 |
 
-"Qualified" means the whole route runs in CI on that OS and architecture. For image files: open, search, inspect, save and source unchanged, from the built wheel and sdist, also launched in a real terminal. For devices: a synthetic GPT disk is attached read-only by the OS, attested to be that file, then read in full as a disk and as a partition (every byte, end of media, unaligned reads), searched and saved from as an administrator; an ordinary account is refused. A second disk of more than 8 GiB checks reads beyond 4 GiB and up to the last sector. The test machines' own disks are never opened. Physical hardware (USB, NVMe, SD cards), encrypted volumes and RAID remain to be qualified. When you open a VHD or DMG *file* directly, it is read as plain bytes, not unpacked.
+"Qualified" means the whole route runs in CI on that OS and architecture. For image files: open, search, inspect, save and source unchanged, from the built wheel and sdist, also launched in a real terminal. For devices: a synthetic GPT disk is attached read-only by the OS, attested to be that file, then read in full as a disk and as a partition (every byte, end of media, unaligned reads), searched and saved from as an administrator; an ordinary account is refused. A second disk of more than 8 GiB checks reads beyond 4 GiB and up to the last sector. A fresh ext4 (Linux), NTFS (Windows) or APFS (macOS) filesystem, where files were written, deleted and replaced, is searched and every hit compared with an independent byte oracle. On Linux, a device with an unreadable range must end the search as failed, never as complete. The test machines' own disks are never opened. Physical hardware (USB, NVMe, SD cards), encrypted volumes and RAID remain to be qualified. When you open a VHD or DMG *file* directly, it is read as plain bytes, not unpacked.
 
 ## ⚙️ How it works
 
 The source is opened read-only. The scanner streams it in bounded chunks with an overlap, so a match spanning two chunks is never missed, and records the exact byte offset of every match. Results are kept in a bounded memory budget: a scan can be paused, stopped, and resumed on large sources.
 
 Inspection reads blocks at explicit offsets from the same opened handle. The identity and size of the source are checked again while you work: if the device is unplugged or replaced, the session stops instead of reading something else.
+
+A source that is still in use changes under the search: a mounted filesystem keeps writing, so results show the bytes as they were when read, and a later preview may differ. Unmount the source, or keep writes to it to a minimum, before searching. RecoverPy never reattaches a source by itself: if a device is removed and another one takes its name, the old entry is refused until you refresh the list (<kbd>Ctrl</kbd>+<kbd>R</kbd>), and a session already open stops.
 
 ## ⚠️ Limitations
 

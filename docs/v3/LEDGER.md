@@ -400,6 +400,63 @@ nothing is manual. Record and decision: `docs/v3/QUALIFICATION.md`.
 - Gates: G0–G6 PASS on the announced scope; G7 PASS up to publication
   (tag and upload are the maintainer's decision).
 
+## R09 — Audit against the reference, point by point — DONE (CI)
+
+Each requirement of the reference was checked against the code ("is it
+implemented, and completely?"). Gaps found and closed:
+
+- Display: every label, mount point, query echo, preview and saved path
+  goes through `printable_line` / `printable_block` / `printable_label`:
+  control characters, NUL and invalid UTF-8 are shown (·, U+FFFD, `\xNN`),
+  never hidden or interpreted by the terminal.
+- Destination picker: typed path, Up, places (home, `/media`, `/run/media`,
+  `/mnt`, `/Volumes`, every Windows drive) filtered off the UI thread; any
+  folder of another disk is reachable.
+- Selection editing: Remove block, and an explicit "start a new
+  selection" when a block of another source or session is added; the
+  selection lookup is now scoped to the session (a block of an old session
+  no longer looks selected).
+- `--debug`: the redacted in-memory log is printed on stderr at exit.
+- UI checklist of the reference (`tests/ui/test_screens.py`): paste and
+  `?` in the query, start guards, Tab/Shift+Tab, 40×12 and 80×24 with
+  resize, literal device names, NUL-only block saved exactly, offsets,
+  remove and discard, retry after a failed save, picker, quit during a
+  4 GiB sparse scan. Real terminal smoke: keyboard help, a non-ASCII
+  query, resizes.
+- Native bench, new scenarios on every runner (§27.6, §30.7, §24.7):
+  - FS-MOUNT: a fresh ext4 / NTFS / APFS filesystem is formatted, files
+    are written, deleted and replaced through the file API, the disk is
+    reattached read-only and each marker is searched; hits must equal an
+    independent oracle of the disk bytes (first match per display block),
+    the live marker must be found, deleted/old markers are observations;
+  - RAW-CHANGE: a descriptor listed before its disk was detached must be
+    refused once another disk is attached;
+  - Linux read error: a device-mapper device of `zero` and `error`
+    targets only (no backing disk); reads touching the bad range fail,
+    the search ends FAILED with the frontier before it.
+- Performance (§11.5, §31.6): `scripts/qualification/perf_bench.py`
+  compares v3 with v2 (`639d706`, Linux) on no-hit / rare / frequent
+  images, one process per measurement (time, CPU, peak RSS, read
+  syscalls, preview latency); CI job `performance` on the three OS, which
+  fails on a wrong result, never on a timing.
+- Mutation (§28): `scripts/qualification/mutation_campaign.py`, 54 mutants
+  of the real code (scanner, reader/geometry, health, selection/export,
+  Windows parsers, attestation) on a private copy; the first run left 19
+  survivors (one infinite loop), each now killed by a witness test; CI job
+  `mutation` keeps 54/54.
+
+## Deviations from the reference (deliberate, with their reason)
+
+| Reference | v3 | Reason |
+|---|---|---|
+| §32.2 names `binary_scanner.py`, `search_engine.py` | `search/scanner.py`, `search/engine.py` | the package already says "search"; same responsibilities and dependency rules (architecture guard) |
+| §32.2 `platforms/<os>/backend.py` + `bindings.py` | `device.py` (backend), `win32.py`/`api.py` and `iokit.py`/`api.py` (ctypes), `wire.py` (pure reply parsers), `sysfs.py`/`mountinfo.py`, `proof.py`, `inventory.py` | the pure parsers are tested without ctypes on every OS; each file has one responsibility |
+| §32.2 `application/events.py` | `application/models.py` (snapshots and results) | the controller is polled, it emits no events |
+| §32.2 `tests/conftest.py` | none; `tests/unit/<domain>`, `tests/contract`, `tests/ui`, `tests/architecture`, helpers imported explicitly | no global fixture or autouse patch; isolation checked by `check_test_isolation.py` |
+| §32.2 `native_storage.yml`, `workflow_dispatch` approved | job `native-raw` of `pytest.yml` on every push | maintainer's decision: qualification is automatic; it only touches fixtures the job creates and attests |
+| §15 / §20 scan chunk 8 MiB | 1 MiB | finer stop/pause checkpoints; measured faster than v2 with 8 MiB on every set (`perf_bench.py`) |
+| §21 Add refused while a save runs | Add allowed; the save keeps the selection version it started with and the outcome records it | the selection is versioned: a save never mixes two versions, and reading results is not blocked by a slow destination |
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
