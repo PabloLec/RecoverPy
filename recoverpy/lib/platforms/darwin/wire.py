@@ -118,37 +118,52 @@ def collect(
     is incomplete. A row value of None means "not a candidate" (no BSD node
     published yet) and is not an error.
     """
-    last: list[T] = []
-    errors: list[str] = []
+    rows: tuple[T, ...] = ()
+    errors: tuple[str, ...] = ()
     for _ in range(attempts):
-        rows: list[T] = []
-        errors = []
-        iterator = factory()
-        try:
-            for index in range(cap + 1):
-                item = next_object(iterator)
-                if not item:
-                    if valid(iterator):
-                        return Collection(tuple(rows), True, not errors, tuple(errors))
-                    errors.append("iterator invalidated")
+        rows, errors, stable = _collect_once(factory, next_object, valid, describe, release, cap)
+        if stable:
+            return Collection(rows, True, not errors, errors)
+    return Collection(rows, False, False, errors)
+
+
+def _collect_once(
+    factory: Callable[[], H],
+    next_object: Callable[[H], H | None],
+    valid: Callable[[H], bool],
+    describe: Callable[[H], T | None],
+    release: Callable[[H], None],
+    cap: int,
+) -> tuple[tuple[T, ...], tuple[str, ...], bool]:
+    """One pass over a fresh iterator: rows, errors, and whether it ended
+    validly (an invalidated iterator or the cap makes the pass unstable)."""
+    rows: list[T] = []
+    errors: list[str] = []
+    iterator = factory()
+    try:
+        for index in range(cap + 1):
+            item = next_object(iterator)
+            if not item:
+                if valid(iterator):
+                    return tuple(rows), tuple(errors), True
+                errors.append("iterator invalidated")
+                break
+            try:
+                if index == cap:
+                    errors.append("inventory cap reached")
                     break
                 try:
-                    if index == cap:
-                        errors.append("inventory cap reached")
-                        break
-                    try:
-                        row = describe(item)
-                    except Malformed as failure:
-                        errors.append(str(failure))
-                    else:
-                        if row is not None:
-                            rows.append(row)
-                finally:
-                    release(item)
-        finally:
-            release(iterator)
-        last = rows
-    return Collection(tuple(last), False, False, tuple(errors))
+                    row = describe(item)
+                except Malformed as failure:
+                    errors.append(str(failure))
+                else:
+                    if row is not None:
+                        rows.append(row)
+            finally:
+                release(item)
+    finally:
+        release(iterator)
+    return tuple(rows), tuple(errors), False
 
 
 # ------------------------------------------------------------------- ioctls
