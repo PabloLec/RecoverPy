@@ -131,12 +131,16 @@ def main() -> int:
     parser.add_argument("--version", required=True)
     parser.add_argument("--checkout", type=Path)
     args = parser.parse_args()
+    start = os.getcwd()
     with tempfile.TemporaryDirectory() as folder:
         os.chdir(folder)
-        installed(args.version, args.checkout)
-        entry_points(args.version)
-        image_route(Path(folder))
-        app_mounts()
+        try:
+            installed(args.version, args.checkout)
+            entry_points(args.version)
+            image_route(Path(folder))
+            app_mounts()
+        finally:
+            os.chdir(start)  # Windows cannot remove the current directory
     print("artifact smoke PASS")
     return 0
 
