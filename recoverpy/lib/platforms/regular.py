@@ -14,8 +14,10 @@ import errno
 import os
 import stat
 from collections.abc import Callable
+from dataclasses import dataclass
 from threading import Lock
 
+from recoverpy.lib.export.contracts import WriteReport
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError, from_os_error
 from recoverpy.lib.storage.models import Observation
 
@@ -163,3 +165,66 @@ def write_all(
             return written, output_error("invalid write count")
         written += count
     return written, None
+
+
+def not_created(failure: OSError) -> WriteReport:
+    """The exclusive create failed: a collision, or an error. Nothing exists."""
+    if is_collision(failure):
+        return WriteReport(False, 0, None, collision=True)
+    return WriteReport(False, 0, None, from_os_error(failure, Stage.EXPORT))
+
+
+@dataclass(frozen=True, slots=True)
+class Filled:
+    """What happened to a just-created output file."""
+
+    identity: os.stat_result | None  # None when even fstat failed
+    written: int
+    error: StorageError | None
+
+
+def fill_created(
+    fd: int,
+    data: bytes,
+    cancelled: Callable[[], bool],
+    *,
+    may_write: Callable[[], StorageError | None],
+    write: Callable[[int, memoryview], int],
+    sync: Callable[[int], None],
+    close: Callable[[int], None],
+) -> Filled:
+    """Fill the file just created as `fd`, then close it exactly once.
+
+    It must be a regular file, and `may_write` has the last word before the
+    first byte (directory unchanged, storage guard). The file is synced once
+    every byte is written. A failed output is never deleted.
+    """
+    identity: os.stat_result | None = None
+    written = 0
+    error: StorageError | None = None
+    try:
+        identity = os.fstat(fd)
+        if not stat.S_ISREG(identity.st_mode):
+            error = output_error("output is not a regular file")
+        elif (refused := may_write()) is not None:
+            error = refused
+        else:
+            written, error = write_all(fd, data, cancelled, write)
+            if error is None:
+                sync(fd)
+    except OSError as failure:
+        error = error or from_os_error(failure, Stage.EXPORT)
+    finally:
+        try:
+            close(fd)  # exactly once, never retried
+        except OSError as failure:
+            error = error or from_os_error(failure, Stage.EXPORT)
+    return Filled(identity, written, error)
+
+
+def created_report(filled: Filled, confirmed_path: str | None) -> WriteReport:
+    """A created file is always reported, with its path only once confirmed."""
+    error = filled.error
+    if confirmed_path is None and error is None:
+        error = output_error("output location not confirmed")
+    return WriteReport(True, filled.written, confirmed_path, error)

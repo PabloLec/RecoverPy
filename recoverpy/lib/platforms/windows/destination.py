@@ -26,10 +26,12 @@ from recoverpy.lib.export.contracts import (
 )
 from recoverpy.lib.platforms.regular import (
     WRITE_NEW_FLAGS,
-    is_collision,
+    Filled,
+    created_report,
+    fill_created,
+    not_created,
     output_error,
     same_file,
-    write_all,
 )
 from recoverpy.lib.platforms.windows.api import (
     FILE_FLAG_BACKUP_SEMANTICS,
@@ -39,6 +41,11 @@ from recoverpy.lib.platforms.windows.api import (
     NativeError,
 )
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError, from_os_error
+
+
+def is_device_namespace(directory: str) -> bool:
+    lowered = directory.lower().replace("/", "\\")
+    return lowered.startswith(("\\\\.\\", "\\\\?\\globalroot"))
 
 
 class WindowsDestination:
@@ -93,60 +100,53 @@ class WindowsDestination:
     ) -> WriteReport:
         if not is_portable_basename(name):
             raise ValueError("invalid output name")
-        lowered = directory.lower().replace("/", "\\")
-        if lowered.startswith(("\\\\.\\", "\\\\?\\globalroot")):
+        if is_device_namespace(directory):  # refused before any access
             return WriteReport(False, 0, None, output_error("device namespace"))
         try:
             before = os.stat(directory)
         except OSError as failure:
             return WriteReport(False, 0, None, from_os_error(failure, Stage.EXPORT))
-        if not stat.S_ISDIR(before.st_mode):
-            return WriteReport(False, 0, None, output_error("not a directory"))
-        if cancelled():
-            return WriteReport(False, 0, None, StorageError(ErrorKind.CANCELLED, Stage.EXPORT))
-        refused = guard(pinned)
-        if refused is not None:
-            return WriteReport(False, 0, None, refused)
+        refusal = self._refusal_before_create(before, cancelled, guard, pinned)
+        if refusal is not None:
+            return WriteReport(False, 0, None, refusal)
         path = os.path.join(directory, name)
         try:
             fd = os.open(path, WRITE_NEW_FLAGS, 0o600)
         except OSError as failure:
-            if is_collision(failure):
-                return WriteReport(False, 0, None, collision=True)
-            return WriteReport(False, 0, None, from_os_error(failure, Stage.EXPORT))
-        written = 0
-        error: StorageError | None = None
-        created: os.stat_result | None = None
+            return not_created(failure)
+        filled = fill_created(
+            fd, data, cancelled,
+            may_write=lambda: guard(self._file_handle(fd, pinned)),
+            write=self._write, sync=self._sync, close=self._close,
+        )
+        return created_report(filled, self._confirmed_path(directory, before, path, filled))
+
+    @staticmethod
+    def _refusal_before_create(
+        before: os.stat_result, cancelled: Callable[[], bool], guard: Guard, pinned: int | None
+    ) -> StorageError | None:
+        if not stat.S_ISDIR(before.st_mode):
+            return output_error("not a directory")
+        if cancelled():
+            return StorageError(ErrorKind.CANCELLED, Stage.EXPORT)
+        return guard(pinned)
+
+    @staticmethod
+    def _confirmed_path(
+        directory: str, before: os.stat_result, path: str, filled: Filled
+    ) -> str | None:
+        """`path`, if the directory is the one checked and still holds the
+        created file under that name."""
+        if filled.identity is None:
+            return None
         try:
-            created = os.fstat(fd)
-            if not stat.S_ISREG(created.st_mode):
-                error = output_error("output is not a regular file")
-            elif (refused := guard(self._file_handle(fd, pinned))) is not None:
-                error = refused
-            else:
-                written, error = write_all(fd, data, cancelled, self._write)
-                if error is None:
-                    self._sync(fd)
-        except OSError as failure:
-            error = error or from_os_error(failure, Stage.EXPORT)
-        finally:
-            try:
-                self._close(fd)
-            except OSError as failure:
-                error = error or from_os_error(failure, Stage.EXPORT)
-        confirmed: str | None = None
-        try:
-            if (
-                created is not None
-                and same_file(os.stat(directory), before)
-                and same_file(os.stat(path, follow_symlinks=False), created)
-            ):
-                confirmed = path
+            directory_now = os.stat(directory)
+            entry = os.stat(path, follow_symlinks=False)
         except OSError:
-            pass
-        if confirmed is None and error is None:
-            error = output_error("output location not confirmed")
-        return WriteReport(True, written, confirmed, error)
+            return None
+        if same_file(directory_now, before) and same_file(entry, filled.identity):
+            return path
+        return None
 
     def _file_handle(self, fd: int, pinned: int | None) -> int | None:
         """OS handle of the created file (borrowed, not closed here)."""

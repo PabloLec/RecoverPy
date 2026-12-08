@@ -21,10 +21,12 @@ from recoverpy.lib.export.contracts import (
 )
 from recoverpy.lib.platforms.regular import (
     WRITE_NEW_FLAGS,
-    is_collision,
+    Filled,
+    created_report,
+    fill_created,
+    not_created,
     output_error,
     same_file,
-    write_all,
 )
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError, from_os_error
 
@@ -89,54 +91,45 @@ class PosixDestination:
         cancelled: Callable[[], bool],
         guard: Guard,
     ) -> WriteReport:
-        if not stat.S_ISDIR(os.fstat(parent).st_mode):
-            return WriteReport(False, 0, None, output_error("not a directory"))
-        if cancelled():
-            return WriteReport(False, 0, None, StorageError(ErrorKind.CANCELLED, Stage.EXPORT))
-        if not self._parent_current(parent, directory):
-            return WriteReport(False, 0, None, output_error("directory changed"))
-        refused = guard(parent)
-        if refused is not None:
-            return WriteReport(False, 0, None, refused)
+        refusal = self._refusal_before_create(parent, directory, cancelled, guard)
+        if refusal is not None:
+            return WriteReport(False, 0, None, refusal)
         try:
             fd = os.open(name, WRITE_NEW_FLAGS, 0o600, dir_fd=parent)
         except OSError as failure:
-            if is_collision(failure):
-                return WriteReport(False, 0, None, collision=True)
-            return WriteReport(False, 0, None, from_os_error(failure, Stage.EXPORT))
-        written = 0
-        error: StorageError | None = None
-        created: os.stat_result | None = None
-        try:
-            created = os.fstat(fd)
-            if not stat.S_ISREG(created.st_mode):
-                error = output_error("output is not a regular file")
-            elif not self._parent_current(parent, directory):
-                error = output_error("directory changed")
-            elif (refused := guard(parent)) is not None:
-                error = refused
-            else:
-                written, error = write_all(fd, data, cancelled, self._write)
-                if error is None:
-                    self._sync(fd)
-        except OSError as failure:
-            error = error or from_os_error(failure, Stage.EXPORT)
-        finally:
-            try:
-                self._close(fd)  # exactly once, never retried
-            except OSError as failure:
-                error = error or from_os_error(failure, Stage.EXPORT)
-        path = None
+            return not_created(failure)
+
+        def may_write() -> StorageError | None:
+            if not self._parent_current(parent, directory):
+                return output_error("directory changed")
+            return guard(parent)
+
+        filled = fill_created(
+            fd, data, cancelled,
+            may_write=may_write, write=self._write, sync=self._sync, close=self._close,
+        )
+        return created_report(filled, self._confirmed_path(parent, directory, name, filled))
+
+    def _refusal_before_create(
+        self, parent: int, directory: str, cancelled: Callable[[], bool], guard: Guard
+    ) -> StorageError | None:
+        if not stat.S_ISDIR(os.fstat(parent).st_mode):
+            return output_error("not a directory")
+        if cancelled():
+            return StorageError(ErrorKind.CANCELLED, Stage.EXPORT)
+        if not self._parent_current(parent, directory):
+            return output_error("directory changed")
+        return guard(parent)
+
+    def _confirmed_path(self, parent: int, directory: str, name: str, filled: Filled) -> str | None:
+        """The output path, if it still names the created file in the
+        directory that was checked."""
+        if filled.identity is None:
+            return None
         try:
             entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            if (
-                created is not None
-                and same_file(entry, created)
-                and self._parent_current(parent, directory)
-            ):
-                path = os.path.join(directory, name)
         except OSError:
-            pass
-        if path is None and error is None:
-            error = output_error("output location not confirmed")
-        return WriteReport(True, written, path, error)
+            return None
+        if same_file(entry, filled.identity) and self._parent_current(parent, directory):
+            return os.path.join(directory, name)
+        return None
