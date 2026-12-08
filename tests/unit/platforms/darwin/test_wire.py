@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes as C
 import random
+import sys
 from collections import Counter
 
 import pytest
@@ -142,3 +143,11 @@ def test_statfs_layout_is_the_64_bit_inode_one():
     entry.fsid[0], entry.fsid[1] = -5, 7
     mount = wire.mount_of(entry)
     assert mount == wire.Mount(b"/dev/disk4s1", "/Volumes/clé".encode(), b"msdos", (-5, 7))
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="off macOS only")
+def test_the_native_surface_is_never_loaded_off_macos():
+    from recoverpy.lib.platforms.darwin.iokit import DarwinNative
+
+    with pytest.raises(OSError):
+        DarwinNative()

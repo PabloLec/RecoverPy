@@ -25,6 +25,10 @@ from recoverpy.lib.storage.service import StorageService
 
 from .fakes import MIB, FakeNative
 
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX pread and O_NOFOLLOW (the backend is macOS only)"
+)
+
 RDEV = 0x01000004
 
 
@@ -238,10 +242,3 @@ def test_only_descriptors_of_the_latest_discovery_open(setup):
         backend.open(old)
     assert caught.value.kind is ErrorKind.DEVICE_CHANGED
 
-
-@pytest.mark.skipif(sys.platform == "darwin", reason="off macOS only")
-def test_the_native_surface_is_never_loaded_off_macos():
-    from recoverpy.lib.platforms.darwin.iokit import DarwinNative
-
-    with pytest.raises(OSError):
-        DarwinNative()
