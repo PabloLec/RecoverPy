@@ -1,88 +1,298 @@
-"""Generate synthetic disk fixtures. Existing paths are never overwritten."""
-from pathlib import Path
-import struct as S, uuid, zlib, hashlib, shutil, tempfile, json
-from binascii import crc32
-MIB=2**20
-SIZE=64*MIB
-DATA_GUID=uuid.UUID('EBD0A0A2-B9E5-4433-87C0-68B6B72699C7')
-RAW_GUID=uuid.UUID('A33BCD22-1BBE-4532-959E-14309D13CB89')
-NS=uuid.UUID('b9d1cda8-2535-4e27-9ded-fad14c66e503')
-def gid(name):return uuid.uuid5(NS,name)
-def digest(p):
-    with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
-def create_gpt(path,B=512):
-    assert B in (512,4096)
-    N=SIZE//B; k=16384//B
-    parts=[(MIB//B,49*MIB//B-1,DATA_GUID,'fixture-data'),(50*MIB//B,60*MIB//B-1,RAW_GUID,'fixture-raw')]
-    mbr=bytearray(B); S.pack_into('<B3sB3sII',mbr,446,0,b'\x00\x02\x00',0xee,b'\xff'*3,1,N-1);mbr[510:512]=b'\x55\xaa'
-    entries=bytearray(16384)
-    for i,(start,end,typ,name) in enumerate(parts):
-        S.pack_into('<16s16sQQQ72s',entries,128*i,typ.bytes_le,gid(f'{B}-{name}').bytes_le,start,end,0,name.encode('utf-16le'))
-    def header(me,other,table):
-        h=bytearray(B)
-        S.pack_into('<8sIIIIQQQQ16sQIII',h,0,b'EFI PART',0x10000,92,0,0,me,other,2+k,N-k-2,gid(str(B)).bytes_le,table,128,128,crc32(entries))
-        S.pack_into('<I',h,16,crc32(h[:92]))
-        return h
-    marks={b'RECOVERPY-MARKER-BOUNDARY-7E21':56*MIB-7,
-           b'RECOVERPY-MARKER-FIRST-RAW':50*MIB,
-           b'RECOVERPY-MARKER-LAST-RAW':60*MIB-len(b'RECOVERPY-MARKER-LAST-RAW')}
-    with path.open('xb') as f:
-        f.truncate(SIZE)
-        def put(o,d):f.seek(o);f.write(d)
-        put(0,mbr);put(B,header(1,N-1,2));put(2*B,entries)
-        put((N-1-k)*B,entries);put((N-1)*B,header(N-1,1,N-1-k))
-        for marker,offset in marks.items():put(offset,marker)
-        if B==512:
-            # FAT16 fixture: partition [1 MiB,49 MiB), 98304 sectors
-            start=parts[0][0]*B; T=48*MIB//B; spc=4; rootsec=32; fatsec=1
-            while fatsec*B<(2+(T-1-2*fatsec-rootsec)//spc)*2:fatsec+=1
-            clusters=(T-1-2*fatsec-rootsec)//spc
-            assert 4085<=clusters<65525
-            boot=bytearray(B); boot[:3]=b'\xeb\x3c\x90';boot[3:11]=b'MSDOS5.0'
-            S.pack_into('<HBHBHHBHHHII',boot,11,B,spc,1,2,512,0,0xf8,fatsec,63,255,parts[0][0],T)
-            boot[36]=0x80;boot[38]=0x29;S.pack_into('<I',boot,39,0x52A1F017)
-            boot[43:54]=b'RECOVERPY  ';boot[54:62]=b'FAT16   ';boot[510:512]=b'\x55\xaa';put(start,boot)
-            fat=bytearray(fatsec*B);S.pack_into('<HHH',fat,0,0xfff8,0xffff,0xffff) # cluster 2 active, 3 free
-            put(start+B,fat);put(start+(1+fatsec)*B,fat)
-            root=start+(1+2*fatsec)*B; data=root+rootsec*B
-            live=b'RECOVERPY-LIVE-FAT16-84D56'
-            deleted=b'RECOVERPY-DELETED-FAT16-A37B6'
-            def entry(name,cluster,length):
-                d=bytearray(32); d[:11]=name;d[11]=0x20;S.pack_into('<HHHI',d,22,0,0x5821,cluster,length);return d
-            put(root,entry(b'LIVE    TXT',2,len(live))+entry(b'\xe5ELETED TXT',3,len(deleted)))
-            put(data,live);put(data+spc*B,deleted)
-            marks[live]=data;marks[deleted]=data+spc*B
-    return marks,parts
+"""Generate the synthetic disks of the native bench; print their manifest.
 
-def fixed_vhd(raw,dest):
-    size=raw.stat().st_size; sectors=size//512
-    assert sectors==131072
-    # VHD spec CHS branch for this 64 MiB image
-    spt=17;cth=sectors//spt;heads=max(4,(cth+1023)//1024);cyl=cth//heads
-    assert heads<=16 and cyl<65536
-    footer=bytearray(512)
-    S.pack_into('>8sIIQI4sI4sQQHBBII16sB',footer,0,b'conectix',2,0x10000,0xffffffffffffffff,0,b'RCPY',0x10000,b'Wi2k',size,size,cyl,heads,spt,2,0,gid('vhd').bytes,0)
-    S.pack_into('>I',footer,64,(~sum(footer))&0xffffffff)
-    with raw.open('rb') as src,dest.open('xb') as out:shutil.copyfileobj(src,out);out.write(footer)
-    return footer
-def check_gpt(p,B,parts):
-    N=SIZE//B
-    with p.open('rb') as f:
-        for i in [1,N-1]:
-            f.seek(i*B); h=bytearray(f.read(B)); assert h[:8]==b'EFI PART'
-            checksum=int.from_bytes(h[16:20],'little');h[16:20]=b'\0'*4;assert crc32(h[:92])==checksum
-            f.seek(int.from_bytes(h[72:80],'little')*B);entries=f.read(16384)
-            assert crc32(entries)==int.from_bytes(h[88:92],'little')
-            for j,(start,end,*_) in enumerate(parts):
-                assert tuple(S.unpack_from('<QQ',entries,j*128+32))==(start,end)
-if __name__=='__main__':
-    import sys
-    d=Path(sys.argv[1]);d.mkdir()
-    allmeta={}
-    for B in (512,4096):
-        p=d/f'gpt-{B}.img';marks,parts=create_gpt(p,B);check_gpt(p,B,parts)
-        allmeta[p.name]={'bytes':SIZE,'block_size':B,'sha256':digest(p),'markers':{m.decode():o for m,o in marks.items()},'parts':[[a,b] for a,b,*_ in parts]}
-    v=d/'gpt-512.vhd';footer=fixed_vhd(d/'gpt-512.img',v)
-    check=bytearray(footer);expected=int.from_bytes(check[64:68],'big');check[64:68]=b'\0'*4;assert (~sum(check))&0xffffffff==expected
-    allmeta[v.name]={'bytes':v.stat().st_size,'sha256':digest(v)}
-    print(json.dumps(allmeta,indent=2))
+    python generate_native_fixture.py <new folder>
+
+The folder must not exist: no path is ever overwritten. It receives:
+
+- `gpt-512.img` and `gpt-4096.img`: 64 MiB disks with 512- or 4096-byte
+  logical sectors, a protective MBR, a primary and a backup GPT, and two
+  partitions: "fixture-data" [1 MiB, 49 MiB) and "fixture-raw"
+  [50 MiB, 60 MiB). Markers sit on the first and the last bytes of the raw
+  partition and across a 4 KiB boundary inside it. With 512-byte sectors,
+  the data partition also holds a FAT16 filesystem with one live and one
+  deleted file, each starting with its own marker.
+- `gpt-512.vhd`: the 512-byte disk followed by a fixed VHD footer, so that
+  Windows can attach it.
+
+The manifest (JSON on stdout) gives each file's size and SHA-256, and for
+the disks the offset of every marker and the sector range of each partition.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import struct
+import sys
+import uuid
+from binascii import crc32
+from dataclasses import dataclass
+from pathlib import Path
+
+MIB = 1 << 20
+DISK_SIZE = 64 * MIB
+SECTOR_SIZES = (512, 4096)
+
+BASIC_DATA = uuid.UUID("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7")
+RAW_TYPE = uuid.UUID("A33BCD22-1BBE-4532-959E-14309D13CB89")
+NAMESPACE = uuid.UUID("b9d1cda8-2535-4e27-9ded-fad14c66e503")
+
+GPT_ENTRY_SIZE = 128
+GPT_ENTRY_COUNT = 128
+GPT_ENTRIES_BYTES = GPT_ENTRY_SIZE * GPT_ENTRY_COUNT  # 16 KiB
+GPT_HEADER_SIZE = 92
+
+RAW_MARKERS = {
+    b"RECOVERPY-MARKER-BOUNDARY-7E21": 56 * MIB - 7,
+    b"RECOVERPY-MARKER-FIRST-RAW": 50 * MIB,
+    b"RECOVERPY-MARKER-LAST-RAW": 60 * MIB - len(b"RECOVERPY-MARKER-LAST-RAW"),
+}
+LIVE_FILE = b"RECOVERPY-LIVE-FAT16-84D56"
+DELETED_FILE = b"RECOVERPY-DELETED-FAT16-A37B6"
+
+
+def stable_guid(name: str) -> uuid.UUID:
+    """The same GUID on every run, so the fixtures are reproducible."""
+    return uuid.uuid5(NAMESPACE, name)
+
+
+@dataclass(frozen=True)
+class Partition:
+    first_lba: int
+    last_lba: int  # inclusive, as in the GPT
+    type_guid: uuid.UUID
+    name: str
+
+
+def partitions(sector: int) -> list[Partition]:
+    return [
+        Partition(MIB // sector, 49 * MIB // sector - 1, BASIC_DATA, "fixture-data"),
+        Partition(50 * MIB // sector, 60 * MIB // sector - 1, RAW_TYPE, "fixture-raw"),
+    ]
+
+
+class Disk:
+    """A disk image being written: byte offsets, written once each."""
+
+    def __init__(self, path: Path, sector: int) -> None:
+        self.sector = sector
+        self.sectors = DISK_SIZE // sector
+        self._file = path.open("xb")
+        self._file.truncate(DISK_SIZE)
+
+    def put(self, offset: int, data: bytes | bytearray) -> None:
+        self._file.seek(offset)
+        self._file.write(data)
+
+    def put_sector(self, lba: int, data: bytes) -> None:
+        self.put(lba * self.sector, data)
+
+    def close(self) -> None:
+        self._file.close()
+
+
+# --------------------------------------------------------------------- GPT
+def protective_mbr(disk: Disk) -> bytes:
+    """One 0xEE partition covering the whole disk after LBA 0."""
+    mbr = bytearray(disk.sector)
+    struct.pack_into("<B3sB3sII", mbr, 446,
+                     0, b"\x00\x02\x00", 0xEE, b"\xff" * 3, 1, disk.sectors - 1)
+    mbr[510:512] = b"\x55\xaa"
+    return bytes(mbr)
+
+
+def partition_entries(parts: list[Partition], sector: int) -> bytes:
+    entries = bytearray(GPT_ENTRIES_BYTES)
+    for index, part in enumerate(parts):
+        struct.pack_into("<16s16sQQQ72s", entries, GPT_ENTRY_SIZE * index,
+                         part.type_guid.bytes_le, stable_guid(f"{sector}-{part.name}").bytes_le,
+                         part.first_lba, part.last_lba, 0, part.name.encode("utf-16le"))
+    return bytes(entries)
+
+
+def gpt_header(disk: Disk, my_lba: int, other_lba: int, table_lba: int, entries: bytes) -> bytes:
+    table_sectors = GPT_ENTRIES_BYTES // disk.sector
+    header = bytearray(disk.sector)
+    struct.pack_into("<8sIIIIQQQQ16sQIII", header, 0,
+                     b"EFI PART", 0x10000, GPT_HEADER_SIZE, 0, 0,
+                     my_lba, other_lba,
+                     2 + table_sectors, disk.sectors - table_sectors - 2,  # usable LBAs
+                     stable_guid(str(disk.sector)).bytes_le,
+                     table_lba, GPT_ENTRY_COUNT, GPT_ENTRY_SIZE, crc32(entries))
+    struct.pack_into("<I", header, 16, crc32(header[:GPT_HEADER_SIZE]))
+    return bytes(header)
+
+
+def write_gpt(disk: Disk, parts: list[Partition]) -> None:
+    """Primary GPT after the MBR, backup GPT at the end of the disk."""
+    entries = partition_entries(parts, disk.sector)
+    last = disk.sectors - 1
+    backup_table = last - GPT_ENTRIES_BYTES // disk.sector
+    disk.put_sector(0, protective_mbr(disk))
+    disk.put_sector(1, gpt_header(disk, 1, last, 2, entries))
+    disk.put_sector(2, entries)
+    disk.put_sector(backup_table, entries)
+    disk.put_sector(last, gpt_header(disk, last, 1, backup_table, entries))
+
+
+def verify_gpt(path: Path, sector: int, parts: list[Partition]) -> None:
+    """Read both GPT copies back: signatures, CRCs and partition ranges."""
+    with path.open("rb") as image:
+        for lba in (1, DISK_SIZE // sector - 1):
+            image.seek(lba * sector)
+            header = bytearray(image.read(sector))
+            assert header[:8] == b"EFI PART"
+            stored = int.from_bytes(header[16:20], "little")
+            header[16:20] = bytes(4)
+            assert crc32(header[:GPT_HEADER_SIZE]) == stored
+            image.seek(int.from_bytes(header[72:80], "little") * sector)
+            entries = image.read(GPT_ENTRIES_BYTES)
+            assert crc32(entries) == int.from_bytes(header[88:92], "little")
+            for index, part in enumerate(parts):
+                found = struct.unpack_from("<QQ", entries, GPT_ENTRY_SIZE * index + 32)
+                assert found == (part.first_lba, part.last_lba)
+
+
+# ------------------------------------------------------------------- FAT16
+FAT_SECTORS_PER_CLUSTER = 4
+FAT_ROOT_SECTORS = 32  # 512 root entries
+
+
+def fat_size(total_sectors: int, sector: int) -> int:
+    """Smallest FAT (in sectors) with two bytes per cluster of the volume."""
+    size = 1
+    while True:
+        data = total_sectors - 1 - 2 * size - FAT_ROOT_SECTORS
+        if size * sector >= (2 + data // FAT_SECTORS_PER_CLUSTER) * 2:
+            return size
+        size += 1
+
+
+def directory_entry(name: bytes, cluster: int, length: int) -> bytes:
+    entry = bytearray(32)
+    entry[:11] = name
+    entry[11] = 0x20  # archive
+    struct.pack_into("<HHHI", entry, 22, 0, 0x5821, cluster, length)
+    return bytes(entry)
+
+
+def write_fat16(disk: Disk, part: Partition) -> dict[bytes, int]:
+    """A FAT16 volume over `part` with a live file in cluster 2 and a deleted
+    one in cluster 3; return where each file's content starts."""
+    sector = disk.sector
+    start = part.first_lba * sector
+    total = 48 * MIB // sector
+    fat_sectors = fat_size(total, sector)
+    clusters = (total - 1 - 2 * fat_sectors - FAT_ROOT_SECTORS) // FAT_SECTORS_PER_CLUSTER
+    assert 4085 <= clusters < 65525, "not a FAT16 cluster count"
+
+    boot = bytearray(sector)
+    boot[:3] = b"\xeb\x3c\x90"
+    boot[3:11] = b"MSDOS5.0"
+    struct.pack_into("<HBHBHHBHHHII", boot, 11,
+                     sector, FAT_SECTORS_PER_CLUSTER, 1, 2, 512, 0, 0xF8, fat_sectors,
+                     63, 255, part.first_lba, total)
+    boot[36] = 0x80
+    boot[38] = 0x29
+    struct.pack_into("<I", boot, 39, 0x52A1F017)
+    boot[43:54] = b"RECOVERPY  "
+    boot[54:62] = b"FAT16   "
+    boot[510:512] = b"\x55\xaa"
+    disk.put(start, boot)
+
+    fat = bytearray(fat_sectors * sector)
+    struct.pack_into("<HHH", fat, 0, 0xFFF8, 0xFFFF, 0xFFFF)  # cluster 2 used, 3 free
+    disk.put(start + sector, fat)
+    disk.put(start + (1 + fat_sectors) * sector, fat)
+
+    root = start + (1 + 2 * fat_sectors) * sector
+    cluster_2 = root + FAT_ROOT_SECTORS * sector
+    cluster_3 = cluster_2 + FAT_SECTORS_PER_CLUSTER * sector
+    disk.put(root, directory_entry(b"LIVE    TXT", 2, len(LIVE_FILE))
+             + directory_entry(b"\xe5ELETED TXT", 3, len(DELETED_FILE)))
+    disk.put(cluster_2, LIVE_FILE)
+    disk.put(cluster_3, DELETED_FILE)
+    return {LIVE_FILE: cluster_2, DELETED_FILE: cluster_3}
+
+
+# -------------------------------------------------------------------- disks
+def create_disk(path: Path, sector: int) -> tuple[dict[bytes, int], list[Partition]]:
+    """Write one disk; return its markers and partitions."""
+    parts = partitions(sector)
+    markers = dict(RAW_MARKERS)
+    disk = Disk(path, sector)
+    try:
+        write_gpt(disk, parts)
+        for marker, offset in RAW_MARKERS.items():
+            disk.put(offset, marker)
+        if sector == 512:
+            markers.update(write_fat16(disk, parts[0]))
+    finally:
+        disk.close()
+    verify_gpt(path, sector, parts)
+    return markers, parts
+
+
+# ---------------------------------------------------------------------- VHD
+def vhd_footer(size: int) -> bytes:
+    """The footer of a fixed VHD of `size` bytes (VHD specification 1.0)."""
+    sectors = size // 512
+    assert sectors == 131072, "the CHS below is only computed for 64 MiB"
+    sectors_per_track = 17
+    tracks = sectors // sectors_per_track
+    heads = max(4, (tracks + 1023) // 1024)
+    cylinders = tracks // heads
+    assert heads <= 16 and cylinders < 65536
+    footer = bytearray(512)
+    struct.pack_into(">8sIIQI4sI4sQQHBBII16sB", footer, 0,
+                     b"conectix", 2, 0x10000, 0xFFFFFFFFFFFFFFFF, 0,
+                     b"RCPY", 0x10000, b"Wi2k", size, size,
+                     cylinders, heads, sectors_per_track, 2, 0,  # 2: fixed disk
+                     stable_guid("vhd").bytes, 0)
+    struct.pack_into(">I", footer, 64, ~sum(footer) & 0xFFFFFFFF)
+    return bytes(footer)
+
+
+def verify_vhd_checksum(footer: bytes) -> None:
+    copy = bytearray(footer)
+    stored = int.from_bytes(copy[64:68], "big")
+    copy[64:68] = bytes(4)
+    assert ~sum(copy) & 0xFFFFFFFF == stored
+
+
+def create_vhd(raw: Path, vhd: Path) -> None:
+    footer = vhd_footer(raw.stat().st_size)
+    verify_vhd_checksum(footer)
+    with raw.open("rb") as source, vhd.open("xb") as target:
+        shutil.copyfileobj(source, target)
+        target.write(footer)
+
+
+# ----------------------------------------------------------------- manifest
+def sha256(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def generate(folder: Path) -> dict[str, dict[str, object]]:
+    folder.mkdir()
+    manifest: dict[str, dict[str, object]] = {}
+    for sector in SECTOR_SIZES:
+        path = folder / f"gpt-{sector}.img"
+        markers, parts = create_disk(path, sector)
+        manifest[path.name] = {
+            "bytes": DISK_SIZE,
+            "block_size": sector,
+            "sha256": sha256(path),
+            "markers": {marker.decode(): offset for marker, offset in markers.items()},
+            "parts": [[part.first_lba, part.last_lba] for part in parts],
+        }
+    vhd = folder / "gpt-512.vhd"
+    create_vhd(folder / "gpt-512.img", vhd)
+    manifest[vhd.name] = {"bytes": vhd.stat().st_size, "sha256": sha256(vhd)}
+    return manifest
+
+
+if __name__ == "__main__":
+    print(json.dumps(generate(Path(sys.argv[1])), indent=2))

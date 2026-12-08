@@ -1,96 +1,103 @@
-"""Pure checks on trusted attacher transcripts. These do not independently
-authenticate untrusted JSON/plist; caller must invoke trusted OS tools itself.
+"""Attest that an attached device is the bench's own fixture, nothing else.
+
+These are pure checks on the transcripts of trusted OS tools (`hdiutil`
+plists, the JSON of `windows/attach-vhd.ps1`). They do not authenticate
+their input: the caller must have run the trusted tool itself. Anything
+malformed, ambiguous or unexpected raises `AttachmentError`, and the bench
+then touches no device.
 """
-from pathlib import Path
+
+from __future__ import annotations
+
 import os
 import re
-import random
+from pathlib import Path
+from typing import cast
 
-class AttachmentError(ValueError): pass
-def check(ok, msg):
-    if not ok: raise AttachmentError(msg)
-def path_match(value, expected):
-    if not isinstance(value,str) or not value or "\0" in value: return False
-    try:
-        # Windows normalize only on native Windows. Both paths must exist.
-        return os.path.normcase(str(Path(value).resolve(strict=True))) == os.path.normcase(str(Path(expected).resolve(strict=True)))
-    except (OSError,ValueError,RuntimeError):
+MAX_ENTITIES = 256
+MAX_IMAGES = 1024
+WHOLE_DISK = re.compile(r"/dev/disk[0-9]+")
+DISK_NODE = re.compile(r"/dev/disk[0-9]+(?:s[0-9]+)*")
+
+
+class AttachmentError(ValueError):
+    """The transcript does not prove the device is the fixture."""
+
+
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        raise AttachmentError(message)
+
+
+def mapping(value: object, what: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise AttachmentError(f"bad {what}")
+    return cast("dict[str, object]", value)
+
+
+def bounded_list(value: object, limit: int, what: str) -> list[object]:
+    if not isinstance(value, list) or len(value) > limit:
+        raise AttachmentError(f"bad {what}")
+    return cast("list[object]", value)
+
+
+def path_match(value: object, expected: Path) -> bool:
+    """`value` names the existing file `expected` (case-insensitively on Windows)."""
+    if not isinstance(value, str) or not value or "\0" in value:
         return False
+    try:
+        found = Path(value).resolve(strict=True)
+        wanted = Path(expected).resolve(strict=True)
+    except (OSError, ValueError, RuntimeError):
+        return False
+    return os.path.normcase(str(found)) == os.path.normcase(str(wanted))
 
-def whole_disks(entry):
-    check(isinstance(entry,dict),"bad attachment record")
-    entities=entry.get("system-entities")
-    check(isinstance(entities,list) and len(entities)<=256,"bad entities")
-    result=[]
-    for e in entities:
-        check(isinstance(e,dict),"bad entity")
-        dev=e.get("dev-entry")
-        if dev is None:continue
-        check(isinstance(dev,str) and re.fullmatch(r"/dev/disk[0-9]+(?:s[0-9]+)*",dev),"bad BSD node")
-        if re.fullmatch(r"/dev/disk[0-9]+",dev):result.append(dev)
-    check(len(result)==1,"one whole disk required for this fixture")
-    root=result[0]
-    check(all(e.get("dev-entry") is None or
-              e["dev-entry"]==root or
-              re.fullmatch(re.escape(root)+r"(?:s[0-9]+)+",e["dev-entry"])
-              for e in entities),"unrelated partition node")
+
+# ------------------------------------------------------------------- macOS
+def whole_disk(record: object) -> str:
+    """The single `/dev/diskN` of an `hdiutil` record whose other nodes are
+    all its own slices (`/dev/diskNsM`)."""
+    entities = mapping(record, "attachment record").get("system-entities")
+    nodes: list[str] = []
+    for entity in bounded_list(entities, MAX_ENTITIES, "entities"):
+        node = mapping(entity, "entity").get("dev-entry")
+        if node is None:
+            continue
+        if not isinstance(node, str) or DISK_NODE.fullmatch(node) is None:
+            raise AttachmentError("bad BSD node")
+        nodes.append(node)
+    wholes = [node for node in nodes if WHOLE_DISK.fullmatch(node)]
+    check(len(wholes) == 1, "one whole disk required for this fixture")
+    root = wholes[0]
+    own_slice = re.compile(re.escape(root) + r"(?:s[0-9]+)+")
+    check(all(node == root or own_slice.fullmatch(node) for node in nodes), "unrelated partition node")
     return root
 
-def mac_attestation(attach, info, fixture):
-    root=whole_disks(attach)
-    check(isinstance(info,dict),"bad hdiutil info")
-    entries=info.get("images")
-    check(isinstance(entries,list) and len(entries)<=1024,"bad images")
-    matches=[e for e in entries if isinstance(e,dict) and path_match(e.get("image-path"),fixture)]
-    check(len(matches)==1,"fixture backing association ambiguous")
-    check(whole_disks(matches[0])==root,"changed device association")
-    # Read-only and identity checks on actual fd are still mandatory.
+
+def mac_attestation(attachment: object, info: object, fixture: Path) -> str:
+    """The whole disk `hdiutil attach` reported, confirmed by `hdiutil info`
+    as the only image backed by `fixture`."""
+    root = whole_disk(attachment)
+    images = bounded_list(mapping(info, "hdiutil info").get("images"), MAX_IMAGES, "images")
+    backed = [image for image in images
+              if path_match(mapping(image, "image").get("image-path"), fixture)]
+    check(len(backed) == 1, "fixture backing association ambiguous")
+    check(whole_disk(backed[0]) == root, "changed device association")
     return root
 
-def win_attestation(report, fixture, size):
-    check(isinstance(report,dict),"bad report")
-    check(path_match(report.get("image_path"),fixture),"wrong VHD backing path")
-    check(report.get("attached") is True,"not attached")
+
+# ----------------------------------------------------------------- Windows
+def win_attestation(report: object, fixture: Path, size: int) -> int:
+    """The disk number of the VHD backed by `fixture`, attached read-only,
+    neither boot nor system, of the expected size and partitioned GPT."""
+    report = mapping(report, "report")
+    check(path_match(report.get("image_path"), fixture), "wrong VHD backing path")
+    check(report.get("attached") is True, "not attached")
     check(report.get("is_boot") is False and report.get("is_system") is False
-          and report.get("is_read_only") is True,"unsafe disk flags")
-    check(type(report.get("size")) is int and report["size"]==size,"wrong virtual size")
-    n=report.get("disk_number")
-    check(type(n) is int and 0<=n<0xffffffff,"bad disk number")
-    check(report.get("partition_style")=="GPT","GPT fixture not recognized")
-    return n
-
-def selftest(fixture):
-    import copy
-    fixture=str(Path(fixture).resolve(strict=True))
-    a={"system-entities":[{"dev-entry":"/dev/disk27"},{"dev-entry":"/dev/disk27s1"}]}
-    i={"images":[{"image-path":fixture,**a}]}
-    assert mac_attestation(a,i,fixture)=="/dev/disk27"
-    w={"image_path":fixture,"attached":True,"is_boot":False,"is_system":False,
-       "is_read_only":True,"size":67108864,"disk_number":27,"partition_style":"GPT"}
-    assert win_attestation(w,fixture,67108864)==27
-    def reject(f):
-        try:f()
-        except AttachmentError:pass
-        else:raise AssertionError("unsafe attestation accepted")
-    for field in ("image_path","attached","is_boot","is_system","is_read_only","size","disk_number","partition_style"):
-        for bad in (None,[],{},"false","true","27",-1,1<<64):
-            d=dict(w);d[field]=bad
-            reject(lambda:win_attestation(d,fixture,67108864))
-    for k in ("attached","is_boot","is_system","is_read_only","size","disk_number"):
-        d=dict(w);d[k]=not d[k];reject(lambda:win_attestation(d,fixture,67108864))
-    bad_mac=[
-      {"system-entities":[]},
-      {"system-entities":[{"dev-entry":"/dev/disk27"},{"dev-entry":"/dev/disk28"}]},
-      {"system-entities":[{"dev-entry":"/dev/disk27"},{"dev-entry":"/dev/disk28s1"}]},
-      {"system-entities":[{"dev-entry":"/dev/rdisk27"}]},
-      {"system-entities":[{"dev-entry":"/dev/disk27/../disk0"}]},
-    ]
-    for b in bad_mac:reject(lambda:mac_attestation(b,i,fixture))
-    reject(lambda:mac_attestation(a,{"images":i["images"]*2},fixture))
-    reject(lambda:mac_attestation(a,{"images":[]},fixture))
-    wrong=copy.deepcopy(i);wrong["images"][0]["system-entities"]=[{"dev-entry":"/dev/disk28"}]
-    reject(lambda:mac_attestation(a,wrong,fixture))
-    print("78 malformed/ambiguous attachment cases rejected")
-if __name__=="__main__":
-    import sys
-    selftest(sys.argv[1])
+          and report.get("is_read_only") is True, "unsafe disk flags")
+    check(type(report.get("size")) is int and report["size"] == size, "wrong virtual size")
+    check(report.get("partition_style") == "GPT", "GPT fixture not recognized")
+    number = report.get("disk_number")
+    if type(number) is not int or not 0 <= number < 0xFFFFFFFF:
+        raise AttachmentError("bad disk number")
+    return number

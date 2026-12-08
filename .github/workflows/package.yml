@@ -93,6 +93,7 @@ jobs:
           sparse-checkout: |
             scripts/qualification/artifact_smoke.py
             scripts/qualification/driver.py
+            scripts/qualification/image_route.py
           sparse-checkout-cone-mode: false
 
       - name: Install uv and Python

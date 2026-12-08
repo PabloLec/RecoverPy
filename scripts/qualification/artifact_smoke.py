@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
 import os
 import subprocess
 import sys
@@ -24,7 +23,7 @@ import tempfile
 from importlib import metadata, resources
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))  # driver.py
+sys.path.insert(0, str(Path(__file__).parent))  # driver.py, image_route.py
 
 
 def check(condition: bool, message: str) -> None:
@@ -64,53 +63,18 @@ def entry_points(expected: str) -> None:
 
 
 def image_route(work: Path) -> None:
-    """Open a synthetic image, find both markers, save the last block."""
-    from driver import AppDriver, expect
+    """A UTF-8 marker inside block 7, an ASCII one ending the last block."""
+    from image_route import BLOCK, MarkedImage, check_image_route
 
-    from recoverpy.lib.export.models import SaveKind
-
-    image = SmokeImage.create(work / "source.img")
+    image = MarkedImage.create(
+        work / "source.img",
+        blocks=64,
+        markers={BLOCK * 7 + 3: "smoke-marqué".encode(), BLOCK * 64 - 12: b"smoke-marque"},
+    )
     out = work / "out"
     out.mkdir()
-    with AppDriver.for_platform(sys.platform) as app:
-        app.open_image(image.path)
-        hits = app.search("smoke-marqu")
-        expect([hit.block_index for hit in hits] == image.marked_blocks, "hits")
-        last = app.preview(hits[-1])
-        expect(last == image.block(image.marked_blocks[-1]), "last block preview")
-        app.select()
-        outcome = app.save(out)
-        expect(outcome.kind is SaveKind.SAVED, f"save: {outcome.kind}")
-        expect(Path(str(outcome.path)).read_bytes() == last, "saved bytes")
-    expect(image.unchanged(), "source image modified")
+    check_image_route(sys.platform, image, "smoke-marqu", out)
     print("ok - image route: open, search, preview, save, source untouched")
-
-
-class SmokeImage:
-    """A 64-block image with one UTF-8 marker and one ending the last block."""
-
-    BLOCK = 512
-
-    def __init__(self, path: Path, data: bytes) -> None:
-        self.path = path
-        self.data = data
-        self.marked_blocks = [7, 63]
-        self._digest = hashlib.sha256(data).hexdigest()
-
-    @classmethod
-    def create(cls, path: Path) -> SmokeImage:
-        data = bytearray(b"." * (cls.BLOCK * 64))
-        multibyte = "smoke-marqué".encode()
-        data[cls.BLOCK * 7 + 3 : cls.BLOCK * 7 + 3 + len(multibyte)] = multibyte
-        data[cls.BLOCK * 64 - 12 :] = b"smoke-marque"
-        path.write_bytes(bytes(data))
-        return cls(path, bytes(data))
-
-    def block(self, index: int) -> bytes:
-        return self.data[index * self.BLOCK : (index + 1) * self.BLOCK]
-
-    def unchanged(self) -> bool:
-        return hashlib.sha256(self.path.read_bytes()).hexdigest() == self._digest
 
 
 def app_mounts() -> None:

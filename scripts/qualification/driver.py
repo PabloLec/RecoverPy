@@ -10,11 +10,12 @@ Nothing here is shipped in the package.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Self
 
+from recoverpy.bootstrap import build_controller
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import SaveStart, SourcePhase
 from recoverpy.lib.export.models import AddResult, ExportFormat, SaveOutcome
@@ -44,31 +45,6 @@ def wait_for(condition: Callable[[], bool], step: str, timeout: float = DEFAULT_
         time.sleep(POLL_INTERVAL)
 
 
-def production_controller(platform: str, *, show_loop_devices: bool = False) -> Controller:
-    """The controller `recoverpy` builds on `platform`.
-
-    Linux hides loop devices from the default list; a qualification fixture
-    attached as a loop device needs them shown, nothing else changes.
-    """
-    if platform.startswith("linux") and show_loop_devices:
-        from recoverpy.lib.export.service import ExportService
-        from recoverpy.lib.platforms.image import ImageBackend
-        from recoverpy.lib.platforms.linux.device import LinuxBlockBackend
-        from recoverpy.lib.platforms.linux.proof import LinuxStorageProof
-        from recoverpy.lib.platforms.posix import PosixDestination
-        from recoverpy.lib.storage.service import StorageService
-
-        image = ImageBackend()
-        devices = LinuxBlockBackend(include_all=True)
-        storage = StorageService({image.name: image, devices.name: devices}, image_backend=image)
-        return Controller(
-            storage, export=ExportService(PosixDestination()), topology=LinuxStorageProof()
-        )
-    from recoverpy.bootstrap import build_controller
-
-    return build_controller(platform)
-
-
 class AppDriver:
     """One user session of the application, driven programmatically."""
 
@@ -77,8 +53,9 @@ class AppDriver:
         self._sources: tuple[SourceDescriptor, ...] | None = None
 
     @classmethod
-    def for_platform(cls, platform: str, *, show_loop_devices: bool = False) -> AppDriver:
-        return cls(production_controller(platform, show_loop_devices=show_loop_devices))
+    def for_platform(cls, platform: str) -> AppDriver:
+        """The controller `recoverpy` itself builds on `platform`."""
+        return cls(build_controller(platform))
 
     def __enter__(self) -> Self:
         return self
@@ -96,7 +73,8 @@ class AppDriver:
         """The source list, discovered once per session.
 
         A new discovery makes every earlier descriptor stale, exactly as
-        refreshing the list does in the application.
+        refreshing the list does in the application. Technical sources
+        (loop devices...) are included, as with Ctrl+T in the application.
         """
         if self._sources is None:
             expect(self._controller.refresh_sources(), "discovery refused")
@@ -134,9 +112,11 @@ class AppDriver:
         wait_for(lambda: self._controller.poll().phase is SourcePhase.EMPTY, "close")
 
     @contextmanager
-    def direct_reader(self, descriptor: SourceDescriptor) -> Iterator[OpenedSource]:
+    def direct_reader(self, descriptor: SourceDescriptor) -> Generator[OpenedSource]:
         """A session opened by the storage service, for byte comparisons."""
-        source = self._controller._storage.open(descriptor)  # qualification only
+        # The controller only reads blocks for previews; the bench compares
+        # whole views, through the very storage service the controller owns.
+        source = self._controller._storage.open(descriptor)  # pyright: ignore[reportPrivateUsage]
         try:
             yield source
         finally:

@@ -33,8 +33,8 @@ def values() -> dict[str, int]:
         "MFSTYPENAMELEN": wire.MFSTYPENAMELEN,
         "STATFS_SIZE": C.sizeof(statfs),
         "CFRANGE_SIZE": C.sizeof(iokit.CFRange),
-        "CFINDEX_SIZE": C.sizeof(iokit._CFINDEX),
-        "IO_OBJECT_SIZE": C.sizeof(iokit._U32),
+        "CFINDEX_SIZE": C.sizeof(iokit.CFINDEX),
+        "IO_OBJECT_SIZE": C.sizeof(iokit.IO_OBJECT),
         "CF_UTF8": iokit.UTF8,
         "CF_SINT64": iokit.SINT64,
         # Linux

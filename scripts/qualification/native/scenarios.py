@@ -2,7 +2,7 @@
 
 Each scenario drives the production application through `AppDriver` and
 states its expectations step by step. The device scenarios only ever touch
-the descriptors designating the attested fixture.
+the sources designating the attested fixture.
 """
 
 from __future__ import annotations
@@ -14,9 +14,10 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1]))  # driver.py
+sys.path.insert(0, str(Path(__file__).parents[1]))  # driver.py, image_route.py
 
 from driver import AppDriver, expect
+from image_route import BLOCK, MarkedImage, check_image_route
 
 from recoverpy.lib.export.models import SaveKind
 from recoverpy.lib.storage.errors import ErrorKind, StorageError
@@ -28,6 +29,32 @@ MARKER = "RECOVERPY-MARKER"
 RAW_PARTITION = slice(50 * MIB, 60 * MIB)  # second GPT partition of the fixture
 
 Match = Callable[[SourceDescriptor], bool]
+
+
+# ------------------------------------------------- recognising the fixture
+def device_node(path: str) -> Match:
+    return lambda source: source.locator == path
+
+
+def windows_disk(name: str) -> Match:
+    """`PhysicalDriveN`, labelled `PhysicalDriveN (product)`. Windows
+    locators are interface paths, which the bench does not know."""
+    return lambda source: source.kind is SourceKind.PHYSICAL_DISK and (
+        source.label == name or source.label.startswith(f"{name} (")
+    )
+
+
+def windows_partition(disk: str, index: int) -> Match:
+    """Partition `index` of `disk`, labelled `PhysicalDriveN partition I [name]`."""
+    label = f"{disk} partition {index}"
+    return lambda source: source.kind is SourceKind.PARTITION and (
+        source.label == label or source.label.startswith(f"{label} ")
+    )
+
+
+def fixture_disk(name: str) -> Match:
+    """The whole fixture disk, as the bench names it on this platform."""
+    return windows_disk(name) if sys.platform == "win32" else device_node(name)
 
 
 @dataclass(frozen=True)
@@ -48,27 +75,26 @@ class Fixture:
 
 @dataclass(frozen=True)
 class AttachedFixture:
-    """How the attached fixture appears in the source list."""
+    """The attached fixture and how its sources appear in the list."""
 
     fixture: Fixture
-    is_disk: Match
-    is_raw_partition: Match
+    disk_name: str  # a device node, or `PhysicalDriveN` on Windows
+    raw_partition: Match
 
 
 # ---------------------------------------------------------------- privileged
 def qualify_device(platform: str, attached: AttachedFixture, work: Path) -> dict[str, object]:
     """Read, search and save from the attached fixture as an administrator."""
     expected = attached.fixture.data
-    with AppDriver.for_platform(platform, show_loop_devices=True) as app:
-        disk = app.source(attached.is_disk, "fixture disk")
-        partition = app.source(attached.is_raw_partition, "fixture raw partition")
-        report: dict[str, object] = {
+    with AppDriver.for_platform(platform) as app:
+        disk = app.source(fixture_disk(attached.disk_name), "fixture disk")
+        partition = app.source(attached.raw_partition, "fixture raw partition")
+        expect(partition.kind is SourceKind.PARTITION, f"partition listed as {partition.kind}")
+        return {
             "disk": check_whole_view(app, disk, expected),
             "partition": check_whole_view(app, partition, expected[RAW_PARTITION]),
+            "search_and_save": check_search_and_save(app, disk, attached.fixture, work),
         }
-        expect(report["partition"]["kind"] == SourceKind.PARTITION.value, "partition kind")  # type: ignore[index]
-        report["search_and_save"] = check_search_and_save(app, disk, attached.fixture, work)
-    return report
 
 
 def check_whole_view(app: AppDriver, descriptor: SourceDescriptor, expected: bytes) -> dict[str, object]:
@@ -110,8 +136,9 @@ def check_search_and_save(
     """Find every marker, then save a block next to the fixture file.
 
     The destination folder and the fixture file share the runner disk, so
-    the save must never be proven safe: it asks for a consent (UNKNOWN) or
-    is refused (SHARED). With the consent, the exact bytes are written.
+    the save must never be proven safe: it is refused (SHARED) or asks for a
+    consent (UNKNOWN). Nothing is created before the consent; with it, the
+    exact bytes are written.
     """
     app.open(disk)
     hits = app.search(MARKER)
@@ -127,50 +154,32 @@ def check_search_and_save(
     expect(not any(folder.iterdir()), "a file was created before any consent")
     if first.confirmation is None:
         expect(first.error is not None and first.error.kind is ErrorKind.SHARED_STORAGE, "refusal")
-        app.close()
-        return {"hits": len(hits), "destination": "shared"}
-    saved = app.save(folder, consent=first.confirmation)
-    expect(saved.kind is SaveKind.SAVED, f"consented save: {saved.kind}")
-    expect(Path(str(saved.path)).read_bytes() == block, "saved bytes")
+        destination = "shared, refused"
+    else:
+        saved = app.save(folder, consent=first.confirmation)
+        expect(saved.kind is SaveKind.SAVED, f"consented save: {saved.kind}")
+        expect(Path(str(saved.path)).read_bytes() == block, "saved bytes")
+        destination = "unknown, saved after consent"
     app.close()
-    return {"hits": len(hits), "destination": "unknown, saved after consent"}
+    return {"hits": len(hits), "destination": destination}
 
 
 # -------------------------------------------------------------- unprivileged
-def check_refused(platform: str, is_disk: Match) -> dict[str, object]:
+def check_refused(platform: str, disk_name: str) -> dict[str, object]:
     """An ordinary user sees the fixture but cannot open it."""
-    with AppDriver.for_platform(platform, show_loop_devices=True) as app:
-        disk = app.source(is_disk, "fixture disk")
+    with AppDriver.for_platform(platform) as app:
+        disk = app.source(fixture_disk(disk_name), "fixture disk")
         error = app.open_refusal(disk)
         expect(error.kind is ErrorKind.ACCESS_DENIED, f"expected a denial: {error}")
         return {"listed_access": disk.access.value, "open": error.kind.value}
 
 
-def check_image_route(platform: str, work: Path) -> dict[str, object]:
+def check_user_image(platform: str, work: Path) -> dict[str, object]:
     """An ordinary user searches an image file and saves a block from it."""
-    data = bytearray(b"." * (512 * 64))
-    data[512 * 9 + 5 : 512 * 9 + 5 + len(MARKER)] = MARKER.encode()
-    image = work / "user.img"
-    image.write_bytes(bytes(data))
+    image = MarkedImage.create(
+        work / "user.img", blocks=64, markers={BLOCK * 9 + 5: MARKER.encode()}
+    )
     folder = work / "saved"
     folder.mkdir()
-    with AppDriver.for_platform(platform) as app:
-        app.open_image(image)
-        hits = app.search(MARKER)
-        expect([hit.offset for hit in hits] == [512 * 9 + 5], "image hit")
-        app.preview(hits[0])
-        app.select()
-        saved = app.save(folder)
-        expect(saved.kind is SaveKind.SAVED, f"image save: {saved.kind}")
-        expect(Path(str(saved.path)).read_bytes() == bytes(data[512 * 9 : 512 * 10]), "saved bytes")
-    expect(image.read_bytes() == bytes(data), "the image was modified")
+    check_image_route(platform, image, MARKER, folder)
     return {"image_route": "PASS"}
-
-
-def windows_disk(number: int) -> Match:
-    name = f"PhysicalDrive{number}"
-    return lambda s: s.kind is SourceKind.PHYSICAL_DISK and (s.label == name or s.label.startswith(name + " "))
-
-
-def windows_partition(number: int, index: int) -> Match:
-    return lambda s: s.kind is SourceKind.PARTITION and s.label.startswith(f"PhysicalDrive{number} partition {index}")

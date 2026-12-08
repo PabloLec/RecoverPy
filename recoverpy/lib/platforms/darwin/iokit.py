@@ -31,7 +31,8 @@ from recoverpy.lib.platforms.darwin.wire import Collection, Malformed, Mount, St
 _U32 = C.c_uint32
 _I32 = C.c_int32
 _PTR = C.c_void_p
-_CFINDEX = C.c_long
+CFINDEX = C.c_long  # CFIndex (signed long)
+IO_OBJECT = _U32  # io_object_t (mach_port_t); both asserted by the ABI check
 UTF8 = 0x08000100  # kCFStringEncodingUTF8
 SINT64 = 4  # kCFNumberSInt64Type
 MAIN_PORT = 0  # kIOMainPortDefault (MACH_PORT_NULL)
@@ -41,7 +42,7 @@ SERVICE_PLANE = b"IOService"
 
 
 class CFRange(C.Structure):
-    _fields_ = [("location", _CFINDEX), ("length", _CFINDEX)]
+    _fields_ = [("location", CFINDEX), ("length", CFINDEX)]
 
 
 def _library(name: str, *, errno: bool = False) -> C.CDLL:
@@ -91,22 +92,22 @@ class DarwinNative:
         self._string_type = _bind(cf, "CFStringGetTypeID", C.c_ulong)()
         self._number_type = _bind(cf, "CFNumberGetTypeID", C.c_ulong)()
         self._boolean_type = _bind(cf, "CFBooleanGetTypeID", C.c_ulong)()
-        self._length = _bind(cf, "CFStringGetLength", _CFINDEX, _PTR)
-        self._max_size = _bind(cf, "CFStringGetMaximumSizeForEncoding", _CFINDEX, _CFINDEX, _U32)
+        self._length = _bind(cf, "CFStringGetLength", CFINDEX, _PTR)
+        self._max_size = _bind(cf, "CFStringGetMaximumSizeForEncoding", CFINDEX, CFINDEX, _U32)
         self._get_bytes = _bind(
             cf,
             "CFStringGetBytes",
-            _CFINDEX,
+            CFINDEX,
             _PTR,
             CFRange,
             _U32,
             C.c_uint8,
             C.c_uint8,
             _PTR,
-            _CFINDEX,
-            C.POINTER(_CFINDEX),
+            CFINDEX,
+            C.POINTER(CFINDEX),
         )
-        self._number = _bind(cf, "CFNumberGetValue", C.c_uint8, _PTR, _CFINDEX, _PTR)
+        self._number = _bind(cf, "CFNumberGetValue", C.c_uint8, _PTR, CFINDEX, _PTR)
         self._is_float = _bind(cf, "CFNumberIsFloatType", C.c_uint8, _PTR)
         self._boolean = _bind(cf, "CFBooleanGetValue", C.c_uint8, _PTR)
         self._getfsstat = _bind(libc, _inode64("getfsstat"), C.c_int, _PTR, C.c_int, C.c_int)
@@ -167,7 +168,7 @@ class DarwinNative:
         capacity = int(self._max_size(units, UTF8))
         wire.need(units <= capacity <= (wire.MAX_BSD_BYTES if bsd else wire.MAX_TEXT_BYTES), "string capacity")
         buffer = C.create_string_buffer(max(capacity, 1))
-        used = _CFINDEX(-1)
+        used = CFINDEX(-1)
         converted = int(
             self._get_bytes(value, CFRange(0, units), UTF8, 0, 0, buffer, capacity, C.byref(used))
         )
