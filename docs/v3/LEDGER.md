@@ -338,6 +338,24 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   (G5, manual workflow), Intel runner, APFS container qualification,
   FileVault/T2 behaviour, Disk Arbitration enrichment (P1).
 
+## R09 — Qualification and release candidate — DONE_LOCAL
+
+- Version `3.0.0a1`; package metadata: Alpha status, Linux/Windows/macOS
+  classifiers, description no longer Linux-only.
+- `package.yml`: wheel and sdist built once (no secret, cache off),
+  manifests and METADATA version checked, SHA-256 recorded, the same files
+  installed in fresh environments on the three OS and smoked outside the
+  checkout by `scripts/qualification/artifact_smoke.py` (entry points,
+  metadata, CSS, headless app mount, real image open/search/preview/save
+  with exact bytes and source hash unchanged).
+- README rewritten (alpha banner, install without sudo, permissions per OS,
+  destination check, support table, limitations); CHANGELOG for 3.0.0a1.
+- Gate record G0–G7, evidence and release plan: `docs/v3/QUALIFICATION.md`.
+  Decision: 3.0.0 stable NO GO (native raw fixtures and real-terminal smoke
+  NOT RUN); 3.0.0a1 alpha ready for the maintainer's review.
+- Not changed on purpose: publication workflows (secrets, maintainer
+  decision), no tag, no release, no upload.
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |
