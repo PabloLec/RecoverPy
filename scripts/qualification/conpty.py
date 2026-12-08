@@ -64,6 +64,7 @@ PROTOTYPES = {
     "CreatePipe": (BOOL, [POINTER(HANDLE), POINTER(HANDLE), ctypes.c_void_p, DWORD]),
     "CreatePseudoConsole": (HRESULT, [COORD, HANDLE, HANDLE, DWORD, POINTER(HANDLE)]),
     "ClosePseudoConsole": (None, [HANDLE]),
+    "ResizePseudoConsole": (HRESULT, [HANDLE, COORD]),
     "InitializeProcThreadAttributeList": (BOOL, [ctypes.c_void_p, DWORD, DWORD, POINTER(SIZE_T)]),
     "UpdateProcThreadAttribute": (BOOL, [
         ctypes.c_void_p, DWORD, SIZE_T, ctypes.c_void_p, SIZE_T, ctypes.c_void_p, ctypes.c_void_p,
@@ -152,6 +153,12 @@ class ConPtyTerminal(Terminal):
         written = DWORD()
         succeeded(kernel32.WriteFile(self._keyboard, data, len(data), ctypes.byref(written), None),
                 "WriteFile")
+
+    def resize(self, size: tuple[int, int]) -> None:
+        columns, rows = size
+        result = kernel32.ResizePseudoConsole(self._console, COORD(columns, rows))
+        if result < 0:
+            raise TerminalError(f"ResizePseudoConsole failed: 0x{result & 0xFFFFFFFF:08x}")
 
     def exit_code(self) -> int | None:
         code = DWORD()

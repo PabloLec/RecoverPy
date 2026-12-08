@@ -19,8 +19,7 @@ class PosixTerminal(Terminal):
     def __init__(self, argv: Sequence[str], size: tuple[int, int]) -> None:
         super().__init__()
         self._master, self._slave = os.openpty()
-        columns, rows = size
-        fcntl.ioctl(self._slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+        self._set_size(size)
         self._initial_modes = self._modes()
 
         def take_controlling_terminal() -> None:
@@ -34,6 +33,14 @@ class PosixTerminal(Terminal):
         )
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._reader.start()
+
+    def _set_size(self, size: tuple[int, int]) -> None:
+        columns, rows = size
+        fcntl.ioctl(self._slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+
+    def resize(self, size: tuple[int, int]) -> None:
+        # The kernel sends SIGWINCH to the foreground process group of the pty.
+        self._set_size(size)
 
     def _read(self) -> None:
         while True:

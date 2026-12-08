@@ -6,9 +6,10 @@ Run with the interpreter of the environment where the artifact is installed:
 
 The command starts in a pseudo-terminal (pty on Linux and macOS, ConPTY on
 Windows) on a synthetic image, exactly as a user would launch it: the
-first screen is drawn, a search typed and started with Ctrl+S runs to its
-end, and Ctrl+Q quits with exit code 0. On POSIX the terminal modes must
-be restored afterwards.
+first screen is drawn, F1 opens the keyboard help and Escape closes it, a
+non-ASCII query typed and started with Ctrl+S runs to its end, the screen
+is redrawn after resizes down to 40x12, and Ctrl+Q quits with exit code 0.
+On POSIX the terminal modes must be restored afterwards.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).parent))  # terminals.py and its backends
 from terminals import Terminal
 
 SIZE = (120, 40)
-MARKER = "terminal-smoke-marker"
+MARKER = "terminal-smoke-café-日本"
 STEP_TIMEOUT = 60.0
 
 
@@ -35,7 +36,8 @@ def check(condition: bool, message: str) -> None:
 
 def synthetic_image(folder: Path) -> Path:
     data = bytearray(b"." * (512 * 32))
-    data[512 * 5 + 7 : 512 * 5 + 7 + len(MARKER)] = MARKER.encode()
+    marker = MARKER.encode()
+    data[512 * 5 + 7 : 512 * 5 + 7 + len(marker)] = marker
     path = folder / "terminal.img"
     path.write_bytes(bytes(data))
     return path
@@ -54,10 +56,20 @@ def run(image: Path) -> None:
         changed = terminal.modes_changed()
         if changed is not None:
             check(changed, "terminal switched to the application's modes")
+        mark = terminal.mark()
+        terminal.type("\x1bOP")  # F1
+        terminal.wait_for_text("Shift+Tab to move focus", STEP_TIMEOUT, since=mark)
+        terminal.type("\x1b", pause=0.6)  # Escape (alone, not a sequence prefix)
+        check(True, "F1 opens the keyboard help, Escape closes it")
         terminal.type(MARKER)
         terminal.type("\x13")  # Ctrl+S
-        terminal.wait_for_text("Search completed", STEP_TIMEOUT)
-        check(True, "search typed, started with Ctrl+S and completed")
+        terminal.wait_for_text("Search completed — 1 result", STEP_TIMEOUT)
+        check(True, "non-ASCII search typed, started with Ctrl+S, found its one match")
+        for size in ((80, 24), (40, 12), SIZE):
+            mark = terminal.mark()
+            terminal.resize(size)
+            terminal.wait_for_text("found", STEP_TIMEOUT, since=mark)
+        check(True, "screen redrawn after resizes to 80x24, 40x12 and back")
         terminal.type("\x11")  # Ctrl+Q
         check(terminal.wait_exit(STEP_TIMEOUT) == 0, "Ctrl+Q quits with exit code 0")
         restored = terminal.modes_restored()

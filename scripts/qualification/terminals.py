@@ -46,16 +46,22 @@ class Terminal(ABC):
         return PosixTerminal(argv, size)
 
     # -------------------------------------------------------- for scenarios
-    def screen_text(self) -> str:
+    def mark(self) -> int:
+        """Position in the output: `wait_for_text(since=mark)` ignores what
+        was drawn before (a redraw after a resize repeats earlier labels)."""
         with self._lock:
-            raw = bytes(self._output)
+            return len(self._output)
+
+    def screen_text(self, since: int = 0) -> str:
+        with self._lock:
+            raw = bytes(self._output[since:])
         return ESCAPES.sub(b"", raw).decode("utf-8", "replace")
 
-    def wait_for_text(self, text: str, timeout: float) -> None:
+    def wait_for_text(self, text: str, timeout: float, since: int = 0) -> None:
         deadline = time.monotonic() + timeout
-        while text not in self.screen_text():
+        while text not in self.screen_text(since):
             if time.monotonic() > deadline:
-                tail = self.screen_text()[-1500:]
+                tail = self.screen_text(since)[-1500:]
                 raise TerminalError(f"{text!r} not shown after {timeout}s; screen ends with:\n{tail}")
             if self.exit_code() is not None:
                 raise TerminalError(f"exited with {self.exit_code()} before showing {text!r}")
@@ -91,6 +97,10 @@ class Terminal(ABC):
 
     @abstractmethod
     def write(self, data: bytes) -> None: ...
+
+    @abstractmethod
+    def resize(self, size: tuple[int, int]) -> None:
+        """Change the terminal to `size` (columns, rows), as a user would."""
 
     @abstractmethod
     def exit_code(self) -> int | None: ...
