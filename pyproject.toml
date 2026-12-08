@@ -9,7 +9,7 @@ dependencies = [
 ]
 name = "recoverpy"
 version = "3.0.0a1"
-description = "A TUI to recover overwritten or deleted data."
+description = "A TUI to search disks, partitions and disk images for lost or deleted text."
 readme = "README.md"
 keywords = [
     "data",
@@ -35,6 +35,8 @@ keywords = [
     "grep",
     "linux",
     "unix",
+    "windows",
+    "macos",
     "education",
     "teaching",
     "training",
@@ -45,9 +47,11 @@ keywords = [
     "async",
 ]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 3 - Alpha",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
     "Environment :: Console",
     "Environment :: Console :: Curses",
     "Intended Audience :: End Users/Desktop",

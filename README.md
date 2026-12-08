@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/assets/logo.png" alt="RecoverPy" width="auto">
   <h2>RecoverPy</h2>
-  <em>Scan raw partitions and recover data by inspecting disk blocks directly.</em>
+  <em>Search disks, partitions and disk images for lost or deleted text, block by block.</em>
 
   <br><br>
   ![GitHub release](https://img.shields.io/github/v/release/pablolec/recoverpy?style=flat-square)
@@ -11,6 +11,11 @@
 </div>
 
 ---
+
+> **RecoverPy 3 is an alpha.** It now runs on Linux, Windows and macOS. Searching
+> disk image files is qualified on all three; reading devices directly is
+> implemented on all three but not yet qualified on real hardware everywhere
+> (see [Support](#-support)). Do not rely on it as your only copy of a recovery.
 
 ## 🎬 Demo
 
@@ -22,129 +27,107 @@
 
 When a file is deleted, its metadata disappears first. The underlying disk blocks often remain intact until they are reused.
 
-RecoverPy scans raw partition data directly and searches for byte patterns across the entire device. If the blocks have not been overwritten, fragments of deleted files can still be located by their content.
+RecoverPy reads a disk, a partition or a disk image as a raw byte stream and searches it for the text you remember. If the blocks have not been overwritten, fragments of deleted files can still be located by their content.
 
-It lets you inspect matching blocks, navigate adjacent ones, and extract what remains in a straightforward way.
+It lets you inspect matching blocks, move to adjacent ones, and save exactly the bytes you selected.
 
 If the blocks are gone, recovery is impossible. If they are still there, RecoverPy helps you retrieve them.
 
----
-
 ## 🧭 What you can do
 
-* Search a partition or disk image for a specific string.
-* Inspect the disk blocks where matches are found.
-* Move across adjacent blocks to recover fragmented data.
-* Select and save useful content.
+* Search a disk, a partition, a volume or a disk image file for a string (UTF-8, multi-line).
+* Inspect the block where each match is found; move to the previous and next blocks.
+* Select blocks and save them as text or as the exact bytes, in a new file.
 
-RecoverPy does not attempt to interpret filesystem structures or restore filenames. It focuses on exposing what remains on disk and making it accessible.
-
----
+RecoverPy does not interpret filesystem structures or restore file names. It does not decrypt, repair or write anything on the source.
 
 ## 📦 Installation
 
-### Requirements
-
-- Linux
-- Python 3.11+
-
-Accessing raw block devices typically requires `sudo`.
-
-### Using `uv`
+Requirements: Python 3.11 or newer on Linux, Windows or macOS. Nothing else: no system command is called at runtime.
 
 ```bash
-sudo uvx recoverpy
-````
-
-Or install locally:
-
-```bash
-uv tool install recoverpy
-sudo recoverpy
+uv tool install --prerelease allow recoverpy   # or: python -m pip install --pre recoverpy
 ```
 
-### Using pip
-
-```bash
-python -m pip install recoverpy
-sudo recoverpy
-```
-
----
+Install RecoverPy **before** you need it, and never on the disk you want to recover: installing or caching anything there may overwrite the data you are looking for.
 
 ## ▶️ Usage
 
-Start RecoverPy:
-
 ```bash
-sudo recoverpy
+recoverpy                        # pick a device or open an image file
+recoverpy --source disk.img      # pre-fill a disk image to search
 ```
 
-1. Select a partition.
-2. Enter a distinctive search string.
-3. Start the scan.
-4. Open a result.
-5. Inspect and navigate blocks.
-6. Save useful content.
+1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>).
+2. Enter a distinctive search string and start the scan (<kbd>Ctrl</kbd>+<kbd>S</kbd>).
+3. Open a result (<kbd>O</kbd>), move between blocks (<kbd>←</kbd> <kbd>→</kbd>) and add useful ones (<kbd>A</kbd>).
+4. Save (<kbd>S</kbd>) into a folder **on another disk** than the source.
 
-Using a unique identifier, configuration key, or sentence fragment generally produces better results than common words.
+Press <kbd>?</kbd> or <kbd>F1</kbd> anytime for all keyboard shortcuts. A unique identifier, a configuration key or a sentence fragment works better than common words.
 
----
+### Permissions
+
+Searching an image file you can read needs no special right. Reading a device directly usually does; RecoverPy never elevates itself and tells you when a source is refused.
+
+* **Linux**: run it as root with the path of an installed copy, e.g. `sudo "$(command -v recoverpy)"`.
+* **Windows**: start your terminal with *Run as administrator*.
+* **macOS**: run it with `sudo` as above. macOS may still refuse a disk until the app running RecoverPy (Terminal, iTerm...) gets *Full Disk Access* in *System Settings › Privacy & Security*. This does not remove encryption.
+
+Avoid `sudo uvx recoverpy`: it downloads and runs code as root on the machine you are recovering.
+
+### Where to save
+
+Saving into the same storage as the source can overwrite what you are trying to recover. For a device source, RecoverPy checks the destination folder before writing:
+
+* same storage as the source: the save is **refused**;
+* storage proven distinct: the save goes ahead;
+* anything else: you are asked to **confirm** that exact situation.
+
+Proof is conservative. Today a folder is proven distinct on Windows when it lives on another directly attached disk (SATA, NVMe, USB...), and on Linux and macOS when it is a FAT or exFAT filesystem on another disk (a USB stick, typically). Other filesystems, APFS containers, LVM, Btrfs, Storage Spaces, disk images and network shares ask for confirmation.
+
+A save always creates a new file and never replaces an existing one.
+
+## ✅ Support
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Disk image files (`.img`, `.dd`, `.bin`...) | qualified | qualified | qualified |
+| Disks, partitions | implemented, native inventory tested | implemented, native inventory tested | implemented, native inventory tested |
+| Volumes / logical views | LVM, device-mapper, loop | volume GUID paths | APFS volumes and containers (raw view) |
+| Destination check | block devices + mount table | volume extents + bus type | IOKit providers + `fstatfs` |
+| Architectures tested | x86-64 | x86-64 | arm64 |
+
+"Qualified" means the whole route (open, search, inspect, save, source unchanged) runs in CI on that OS from the built wheel and sdist. Direct reads of real devices are not run in CI (the test machines' own disks are never opened); they need a manual, attested fixture and remain to be qualified. Container files such as VHD or DMG are read as plain bytes, not unpacked.
 
 ## ⚙️ How it works
 
-RecoverPy operates directly on the raw byte stream of a block device.
+The source is opened read-only. The scanner streams it in bounded chunks with an overlap, so a match spanning two chunks is never missed, and records the exact byte offset of every match. Results are kept in a bounded memory budget: a scan can be paused, stopped, and resumed on large sources.
 
-The selected partition is opened in read-only mode and scanned sequentially using fixed-size chunks. The scanner processes the stream incrementally, keeping a small overlap between chunks to ensure that matches spanning chunk boundaries are not missed.
-
-Pattern matching is performed at the byte level. For every match, RecoverPy records the exact absolute offset within the device. This offset becomes the reference point for block inspection and navigation.
-
-Block reads are performed using explicit offsets rather than relying on filesystem abstractions. This allows precise access to adjacent blocks without loading large portions of the device into memory.
-
-The entire scan is streaming-based and memory-bounded: RecoverPy never loads the full partition into memory.
-
----
+Inspection reads blocks at explicit offsets from the same opened handle. The identity and size of the source are checked again while you work: if the device is unplugged or replaced, the session stops instead of reading something else.
 
 ## ⚠️ Limitations
 
-RecoverPy works on raw data. It does not reconstruct files automatically or infer file boundaries.
-
-Results may be partial or fragmented. If the underlying blocks have already been overwritten, recovery is not possible.
-
-Accessing block devices typically requires sudo. To reduce the risk of further overwriting, avoid writing to the target partition during recovery and unmount it when possible.
-
----
+* Deleted is not erased, but **overwritten, trimmed (SSD TRIM) or securely erased data is gone**.
+* Fragmented files appear as separate pieces; compressed or encrypted files do not contain your text as-is.
+* Encrypted storage (BitLocker, FileVault, LUKS, Apple T2/Apple silicon internal disks) shows ciphertext unless the OS exposes an unlocked view. Recovering the internal disk of a modern Mac is not promised.
+* Untested on Windows ARM64 and Intel Macs.
 
 ## 🤝 Contributing
 
-If you run into a bug or think something could be improved, feel free to open an issue. And if you’d like to work on it yourself, pull requests are always appreciated.
-
----
+If you run into a bug or think something could be improved, feel free to open an issue. And if you'd like to work on it yourself, pull requests are always appreciated.
 
 ## 🛠 Development
 
-Project structure:
-
 * `recoverpy/ui/` — Textual interface
+* `recoverpy/lib/application/` — controller shared by every platform
 * `recoverpy/lib/search/` — streaming search engine
-* `recoverpy/lib/storage/` — block and device access
-* `recoverpy/lib/text/` — decoding utilities
-* `tests/` — unit and integration tests
-
-### Setup
+* `recoverpy/lib/storage/`, `recoverpy/lib/export/` — sources, sessions, safe saves
+* `recoverpy/lib/platforms/` — Linux, Windows and macOS adapters
+* `tests/` — unit, contract, UI and native tests
 
 ```bash
 uv sync --dev
-```
-
-### Run locally
-
-```bash
-sudo uv run recoverpy
-```
-
-### Run tests
-
-```bash
 uv run pytest -q
+uv run recoverpy --source some.img
+python scripts/qualification/architecture_guard_v3.py .
 ```
