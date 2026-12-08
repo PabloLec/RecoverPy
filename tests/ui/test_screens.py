@@ -1,0 +1,313 @@
+"""UI checklist of the reference (§20.4, §20.7): keys, paste, literal labels,
+terminal sizes, selection edits, save retry, destination picker, quit while
+scanning. Real temporary images, real controller, no mock of the engine."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from textual import events
+from textual.widgets import Button, DirectoryTree, Input, Label, TextArea
+
+from recoverpy.lib.application.controller import Controller
+from recoverpy.lib.application.models import SourcePhase
+from recoverpy.lib.export.models import SaveKind
+from recoverpy.lib.export.service import ExportService
+from recoverpy.lib.platforms.image import ImageBackend
+from recoverpy.lib.platforms.posix import PosixDestination
+from recoverpy.lib.storage.models import DiscoveryReport, MountState, SourceKind
+from recoverpy.lib.storage.service import StorageService
+from recoverpy.ui.app import RecoverpyApp
+from recoverpy.ui.screens.modal import ConfirmModal
+from recoverpy.ui.screens.screen_path_picker import PathPickerScreen, candidate_places
+from recoverpy.ui.screens.screen_save import SaveScreen
+from recoverpy.ui.screens.screen_search import SearchScreen
+from recoverpy.ui.widgets.source_list import SourceList
+from tests.ui.support import (
+    BLOCK,
+    NEEDLE,
+    choose_folder,
+    make_app,
+    make_image,
+    open_first_result,
+    start_search,
+    until,
+)
+
+
+def _start_button(app: RecoverpyApp) -> Button:
+    return app.screen.query_one("#start-search-button", Button)
+
+
+@pytest.mark.asyncio
+async def test_pasted_lines_are_all_kept_and_question_mark_stays_typable(tmp_path):
+    # V8-A13: a single-line Input kept only "alpha". Paste goes through the App.
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        query = app.screen.query_one("#search-input", TextArea)
+        query.focus()
+        app.post_message(events.Paste("alpha\nbeta\r\ngamma"))
+        await until(pilot, lambda: "gamma" in query.text)
+        assert query.text.splitlines() == ["alpha", "beta", "gamma"]
+        await pilot.press("question_mark")
+        await pilot.pause()
+        assert query.text.endswith("?")
+        assert app.screen.name == "params"  # no help modal stole the key
+
+
+@pytest.mark.asyncio
+async def test_start_needs_both_a_query_and_a_source(tmp_path):
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        query = app.screen.query_one("#search-input", TextArea)
+        image = app.screen.query_one("#image-path-input", Input)
+        assert _start_button(app).disabled
+        query.load_text("   \n  ")
+        await pilot.pause()
+        image.value = str(make_image(tmp_path))
+        await pilot.pause()
+        assert _start_button(app).disabled  # whitespace is not a query
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert app.screen.name == "params"
+        query.load_text("Lorem")
+        await pilot.pause()
+        assert not _start_button(app).disabled
+        image.value = ""
+        await pilot.pause()
+        assert _start_button(app).disabled
+
+
+@pytest.mark.asyncio
+async def test_tab_and_shift_tab_move_the_focus(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        query = app.screen.query_one("#search-input", TextArea)
+        assert app.focused is query
+        await until(pilot, lambda: app.controller.poll().discovery is not None)
+        await pilot.pause()
+        await pilot.press("tab")
+        assert app.focused is not query
+        await pilot.press("shift+tab")
+        assert app.focused is query
+
+
+@pytest.mark.parametrize("size", [(40, 12), (80, 24)])
+@pytest.mark.asyncio
+async def test_small_terminals_keep_the_whole_route_usable(tmp_path, size):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=size) as pilot:
+        search = await start_search(pilot)
+        assert search._run.counters.admitted == 1
+        result = await open_first_result(pilot)
+        await pilot.press("a")
+        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        assert result._block_index == 3
+        await pilot.resize_terminal(120, 40)
+        await pilot.resize_terminal(*size)
+        await pilot.press("b")
+        await until(pilot, lambda: isinstance(app.screen, SearchScreen))
+
+
+def _devices_controller(labels: list[tuple[str, str | None]]) -> Controller:
+    """Discovery returning devices with untrusted names and mount points."""
+
+    class Devices(ImageBackend):
+        name = "devices"
+
+        def discover(self, generation):
+            base = self.describe("/dev/null", generation)
+            sources = tuple(
+                replace(
+                    base,
+                    backend=self.name,
+                    kind=SourceKind.PARTITION,
+                    label=label,
+                    source_id=f"d-{generation}-{index}",
+                    mount_state=MountState.MOUNTED if mount else MountState.UNMOUNTED,
+                    mount_points=(mount,) if mount else (),
+                )
+                for index, (label, mount) in enumerate(labels)
+            )
+            return DiscoveryReport(generation, sources)
+
+    return Controller(
+        StorageService({"devices": Devices()}), export=ExportService(PosixDestination())
+    )
+
+
+@pytest.mark.asyncio
+async def test_device_names_get_opaque_ids_and_are_rendered_literally():
+    # V8-A6/A7: "dm-0" and "dm0" collided, digits and accents broke the ids,
+    # markup in a mount point was interpreted, escapes reached the screen.
+    labels = [
+        ("dm-0", None),
+        ("dm0", None),
+        ("1disk", None),
+        ("é", None),
+        ("same", None),
+        ("same", None),
+        ("[bold]x[/]", "/mnt/[/]\x1b[2J"),
+        ("evil\u202e", None),
+    ]
+    app = RecoverpyApp(_devices_controller(labels))
+    async with app.run_test(size=(120, 40)) as pilot:
+        listed = app.screen.query_one(SourceList)
+        await until(pilot, lambda: len(listed.children) == len(labels))
+        ids = [item.id for item in listed.children]
+        assert len(set(ids)) == len(labels)
+        assert all(item_id and item_id.isascii() for item_id in ids)
+        rows = [str(row.render()) for row in listed.query(Label)]
+        assert any("[bold]x[/]" in row for row in rows)
+        assert any("/mnt/[/]\\x1b[2J" in row for row in rows)
+        assert all("\x1b" not in row and "\u202e" not in row for row in rows)
+        listed.index = 1
+        await pilot.pause()
+        assert app.screen.query_one(SourceList).selected().label == "dm0"
+
+
+@pytest.mark.asyncio
+async def test_a_block_of_nul_bytes_can_be_added_and_saved_exactly(tmp_path):
+    image = make_image(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    app = make_app(image)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        result = await open_first_result(pilot)
+        await pilot.press("left")
+        await until(pilot, lambda: result._preview is not None and result._block_index == 2)
+        assert not result.query_one("#add-block-button", Button).disabled
+        await pilot.press("a")
+        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        await pilot.press("s")
+        await until(pilot, lambda: isinstance(app.screen, SaveScreen))
+        await choose_folder(pilot, out)
+        await pilot.click("#format-binary")
+        await pilot.press("s")
+        await until(pilot, lambda: app.screen.name == "save-modal")
+    (saved,) = out.iterdir()
+    assert saved.read_bytes() == b"\x00" * BLOCK
+
+
+@pytest.mark.asyncio
+async def test_result_shows_offsets_and_a_block_can_be_removed(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        result = await open_first_result(pilot)
+        subtitle = str(result.query_one("#block-card").border_subtitle)
+        assert f"offset {3 * BLOCK:,} (0x{3 * BLOCK:x})" in subtitle
+        assert f"match at offset {3 * BLOCK + 10:,}" in subtitle
+        await pilot.press("a")
+        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        assert "Remove" in str(result.query_one("#add-block-button", Button).label)
+        await pilot.press("a")
+        await until(pilot, lambda: app.controller.selection.summary().count == 0)
+
+
+@pytest.mark.asyncio
+async def test_a_new_search_can_discard_the_unsaved_selection_after_confirming(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        await open_first_result(pilot)
+        await pilot.press("a")
+        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        first = app.controller.selection.blocks()[0].session_id
+        await pilot.press("b")
+        await until(pilot, lambda: isinstance(app.screen, SearchScreen))
+        await pilot.press("b")
+        await until(pilot, lambda: app.controller.poll().phase is SourcePhase.EMPTY)
+        await start_search(pilot)
+        await open_first_result(pilot)
+        await pilot.press("a")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.controller.selection.blocks()[0].session_id == first  # kept
+        await pilot.press("a")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.click("#confirm-button")
+        await until(
+            pilot, lambda: app.controller.selection.blocks()[0].session_id != first
+        )
+        assert app.controller.selection.summary().count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_save_keeps_the_selection_and_can_be_retried(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        await open_first_result(pilot)
+        await pilot.press("a")
+        await pilot.press("s")
+        await until(pilot, lambda: isinstance(app.screen, SaveScreen))
+        await choose_folder(pilot, tmp_path / "missing")
+        await pilot.press("s")
+        await until(pilot, lambda: app.screen.name == "save-error-modal")
+        outcome = app.controller.poll().save_outcome
+        assert outcome is not None and outcome.kind is SaveKind.NOT_CREATED
+        assert app.controller.selection.summary().count == 1
+        await pilot.click("#ok-button")
+        await until(pilot, lambda: isinstance(app.screen, SaveScreen))
+        await choose_folder(pilot, out)
+        await pilot.press("s")
+        await until(pilot, lambda: app.screen.name == "save-modal")
+    assert NEEDLE in next(out.iterdir()).read_bytes()
+
+
+@pytest.mark.asyncio
+async def test_destination_picker_reaches_any_folder_typed_or_above_home(tmp_path):
+    usb = tmp_path / "media" / "usb stick é"
+    usb.mkdir(parents=True)
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        picked: list[str | None] = []
+        await app.push_screen(PathPickerScreen("directory", str(tmp_path)), picked.append)
+        picker = app.screen
+        field = picker.query_one("#path-input", Input)
+        field.value = str(usb)
+        await picker.query_one("#path-input", Input).action_submit()
+        await until(pilot, lambda: str(picker.query_one(DirectoryTree).path) == str(usb))
+        picker.query_one(DirectoryTree).focus()
+        await pilot.press("backspace")
+        await until(pilot, lambda: Path(picker.query_one(DirectoryTree).path) == usb.parent)
+        await pilot.click("#confirm-button")
+        await until(pilot, lambda: picked != [])
+    assert picked == [str(usb.parent)]
+
+
+def test_places_offer_the_root_and_mount_folders_beyond_home():
+    linux = candidate_places("linux", "/home/me", "me")
+    assert linux[:2] == ["/home/me", "/"]
+    assert "/run/media/me" in linux and "/media" in linux and "/mnt" in linux
+    assert "/Volumes" in candidate_places("darwin", "/Users/me", "me")
+    assert candidate_places("win32", "C:\\Users\\me", None)[0] == "C:\\Users\\me"
+
+
+@pytest.mark.asyncio
+async def test_quit_during_a_scan_stops_it_and_waits_for_the_worker(tmp_path):
+    image = tmp_path / "large.img"
+    with image.open("wb") as handle:
+        handle.truncate(4 << 30)  # sparse: the scan outlives the key press
+    before = image.stat()
+    app = make_app(image)
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.screen.query_one("#search-input", TextArea).load_text("needle")
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        await until(pilot, lambda: isinstance(app.screen, SearchScreen))
+        screen = app.screen
+        await until(pilot, lambda: screen._run is not None)
+        assert not screen._run.state.terminal
+        await pilot.press("ctrl+q")
+        await until(pilot, lambda: app.controller.idle, timeout=30)
+    assert app.return_code in (None, 0)
+    after = image.stat()
+    assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
