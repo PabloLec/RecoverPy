@@ -153,6 +153,43 @@ jobs:
   # hdiutil, VHD): a 64 MiB GPT disk and a sparse disk of more than 8 GiB. The
   # attached device is attested to be that file before any open, and no other
   # device of the runner is ever opened (gates G3-G5).
+  # Diagnostic only (reference §11.5): time, CPU, peak RSS, read syscalls and
+  # preview latency of v3, and of the v2 baseline on Linux, on the same
+  # synthetic images. Timings never gate; a crash or a wrong state does.
+  performance:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-24.04, windows-2025, macos-15 ]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # the v2 base is extracted with git archive
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          save-cache: false
+
+      - name: Install dependencies
+        run: uv sync --locked --no-build
+
+      - name: Measure the search
+        run: uv run --no-sync python scripts/qualification/perf_bench.py --mib 256 --repeat 3 --markdown "${{ runner.temp }}/perf.md"
+        shell: bash
+
+      - name: Publish the table
+        if: always()
+        run: cat "${{ runner.temp }}/perf.md" >> "$GITHUB_STEP_SUMMARY" || true
+        shell: bash
+
   native-raw:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
