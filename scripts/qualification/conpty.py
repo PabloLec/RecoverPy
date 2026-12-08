@@ -17,6 +17,7 @@ from ctypes import wintypes
 from terminals import Terminal, TerminalError
 
 EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+STARTF_USESTDHANDLES = 0x00000100
 PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
 INFINITE = 0xFFFFFFFF
 STILL_ACTIVE = 259
@@ -126,6 +127,9 @@ class ConPtyTerminal(Terminal):
         ), "UpdateProcThreadAttribute")
         startup = STARTUPINFOEXW()
         startup.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
+        # Null standard handles: the child gets the pseudo console's own,
+        # instead of inheriting this process's (pipes on a CI runner).
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES
         startup.lpAttributeList = ctypes.cast(self._attributes, ctypes.c_void_p)
         process = PROCESS_INFORMATION()
         buffer = ctypes.create_unicode_buffer(command_line)

@@ -21,7 +21,7 @@ class PosixTerminal(Terminal):
         self._master, self._slave = os.openpty()
         columns, rows = size
         fcntl.ioctl(self._slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
-        self._initial_modes = termios.tcgetattr(self._slave)
+        self._initial_modes = self._modes()
 
         def take_controlling_terminal() -> None:
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
@@ -45,8 +45,16 @@ class PosixTerminal(Terminal):
                 return
             self._received(data)
 
+    def _modes(self) -> list[object]:
+        # Through the master side: macOS revokes the slave side once the
+        # process that controlled it has exited.
+        return termios.tcgetattr(self._master)
+
+    def modes_changed(self) -> bool:
+        return self._modes() != self._initial_modes
+
     def modes_restored(self) -> bool:
-        return termios.tcgetattr(self._slave) == self._initial_modes
+        return self._modes() == self._initial_modes
 
     def write(self, data: bytes) -> None:
         os.write(self._master, data)

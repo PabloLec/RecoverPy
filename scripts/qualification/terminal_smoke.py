@@ -51,6 +51,9 @@ def run(image: Path) -> None:
     try:
         terminal.wait_for_text("Start search", STEP_TIMEOUT)
         check(True, "first screen drawn in a real terminal")
+        changed = terminal.modes_changed()
+        if changed is not None:
+            check(changed, "terminal switched to the application's modes")
         terminal.type(MARKER)
         terminal.type("\x13")  # Ctrl+S
         terminal.wait_for_text("Search completed", STEP_TIMEOUT)

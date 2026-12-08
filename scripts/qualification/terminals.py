@@ -74,6 +74,11 @@ class Terminal(ABC):
             time.sleep(0.05)
         return code
 
+    def modes_changed(self) -> bool | None:
+        """Has the application changed the terminal modes (raw input)? None
+        where the terminal has no such modes."""
+        return None
+
     def modes_restored(self) -> bool | None:
         """Are the terminal modes back to their initial state? None where
         the terminal has no such modes."""
