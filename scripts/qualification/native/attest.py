@@ -87,16 +87,17 @@ def mac_attestation(attachment: object, info: object, fixture: Path) -> str:
 
 
 # ----------------------------------------------------------------- Windows
-def win_attestation(report: object, fixture: Path, size: int) -> int:
+def win_attestation(report: object, fixture: Path, size: int, partition_style: str) -> int:
     """The disk number of the VHD backed by `fixture`, attached read-only,
-    neither boot nor system, of the expected size and partitioned GPT."""
+    neither boot nor system, of the expected size and partition style
+    (`GPT`, or `RAW` for a disk without a partition table)."""
     report = mapping(report, "report")
     check(path_match(report.get("image_path"), fixture), "wrong VHD backing path")
     check(report.get("attached") is True, "not attached")
     check(report.get("is_boot") is False and report.get("is_system") is False
           and report.get("is_read_only") is True, "unsafe disk flags")
     check(type(report.get("size")) is int and report["size"] == size, "wrong virtual size")
-    check(report.get("partition_style") == "GPT", "GPT fixture not recognized")
+    check(report.get("partition_style") == partition_style, "unexpected partition style")
     number = report.get("disk_number")
     if type(number) is not int or not 0 <= number < 0xFFFFFFFF:
         raise AttachmentError("bad disk number")

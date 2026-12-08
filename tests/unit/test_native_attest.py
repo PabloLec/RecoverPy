@@ -63,7 +63,7 @@ def test_hdiutil_info_must_confirm_the_same_disk(fixture, info):
 
 # ----------------------------------------------------------------- Windows
 def test_the_attached_vhd_is_attested(fixture):
-    assert win_attestation(vhd_report(fixture), fixture, SIZE) == 27
+    assert win_attestation(vhd_report(fixture), fixture, SIZE, "GPT") == 27
 
 
 @pytest.mark.parametrize("field", [
@@ -73,7 +73,7 @@ def test_the_attached_vhd_is_attested(fixture):
 @pytest.mark.parametrize("value", [None, [], {}, "false", "true", "27", -1, 1 << 64])
 def test_a_malformed_vhd_field_is_refused(fixture, field, value):
     with pytest.raises(AttachmentError):
-        win_attestation(vhd_report(fixture, **{field: value}), fixture, SIZE)
+        win_attestation(vhd_report(fixture, **{field: value}), fixture, SIZE, "GPT")
 
 
 @pytest.mark.parametrize("field", [
@@ -83,4 +83,14 @@ def test_an_unsafe_vhd_state_is_refused(fixture, field):
     flipped = vhd_report(fixture)
     flipped[field] = not flipped[field]
     with pytest.raises(AttachmentError):
-        win_attestation(flipped, fixture, SIZE)
+        win_attestation(flipped, fixture, SIZE, "GPT")
+
+
+def test_a_disk_without_partition_table_is_attested_as_raw(fixture):
+    assert win_attestation(vhd_report(fixture, partition_style="RAW"), fixture, SIZE, "RAW") == 27
+
+
+@pytest.mark.parametrize(("reported", "expected"), [("RAW", "GPT"), ("GPT", "RAW"), ("MBR", "GPT")])
+def test_an_unexpected_partition_style_is_refused(fixture, reported, expected):
+    with pytest.raises(AttachmentError):
+        win_attestation(vhd_report(fixture, partition_style=reported), fixture, SIZE, expected)

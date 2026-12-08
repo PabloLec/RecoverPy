@@ -8,14 +8,17 @@ the sources designating the attested fixture.
 from __future__ import annotations
 
 import hashlib
+import random
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from typing import Protocol
 
 sys.path.insert(0, str(Path(__file__).parents[1]))  # driver.py, image_route.py
 
+import large_fixtures
 from driver import AppDriver, expect
 from image_route import BLOCK, MarkedImage, check_image_route
 
@@ -57,20 +60,60 @@ def fixture_disk(name: str) -> Match:
     return windows_disk(name) if sys.platform == "win32" else device_node(name)
 
 
+class DiskContent(Protocol):
+    """What an attached fixture disk must read as."""
+
+    @property
+    def size(self) -> int: ...
+
+    @property
+    def query(self) -> str: ...
+
+    @property
+    def query_offsets(self) -> list[int]: ...
+
+    def expected(self, offset: int, length: int) -> bytes: ...
+
+
 @dataclass(frozen=True)
 class Fixture:
-    """The synthetic disk image and where its markers were written."""
+    """The 64 MiB GPT disk image, small enough to compare byte for byte."""
 
     path: Path
     markers: dict[str, int]
+    query: str = MARKER
 
     @cached_property
     def data(self) -> bytes:
         return self.path.read_bytes()
 
     @property
-    def marker_offsets(self) -> list[int]:
+    def size(self) -> int:
+        return len(self.data)
+
+    @property
+    def query_offsets(self) -> list[int]:
         return sorted(offset for name, offset in self.markers.items() if MARKER in name)
+
+    def expected(self, offset: int, length: int) -> bytes:
+        return self.data[offset : offset + length]
+
+
+@dataclass(frozen=True)
+class LargeFixture:
+    """A disk of more than 8 GiB, known only by its markers (zeros elsewhere)."""
+
+    path: Path
+    size: int
+    markers: tuple[large_fixtures.Marker, ...]
+    query: str = large_fixtures.TEXT_MARKER.decode()
+
+    @property
+    def query_offsets(self) -> list[int]:
+        return [large_fixtures.TEXT_MARKER_OFFSET]
+
+    def expected(self, offset: int, length: int) -> bytes:
+        return large_fixtures.expected(self.markers, self.size, offset, length)
 
 
 @dataclass(frozen=True)
@@ -93,7 +136,19 @@ def qualify_device(platform: str, attached: AttachedFixture, work: Path) -> dict
         return {
             "disk": check_whole_view(app, disk, expected),
             "partition": check_whole_view(app, partition, expected[RAW_PARTITION]),
-            "search_and_save": check_search_and_save(app, disk, attached.fixture, work),
+            "search_and_save": check_search_and_save(app, disk, attached.fixture, work / "saved"),
+        }
+
+
+def qualify_large_device(
+    platform: str, disk_name: str, fixture: LargeFixture, logical_sector: int, work: Path
+) -> dict[str, object]:
+    """Read beyond 2**32 bytes on a large attached disk, then search and save there."""
+    with AppDriver.for_platform(platform) as app:
+        disk = app.source(fixture_disk(disk_name), "large fixture disk")
+        return {
+            "disk": check_sampled_view(app, disk, fixture, logical_sector),
+            "search_and_save": check_search_and_save(app, disk, fixture, work / "saved-large"),
         }
 
 
@@ -121,6 +176,32 @@ def check_whole_view(app: AppDriver, descriptor: SourceDescriptor, expected: byt
         }
 
 
+def check_sampled_view(
+    app: AppDriver, descriptor: SourceDescriptor, fixture: LargeFixture, logical_sector: int
+) -> dict[str, object]:
+    """Unaligned reads across every marker, random samples, the last sector
+    and the end of media of a disk too large to read whole."""
+    with app.direct_reader(descriptor) as source:
+        info = source.info
+        expect(info.raw, "not opened as a raw source")
+        expect(info.size == fixture.size, f"size {info.size}, expected {fixture.size}")
+        expect(info.logical_sector_size == logical_sector, f"logical sector {info.logical_sector_size}")
+        reads = [(max(0, mark.offset - 99), len(mark.data) + 199) for mark in fixture.markers]
+        draw = random.Random(20261208)
+        reads += [(draw.randrange(fixture.size), draw.randrange(1, 65536)) for _ in range(300)]
+        reads = [(offset, min(length, fixture.size - offset)) for offset, length in reads]
+        for offset, length in reads:
+            got = source.read_exact(offset, length)
+            expect(got == fixture.expected(offset, length), f"bytes differ in [{offset}, +{length})")
+        last = info.size - logical_sector
+        expect(source.read_exact(last, logical_sector) == fixture.expected(last, logical_sector),
+               "last sector")
+        expect_refused_past_end(lambda: source.read_exact(info.size - 3, 100))
+        expect(source.check_health().value == "valid", "health after reads")
+        return {"kind": info.kind.value, "size": info.size, "logical_sector": logical_sector,
+                "reads_compared": len(reads) + 1}
+
+
 def expect_refused_past_end(read: Callable[[], bytes]) -> None:
     try:
         read()
@@ -131,7 +212,7 @@ def expect_refused_past_end(read: Callable[[], bytes]) -> None:
 
 
 def check_search_and_save(
-    app: AppDriver, disk: SourceDescriptor, fixture: Fixture, work: Path
+    app: AppDriver, disk: SourceDescriptor, fixture: DiskContent, folder: Path
 ) -> dict[str, object]:
     """Find every marker, then save a block next to the fixture file.
 
@@ -141,13 +222,12 @@ def check_search_and_save(
     exact bytes are written.
     """
     app.open(disk)
-    hits = app.search(MARKER)
-    expect([hit.offset for hit in hits] == fixture.marker_offsets, f"hits at {[h.offset for h in hits]}")
+    hits = app.search(fixture.query, timeout=900)
+    expect([hit.offset for hit in hits] == fixture.query_offsets, f"hits at {[h.offset for h in hits]}")
     block = app.preview(hits[-1])
     start = hits[-1].block_index * len(block)
-    expect(block == fixture.data[start : start + len(block)], "preview bytes")
+    expect(block == fixture.expected(start, len(block)), "preview bytes")
     app.select()
-    folder = work / "saved"
     folder.mkdir()
     first = app.save(folder)
     expect(first.kind is SaveKind.NOT_CREATED, f"destination proven distinct: {first.kind}")

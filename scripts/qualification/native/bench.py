@@ -3,12 +3,17 @@
     sudo python bench.py qualify        # Linux, macOS
     python bench.py qualify             # Windows, elevated runner token
 
-`qualify` creates a fresh synthetic disk image (no device or image path is
-ever accepted), attaches it read-only with the OS tool, attests that the
+`qualify` creates fresh synthetic disks (no device or image path is ever
+accepted), attaches each read-only with the OS tool, attests that the
 attached device is backed by that very file, runs the scenarios of
-`scenarios.py` on it as the administrator and then as an ordinary account,
-and detaches the attested device. The fixture files must be unchanged at
-the end. The OS tools are test tooling only: RecoverPy itself never runs a
+`scenarios.py` on it and detaches the attested device:
+
+- a 64 MiB GPT disk, read whole as a disk and as a partition by the
+  administrator, then refused to an ordinary account;
+- a disk of more than 8 GiB, read across the 2**31 and 2**32 byte limits
+  and up to its last sector (4096-byte sectors on Linux).
+
+The fixture files must be unchanged at the end. The OS tools are test tooling only: RecoverPy itself never runs a
 command.
 
 The report goes to stdout and to `$RUNNER_TEMP/recoverpy-native-report.json`.
@@ -32,18 +37,23 @@ import tempfile
 import time
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 from attest import mac_attestation, path_match, win_attestation
+from large_fixtures import Marker
 from scenarios import (
     AttachedFixture,
     Fixture,
+    LargeFixture,
+    Match,
     check_refused,
     check_user_image,
     device_node,
     qualify_device,
+    qualify_large_device,
     windows_partition,
 )
 
@@ -105,16 +115,15 @@ def attest_loop(device: str, image: Path) -> None:
 
 
 @contextmanager
-def attached_loop(fixture: Fixture) -> Generator[AttachedFixture]:
+def attached_loop(image: Path, sector: int) -> Generator[str]:
     reply = tool("losetup", "--find", "--show", "--read-only", "--partscan",
-                 "--sector-size", "512", fixture.path)
+                 "--sector-size", sector, image)
     device = reply.decode("ascii").strip()
     try:
-        attest_loop(device, fixture.path)
-        wait_for_node(device + "p2")
-        yield AttachedFixture(fixture, device, device_node(device + "p2"))
+        attest_loop(device, image)
+        yield device
     finally:
-        attest_loop(device, fixture.path)  # never detach a device we did not attach
+        attest_loop(device, image)  # never detach a device we did not attach
         tool("losetup", "--detach", device)
 
 
@@ -128,42 +137,60 @@ def attested_whole_disk(attachment: object, image: Path) -> str:
 
 
 @contextmanager
-def attached_disk_image(fixture: Fixture) -> Generator[AttachedFixture]:
+def attached_disk_image(image: Path) -> Generator[str]:
     reply = tool(HDIUTIL, "attach", "-readonly", "-nomount", "-plist",
-                 "-imagekey", "diskimage-class=CRawDiskImage", fixture.path)
+                 "-imagekey", "diskimage-class=CRawDiskImage", image)
     attachment = plistlib.loads(reply)
     try:
-        whole = attested_whole_disk(attachment, fixture.path)
-        raw = "/dev/r" + Path(whole).name
+        raw = "/dev/r" + Path(attested_whole_disk(attachment, image)).name
         require(stat.S_ISCHR(os.stat(raw, follow_symlinks=False).st_mode), "not a raw node")
-        wait_for_node(whole + "s2")
-        yield AttachedFixture(fixture, raw, device_node(raw + "s2"))
+        yield raw
     finally:
-        tool(HDIUTIL, "detach", attested_whole_disk(attachment, fixture.path))
+        tool(HDIUTIL, "detach", attested_whole_disk(attachment, image))
 
 
 # ----------------------------------------------------------------- Windows
 @contextmanager
-def attached_vhd(fixture: Fixture) -> Generator[AttachedFixture]:
-    vhd = fixture.path.with_name(VHD_NAME)
+def attached_vhd(vhd: Path, size: int, partition_style: str) -> Generator[str]:
     reply = powershell("attach-vhd.ps1", "-Image", vhd)
     try:
-        number = win_attestation(json.loads(reply.decode("utf-8-sig")), vhd, len(fixture.data))
-        disk = f"PhysicalDrive{number}"
-        yield AttachedFixture(fixture, disk, windows_partition(disk, 2))
+        report = json.loads(reply.decode("utf-8-sig"))
+        yield f"PhysicalDrive{win_attestation(report, vhd, size, partition_style)}"
     finally:
         powershell("detach-vhd.ps1", "-Image", vhd)
 
 
-def attached(fixture: Fixture) -> AbstractContextManager[AttachedFixture]:
-    """Attach `fixture` with the tool of this OS, for the `with` block only."""
+# ------------------------------------------------------------ per platform
+@dataclass(frozen=True)
+class DiskToAttach:
+    """A fixture disk: the file the OS attaches and what the disk must be."""
+
+    image: Path  # raw image on Linux and macOS
+    vhd: Path  # the same disk as a VHD, for Windows
+    size: int
+    partitioned: bool
+    linux_sector: int = 512
+
+
+def attached(disk: DiskToAttach) -> AbstractContextManager[str]:
+    """Attach `disk` read-only with the tool of this OS for the `with` block;
+    yield its name as the device list shows it."""
     if sys.platform.startswith("linux"):
-        return attached_loop(fixture)
+        return attached_loop(disk.image, disk.linux_sector)
     if sys.platform == "darwin":
-        return attached_disk_image(fixture)
+        return attached_disk_image(disk.image)
     if sys.platform == "win32":
-        return attached_vhd(fixture)
+        return attached_vhd(disk.vhd, disk.size, "GPT" if disk.partitioned else "RAW")
     raise BenchError(f"unsupported platform {sys.platform}")
+
+
+def second_partition(disk_name: str) -> Match:
+    """The raw partition of the GPT fixture, once the OS has listed it."""
+    if sys.platform == "win32":
+        return windows_partition(disk_name, 2)
+    node = disk_name + ("p2" if sys.platform.startswith("linux") else "s2")
+    wait_for_node(node)
+    return device_node(node)
 
 
 # ---------------------------------------------------------- ordinary account
@@ -232,29 +259,64 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def create_fixtures(work: Path) -> tuple[Fixture, dict[Path, str]]:
-    """Generate the fixtures; return the disk image and every file's digest."""
+def unchanged(digests: dict[Path, str]) -> bool:
+    return all(digest(path) == value for path, value in digests.items())
+
+
+def create_fixture(work: Path) -> tuple[DiskToAttach, Fixture, dict[Path, str]]:
+    """The 64 MiB GPT disk, as an image and a VHD, and every file's digest."""
     folder = work / "fixtures"
     manifest = json.loads(tool(sys.executable, HERE / "generate_native_fixture.py", folder))
     digests = {folder / name: entry["sha256"] for name, entry in manifest.items()}
-    return Fixture(folder / FIXTURE_NAME, manifest[FIXTURE_NAME]["markers"]), digests
+    fixture = Fixture(folder / FIXTURE_NAME, manifest[FIXTURE_NAME]["markers"])
+    disk = DiskToAttach(fixture.path, folder / VHD_NAME, fixture.size, partitioned=True)
+    return disk, fixture, digests
+
+
+def create_large_fixture(work: Path) -> tuple[DiskToAttach, LargeFixture]:
+    """A disk of more than 8 GiB: a sparse raw image, or a dynamic VHD on Windows."""
+    kind = "vhd" if sys.platform == "win32" else "sparse"
+    manifest = json.loads(tool(sys.executable, HERE / "large_fixtures.py", kind, work / "large"))
+    path, size = Path(manifest["path"]), manifest["size"]
+    markers = tuple(Marker(offset, bytes.fromhex(data)) for offset, data in manifest["markers"])
+    # 4096-byte logical sectors on Linux, to cover a geometry other than 512.
+    disk = DiskToAttach(path, path, size, partitioned=False, linux_sector=4096)
+    return disk, LargeFixture(path, size, markers)
+
+
+def logical_sector(disk: DiskToAttach) -> int:
+    return disk.linux_sector if sys.platform.startswith("linux") else 512
 
 
 def qualify_attached_fixture(work: Path) -> dict[str, object]:
-    require_privileges()
-    fixture, digests = create_fixtures(work)
-    with attached(fixture) as target:
+    """The GPT fixture: whole disk and partition as the administrator, then
+    what an ordinary account may do."""
+    disk, fixture, digests = create_fixture(work)
+    with attached(disk) as disk_name:
+        target = AttachedFixture(fixture, disk_name, second_partition(disk_name))
         administrator = qualify_device(sys.platform, target, work)
-        ordinary = as_ordinary_user(target.disk_name)
+        ordinary = as_ordinary_user(disk_name)
     require(ordinary.get("status") == "PASS", f"ordinary user: {ordinary.get('error')}")
-    require(all(digest(path) == value for path, value in digests.items()), "a fixture file changed")
+    require(unchanged(digests), "a fixture file changed")
     return {
-        "disk": target.disk_name,
+        "disk": disk_name,
         "administrator": administrator,
         "ordinary_user": ordinary,
         "detached": True,
         "fixtures_unchanged": True,
     }
+
+
+def qualify_large_fixture(work: Path) -> dict[str, object]:
+    """Offsets beyond 2**32 on a disk of more than 8 GiB."""
+    disk, fixture = create_large_fixture(work)
+    digests = {disk.image: digest(disk.image)}
+    with attached(disk) as disk_name:
+        report = qualify_large_device(
+            sys.platform, disk_name, fixture, logical_sector(disk), work
+        )
+    require(unchanged(digests), "the large fixture changed")
+    return {"disk": disk_name, **report, "detached": True, "fixture_unchanged": True}
 
 
 def qualify() -> int:
@@ -263,7 +325,9 @@ def qualify() -> int:
     work = Path(tempfile.mkdtemp(prefix="recoverpy-native-", dir=runner_temp))
     report: dict[str, object] = environment()
     try:
+        require_privileges()
         report.update(qualify_attached_fixture(work))
+        report["large_disk"] = qualify_large_fixture(work)
         report["status"] = "PASS"
     except Exception as error:  # noqa: BLE001 - every failure is reported
         report["status"] = "FAIL"
