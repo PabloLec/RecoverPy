@@ -6,6 +6,7 @@ from recoverpy.lib.search.models import Hit, ScanSettings
 from recoverpy.lib.search.query import SearchQuery, parse_query
 from recoverpy.lib.search.scanner import scan_grouped
 from recoverpy.lib.storage.errors import StorageError
+from recoverpy.lib.storage.geometry import MAX_LOGICAL_READ
 
 
 def oracle(data, needle, block, before, after, cap, lines=()):
@@ -166,3 +167,20 @@ def test_checkpoint_can_stop_between_windows():
     )
     with pytest.raises(Stop):
         list(gen)
+
+
+def test_a_scan_window_above_the_read_budget_is_refused_before_its_io():
+    # Proximity groups of 8 blocks of 4 MiB need more than 64 MiB at once
+    # from the second chunk on.
+    calls = []
+
+    def read(offset, length):
+        if length > MAX_LOGICAL_READ:
+            raise AssertionError(f"read of {length} bytes requested")
+        calls.append((offset, length))
+        return bytes(length)
+
+    with pytest.raises(StorageError) as info:
+        list(scan_grouped(read, 1 << 30, parse_query("first\nsecond"), 4 << 20, ScanSettings(),
+                          checkpoint=lambda: None, commit=lambda end: None))
+    assert info.value.detail == "scan window budget" and calls  # refused mid-scan

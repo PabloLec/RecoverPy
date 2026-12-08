@@ -185,3 +185,57 @@ def test_retry_grows_only_on_size_codes():
         assert caught.value.winerror == code
     with pytest.raises(Malformed):
         wire.retry(lambda _n: (_ for _ in ()).throw(NativeError(122, "x")), cap=16384)
+
+
+# One targeted defect per case, applied to a reply that decodes (§28.2 W).
+def _gpt_with(**changes):
+    out = bytearray(_gpt())
+    second = 48 + 144
+    if "guid" in changes:
+        out[second + 48 : second + 64] = UUID(int=changes["guid"]).bytes_le
+    if "number" in changes:
+        pack_into("<I", out, second + 24, changes["number"])
+    if "usable_start" in changes:
+        pack_into("<qq", out, 24, changes["usable_start"], DISK - changes["usable_start"] - 8192)
+    if "start" in changes:
+        pack_into("<qq", out, second + 8, *changes["start"])
+    return bytes(out)
+
+
+@pytest.mark.parametrize("defect", [
+    {"guid": 1},  # the GUID of the first partition
+    {"number": 1},  # the number of the first partition
+    {"usable_start": 6 << 30},  # partitions before the GPT usable area
+    {"start": ((5 << 30) + 8192 + 512, 8192)},  # not aligned on the 4096-byte sector
+    {"start": ((5 << 30) + 8192, 0)},  # empty partition
+])
+def test_one_defect_rejects_the_gpt_layout(defect):
+    assert len(wire.drive_layout(_gpt(), len(_gpt()), DISK, 4096)[1]) == 2
+    reply = _gpt_with(**defect)
+    with pytest.raises(Malformed):
+        wire.drive_layout(reply, len(reply), DISK, 4096)
+
+
+def test_returned_bytes_beyond_the_buffer_are_never_trusted():
+    with pytest.raises(Malformed):
+        wire.length_info(pack("<q", 1 << 33), 16)
+
+
+@pytest.mark.parametrize("rows", [[], [(3, 8192, 8192)]])
+def test_volume_without_a_real_extent_is_rejected(rows):
+    with pytest.raises(Malformed):
+        wire.disk_extents(extents(rows), 8 + 24 * len(rows))
+
+
+def test_descriptor_raw_length_must_fit_the_declared_size():
+    reply = bytearray(descriptor(17, "NVME X"))
+    pack_into("<I", reply, 32, 61)  # 36 + 61 > 96
+    with pytest.raises(Malformed):
+        wire.descriptor(bytes(reply), len(reply))
+
+
+def test_a_label_offset_inside_the_header_is_not_text():
+    reply = bytearray(descriptor(17, "NVME X"))
+    pack_into("<I", reply, 12, 28)  # vendor offset pointing at the bus type field
+    found = wire.descriptor(bytes(reply), len(reply))
+    assert found.vendor is None and found.product == "NVME X"

@@ -153,6 +153,31 @@ jobs:
   # hdiutil, VHD): a 64 MiB GPT disk and a sparse disk of more than 8 GiB. The
   # attached device is attested to be that file before any open, and no other
   # device of the runner is ever opened (gates G3-G5).
+  # Targeted mutation campaign (reference §28): every mutant of the critical
+  # invariants must be killed by the tests, on a private copy of the tree.
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          save-cache: false
+
+      - name: Install dependencies
+        run: uv sync --locked --no-build
+
+      - name: Run the mutation campaign
+        run: uv run --no-sync python scripts/qualification/mutation_campaign.py
+
   # Diagnostic only (reference §11.5): time, CPU, peak RSS, read syscalls and
   # preview latency of v3, and of the v2 baseline on Linux, on the same
   # synthetic images. Timings never gate; a crash or a wrong state does.

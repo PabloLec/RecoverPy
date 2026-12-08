@@ -24,9 +24,17 @@ def test_regular_short_positive_transfers_resume_at_exact_position():
 
 
 def test_zero_bytes_inside_the_source_is_a_short_read_not_eof():
+    calls = []
+
+    def empty(position, n):
+        calls.append(position)
+        if len(calls) > 3:
+            raise AssertionError("the reader kept asking after an empty transfer")
+        return b""
+
     with pytest.raises(StorageError) as info:
-        _read(lambda position, n: b"", 0, 10)
-    assert info.value.kind is ErrorKind.SHORT_READ
+        _read(empty, 0, 10)
+    assert info.value.kind is ErrorKind.SHORT_READ and calls == [0]
 
 
 def test_raw_short_transfer_fails_without_partial_result():
@@ -76,3 +84,44 @@ def test_exact_range_errors_happen_before_any_io():
         _read(lambda position, n: calls.append(position) or b"", len(DATA) - 1, 2, exact=True)
     assert info.value.kind is ErrorKind.OUT_OF_RANGE
     assert calls == []
+
+
+def test_raw_short_transfer_is_never_stitched_even_if_the_rest_would_succeed():
+    # n-1 bytes first, then valid answers: stitching would succeed, so only
+    # the primary error and a single transport call prove it never happens.
+    calls = []
+
+    def short_then_valid(position, n):
+        calls.append((position, n))
+        size = n - 1 if len(calls) == 1 else n
+        return DATA[position : position + size]
+
+    with pytest.raises(StorageError) as info:
+        _read(short_then_valid, 0, 512, raw=True)
+    assert info.value.kind is ErrorKind.SHORT_READ
+    assert calls == [(0, 512)]
+
+
+def test_zero_bytes_after_a_partial_transfer_fails_instead_of_looping():
+    calls = []
+
+    def partial_then_nothing(position, n):
+        calls.append(position)
+        if len(calls) > 3:
+            raise AssertionError("the reader kept asking after an empty transfer")
+        return DATA[position : position + 4] if len(calls) == 1 else b""
+
+    with pytest.raises(StorageError) as info:
+        _read(partial_then_nothing, 0, 10)
+    assert info.value.kind is ErrorKind.SHORT_READ and calls == [0, 4]
+
+
+def test_an_aligned_view_is_never_read_with_the_ordinary_file_strategy():
+    # Raw semantics (alignment, no stitching) cannot be dropped by a caller
+    # that forgets the raw flag: the read is refused before any I/O.
+    calls = []
+    view = View(len(DATA), 0, len(DATA), 512)
+    with pytest.raises(StorageError) as info:
+        read_view(view, lambda p, n: calls.append(p) or DATA[p : p + n], 0, 512,
+                  exact=True, raw=False, checkpoint=lambda: None)
+    assert info.value.kind is ErrorKind.INVALID_GEOMETRY and calls == []

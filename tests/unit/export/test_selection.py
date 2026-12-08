@@ -46,3 +46,28 @@ def test_nul_only_block_is_a_valid_selection_and_order_is_by_offset():
     version = selection.summary().version
     assert selection.remove(7) and selection.summary().version == version + 1
     assert not selection.remove(7)
+
+
+def test_same_source_of_another_session_is_never_mixed():
+    # Reopening the same image gives a new session: its blocks may differ.
+    selection = Selection()
+    selection.add(block(1, session=1))
+    assert selection.add(block(2, session=2)) is AddResult.OTHER_SOURCE
+    assert [b.block_index for b in selection.blocks()] == [1]
+
+
+def test_byte_budget_is_exact():
+    selection = Selection(max_bytes=8, max_blocks=10)
+    assert selection.add(block(0)) is AddResult.ADDED
+    assert selection.add(block(1)) is AddResult.ADDED  # exactly at the budget
+    assert selection.add(block(2, b"x")) is AddResult.OVER_BUDGET
+    assert selection.add(block(1, b"yyyyy"), replace=True) is AddResult.OVER_BUDGET
+    assert selection.summary().total_bytes == 8
+
+
+def test_contains_is_scoped_to_the_session():
+    selection = Selection()
+    selection.add(block(5, session=1))
+    assert selection.contains(1, 5)
+    assert not selection.contains(2, 5)  # same index of a later session
+    assert not selection.contains(1, 6)

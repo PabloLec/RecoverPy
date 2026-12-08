@@ -65,3 +65,25 @@ def test_invalidation_is_sticky_and_bumps_epoch_once():
     assert monitor.check() is HealthState.SOURCE_CHANGED and monitor.epoch == 1
     monitor.invalidate(HealthState.SOURCE_REMOVED)
     assert monitor.state is HealthState.SOURCE_CHANGED and monitor.epoch == 1
+
+
+def test_an_os_error_while_observing_loses_the_proof():
+    def broken():
+        raise OSError(5, "I/O error")
+
+    assert evaluate(BASE, broken) is HealthState.PROOF_LOST
+
+
+def test_an_invalidated_source_is_never_observed_again():
+    calls = []
+    current = [Observation((1, 2), (999, 5))]
+
+    def observe():
+        calls.append(1)
+        return current[0]
+
+    monitor = HealthMonitor(BASE, observe, clock=Clock())
+    assert monitor.check() is HealthState.SOURCE_CHANGED and len(calls) == 1
+    current[0] = BASE
+    assert monitor.check() is HealthState.SOURCE_CHANGED
+    assert len(calls) == 1  # no native I/O on a source already invalidated
