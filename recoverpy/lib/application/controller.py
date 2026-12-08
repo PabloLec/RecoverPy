@@ -350,6 +350,12 @@ class Controller:
             attempt = ExportAttempt(self._prover(blocks[0].session_id, context), consent)
         guard = attempt.guard if attempt is not None else no_guard
 
+        def not_created(detail: str) -> SaveOutcome:
+            error = StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail=detail)
+            return SaveOutcome(
+                SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
+            )
+
         def run() -> SaveOutcome:
             try:
                 outcome = service.save(
@@ -360,17 +366,9 @@ class Controller:
                     guard=guard,
                 )
             except ExportRefused:
-                error = StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail="refused")
-                outcome = SaveOutcome(
-                    SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
-                )
+                outcome = not_created("refused")
             except Exception as failure:  # noqa: BLE001 - worker boundary, typed below
-                error = StorageError(
-                    ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail=type(failure).__name__
-                )
-                outcome = SaveOutcome(
-                    SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
-                )
+                outcome = not_created(type(failure).__name__)
             if (
                 attempt is not None
                 and outcome.error is not None
