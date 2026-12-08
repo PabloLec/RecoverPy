@@ -1,0 +1,65 @@
+# Changelog
+
+## 3.0.0a1 — unreleased
+
+RecoverPy 3 is a rewrite of the storage, search and save layers behind the
+same terminal interface. It is an **alpha**: see the support table of the
+README for what is qualified.
+
+### Added
+
+- Windows and macOS support. Disk image files work on all three platforms
+  without administrator rights.
+- Native device backends with no external command: Linux (sysfs, procfs,
+  block ioctls), Windows (Win32 device interfaces, volume GUID paths, disk
+  extents) and macOS (IOKit, `/dev/rdisk`, DKIOC ioctls). Devices are only
+  ever opened read-only.
+- Destination check before saving from a device: a folder on the same
+  storage as the source is refused; when RecoverPy cannot prove the
+  storage is distinct, you confirm that exact situation first.
+- `--source IMAGE` pre-fills a disk image; `--version`.
+- Multi-line search queries (pasted text keeps its lines).
+- Pause, resume and stop a scan; results are paged and kept in a bounded
+  memory budget.
+- Hints when a source is refused: missing privileges, and on macOS the
+  privacy settings (Full Disk Access).
+
+### Fixed
+
+- A save could overwrite a previous export of the same second, including
+  with an empty selection. Saves now create a new file exclusively, never
+  replace one, and an empty selection cannot be saved.
+- A save could follow a symbolic link planted at the output name. The
+  output is created relative to a pinned folder without following links.
+- After a save, the selection count and the Save button could disagree with
+  what was really saved. The selection now has a single owner and is only
+  cleared once the file is confirmed; a failed save keeps it.
+- A folder or a FIFO could be opened as an image (a FIFO blocked the app).
+  Only regular files are images; size and identity come from the opened
+  handle, never from a second lookup of the path.
+- Stop and pause could be ignored within a chunk; a query made of blanks
+  crashed the search worker; a failing decoder could hang the scan at 100 %.
+  The engine now checks stop/pause inside chunks, validates queries before
+  starting, and never reports a failed scan as completed.
+- Device names such as `dm-0` and `dm0` collided, and some names crashed
+  the list. Sources get opaque identifiers.
+- Labels and mount paths containing markup or control characters were
+  interpreted. They are now displayed literally and sanitized.
+- `--debug` wrote a log file at a predictable temporary path. The debug log
+  is now kept in memory only.
+- An unexpected error printed local variables (possibly recovered data) to
+  the terminal, and the exit code was lost. Fatal errors are redacted and
+  the exit code is propagated.
+- Importing RecoverPy failed outside Linux.
+
+### Changed
+
+- The search reports exact byte offsets; inspection reads blocks from the
+  same opened handle and stops if the device changes or disappears.
+- Running as root is no longer assumed: each source is opened on demand
+  and a refusal is reported for that source only.
+
+### Removed
+
+- The v2 storage, search and save code: it is replaced, with no
+  compatibility layer.
