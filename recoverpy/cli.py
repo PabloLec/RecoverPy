@@ -30,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-d",
         "--debug",
         action="store_true",
-        help="keep a bounded in-memory technical log (never written to disk)",
+        help="print a redacted technical log on exit (kept in memory, never written to disk)",
     )
     parser.add_argument(
         "--source",

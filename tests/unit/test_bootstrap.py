@@ -110,3 +110,31 @@ def test_macos_advice_and_wiring_need_the_native_surface(monkeypatch):
             assert names == ("image",) and controller._topology is None
     finally:
         controller.shutdown()
+
+
+class _FakeApp:
+    """Stands for the Textual app: logs one event and quits normally."""
+
+    def __init__(self, controller, **_kwargs) -> None:
+        self.return_code = None
+
+    def run(self) -> None:
+        bootstrap.log.info("app - synthetic event 42")
+
+
+@pytest.mark.parametrize("debug", [True, False])
+def test_debug_log_is_shown_on_stderr_after_exit_never_written(
+    debug, monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(terminal, "driver_streams_are_terminals", lambda *_args: True)
+    monkeypatch.setattr("recoverpy.ui.app.RecoverpyApp", _FakeApp)
+    try:
+        assert bootstrap.launch(debug=debug) == 0
+    finally:
+        bootstrap.configure(False)
+
+    err = capsys.readouterr().err
+    assert ("synthetic event 42" in err) is debug
+    assert ("RecoverPy debug log" in err) is debug
+    assert list(tmp_path.iterdir()) == []

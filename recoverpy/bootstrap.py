@@ -113,8 +113,12 @@ def build_controller(platform: str | None = None) -> Controller:
 
 
 def launch(*, debug: bool, source: str | None = None) -> int:
-    """Run the interactive application; return the process exit code."""
-    configure(debug)
+    """Run the interactive application; return the process exit code.
+
+    With `debug`, the redacted in-memory log is printed to stderr once the
+    terminal is restored (it is never written to a file by RecoverPy).
+    """
+    ring = configure(debug)
 
     from recoverpy.lib.platforms import terminal
 
@@ -143,4 +147,15 @@ def launch(*, debug: bool, source: str | None = None) -> int:
         # The process exits only once every owned worker returned (§20.1).
         controller.shutdown()
         controller.wait_idle()
+        if ring is not None:
+            _print_debug_log(ring.snapshot())
     return app.return_code if app.return_code is not None else 0
+
+
+def _print_debug_log(records: tuple[str, ...]) -> None:
+    stream = sys.stderr
+    if stream is None:
+        return
+    print(f"RecoverPy debug log (last {len(records)} events, redacted):", file=stream)
+    for record in records:
+        print(record, file=stream)
