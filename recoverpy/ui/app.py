@@ -18,6 +18,7 @@ from textual.widgets import Footer
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
 from recoverpy.lib.search.models import Hit
+from recoverpy.lib.storage.errors import ErrorKind, StorageError
 from recoverpy.log.logger import log
 from recoverpy.ui.css import get_css
 from recoverpy.ui.screens.modal import ConfirmModal, install_and_push_modal
@@ -35,6 +36,11 @@ FATAL_ERROR_MESSAGE = (
 NOT_ELEVATED_MESSAGE = (
     "Not running with administrator rights: devices may be unreadable. "
     "Disk images work without them."
+)
+MACOS_PRIVACY_HINT = (
+    "On macOS, privacy settings may also refuse it: the app running RecoverPy "
+    "(Terminal, iTerm...) may need Full Disk Access in System Settings > "
+    "Privacy & Security."
 )
 NO_RAW_DEVICES_MESSAGE = (
     "Reading devices directly is not available on this system yet. "
@@ -92,6 +98,15 @@ class RecoverpyApp(App[None]):
         elif advice.elevated is False:
             self.notify(NOT_ELEVATED_MESSAGE, title="Limited access", severity="warning", timeout=8)
 
+    def _open_error_message(self, error: StorageError) -> str:
+        """A refused open on macOS may be TCC as well as POSIX: say so, never
+        as a certainty and never as a fix for encryption (§9.4)."""
+        message = error.user_message
+        advice = self._advice
+        if error.kind is ErrorKind.ACCESS_DENIED and advice is not None and advice.platform == "darwin":
+            return f"{message} {MACOS_PRIVACY_HINT}"
+        return message
+
     def on_unmount(self) -> None:
         # Leaving the app (any route) asks every owned worker to stop.
         self.controller.shutdown()
@@ -126,7 +141,7 @@ class RecoverpyApp(App[None]):
         if not started:
             snapshot = controller.poll()
             if snapshot.phase is SourcePhase.FAILED and snapshot.open_error is not None:
-                self.notify(snapshot.open_error.user_message, severity="error")
+                self.notify(self._open_error_message(snapshot.open_error), severity="error")
                 controller.close_source()
             else:
                 self.notify("The previous source is still closing.", severity="warning")

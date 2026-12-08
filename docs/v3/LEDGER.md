@@ -287,6 +287,52 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
   a hot-plug: the source handle re-checks its own identity, the proof
   re-reads numbers on query-only handles but cannot tell a reused number.
 
+## R08 — macOS raw backend and destination proof — DOING
+
+- `platforms/darwin/wire`: pure decoders. CFString extents decoded from the
+  exact byte count CFStringGetBytes reports (never `.value`), BSD names
+  strict ASCII of the exact UTF-16 length matching `disk[0-9]+(s[0-9]+)*`;
+  `collect` owns the IOKit iterator and every object, restarts (3 attempts,
+  cap 4096) when IOIteratorIsValid is false, never merges generations;
+  DKIOC codes encoded from Darwin `_IOR`; 64-bit inode `struct statfs`
+  (2168 bytes, offsets of §14.7).
+- `platforms/darwin/api`: narrow `Native` protocol (media, lookup by BSD
+  name, provider ancestry, getfsstat, fstatfs), read-only by construction.
+- `platforms/darwin/iokit`: ctypes over IOKit/CoreFoundation/libSystem,
+  loaded only on macOS. io_object_t 32-bit, kern_return_t int32, CFIndex
+  signed long, CF Boolean 8-bit, boolean_t 32-bit; Create/Copy/Next results
+  released once in `finally`, matching dictionaries consumed; `$INODE64`
+  symbols for x86_64 processes (Rosetta included). No Disk Arbitration
+  session, no run loop, no user client, no `diskutil`.
+- `platforms/darwin/device`: `DarwinRawBackend` over `/dev/rdiskN`. Kinds
+  from the IOService provider chain (whole medium with nothing virtual and
+  no medium under it = physical disk; APFS, disk images, RAID, CoreStorage
+  = logical volume; incomplete walk = unknown device), never from names.
+  Open: lstat then O_RDONLY|O_NOFOLLOW, character node with the discovered
+  st_rdev on the handle, IOMedia under that BSD name still the same
+  registry entry, DKIOC block size/count from the handle (512 never
+  assumed) equal to the IOMedia size. Identity = (registry id, st_rdev).
+- `platforms/darwin/proof`: destination medium from `fstatfs` on the pinned
+  parent descriptor (never a path), both media walked up the IOService plane
+  in one observation; only rooted whole media without virtual providers are
+  endpoints; APFS, disk images and incomplete walks stay incomplete; only
+  FAT-family filesystems are complete. A common medium proves SHARED.
+- Destination: `PosixDestination` (pinned parent fd) unchanged.
+- UI: a refused open on macOS adds a non-blocking hint that privacy
+  settings (Full Disk Access) may also be the cause — never a certainty,
+  never a fix for encryption; nothing touches TCC or SIP.
+- Bootstrap: darwin advice now reports raw devices; backend and proof are
+  wired when the native surface loads, images otherwise.
+- Tests: CF extent and identifier cases, 600 randomized iterator
+  retry/ownership scenarios, ABI layouts, a fake registry (NVMe + APFS
+  container, FAT stick, exFAT disk, disk image) for discovery/open/refusals
+  and SHARED/DISJOINT/UNKNOWN; native runner tests read no sector and open
+  no device node (inventory, provider walk, getfsstat/fstatfs vs st_dev,
+  SHARED proof for the medium holding a folder).
+- NOT RUN: abi_check.c with the macOS SDK, raw reads of an attested DMG
+  (G5, manual workflow), Intel runner, APFS container qualification,
+  FileVault/T2 behaviour, Disk Arbitration enrichment (P1).
+
 ## Known anomalies to close (reference §20.3, §2.1, §24)
 
 | ID | Lot | Status |

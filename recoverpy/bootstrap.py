@@ -40,10 +40,9 @@ def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
     if platform == "darwin":
         from recoverpy.lib.platforms.darwin import environment as darwin_environment
 
-        # Raw device support on macOS arrives with its native adapter (R08).
         return EnvironmentAdvice(
             platform="darwin",
-            raw_devices_supported=False,
+            raw_devices_supported=True,
             elevated=darwin_environment.is_elevated(),
         )
     if platform == "win32":
@@ -77,6 +76,19 @@ def build_controller(platform: str | None = None) -> Controller:
         block = LinuxBlockBackend()
         backends[block.name] = block
         topology = LinuxStorageProof()
+    if platform == "darwin":
+        from recoverpy.lib.platforms.darwin.device import DarwinRawBackend
+        from recoverpy.lib.platforms.darwin.iokit import DarwinNative
+        from recoverpy.lib.platforms.darwin.proof import DarwinStorageProof
+
+        try:
+            native = DarwinNative()
+        except (OSError, AttributeError):
+            native = None  # images still work; raw sources stay unavailable
+        if native is not None:
+            darwin_raw = DarwinRawBackend(lambda: native)
+            backends[darwin_raw.name] = darwin_raw
+            topology = DarwinStorageProof(native)
     if platform == "win32":
         from recoverpy.lib.platforms.windows.destination import WindowsDestination
         from recoverpy.lib.platforms.windows.device import WindowsRawBackend

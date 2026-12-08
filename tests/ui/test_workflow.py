@@ -245,3 +245,22 @@ async def test_raw_source_save_asks_consent_for_the_exact_evidence(tmp_path):
         await _until(pilot, lambda: app.focused is not None and app.focused.id == "ok-button")
     assert len(list(out.iterdir())) == 1
     assert len(probe.calls) >= 3  # first attempt, then precreate + prewrite
+
+
+def test_refused_open_on_macos_mentions_privacy_settings_as_a_possibility():
+    from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
+    from recoverpy.ui.app import MACOS_PRIVACY_HINT
+
+    denied = StorageError(ErrorKind.ACCESS_DENIED, Stage.OPEN)
+    busy = StorageError(ErrorKind.BUSY, Stage.OPEN)
+    for platform, error, hinted in [
+        ("darwin", denied, True),
+        ("darwin", busy, False),
+        ("linux", denied, False),
+    ]:
+        advice = EnvironmentAdvice(platform=platform, raw_devices_supported=True, elevated=True)
+        app = RecoverpyApp(build_controller(), advice=advice)
+        message = app._open_error_message(error)
+        assert message.startswith(error.user_message)
+        assert (MACOS_PRIVACY_HINT in message) is hinted
+        app.controller.shutdown()

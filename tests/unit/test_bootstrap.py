@@ -95,3 +95,18 @@ def test_windows_wiring_registers_the_raw_backend_only_with_the_api():
             assert names == ("image",) and controller._topology is None
     finally:
         controller.shutdown()
+
+
+def test_macos_advice_and_wiring_need_the_native_surface(monkeypatch):
+    monkeypatch.setattr("os.geteuid", lambda: 501, raising=False)
+    advice = bootstrap.environment_advice("darwin")
+    assert (advice.platform, advice.raw_devices_supported, advice.elevated) == ("darwin", True, False)
+    controller = bootstrap.build_controller("darwin")
+    try:
+        names = controller._storage.backend_names
+        if sys.platform == "darwin":
+            assert "darwin-raw" in names and controller._topology is not None
+        else:
+            assert names == ("image",) and controller._topology is None
+    finally:
+        controller.shutdown()
