@@ -19,4 +19,4 @@ cov_htmltests
 .scannerwork/
 .ui-preview/
 .claude/
-tests/native/product_abi.h
+scripts/qualification/native/product_abi.h

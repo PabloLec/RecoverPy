@@ -1,6 +1,6 @@
 """Write `product_abi.h`: the native constants and layouts RecoverPy uses.
 
-`tests/native/abi_check.c` includes it and asserts every value against the
+`scripts/qualification/native/abi_check.c` includes it and asserts every value against the
 real SDK headers of the compiling platform, so a wrong constant in the
 Python adapters fails compilation (no disk access, nothing executed).
 
@@ -13,12 +13,12 @@ import ctypes as C
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from recoverpy.lib.platforms.darwin import iokit, wire  # noqa: E402
-from recoverpy.lib.platforms.linux import device as linux  # noqa: E402
-from recoverpy.lib.platforms.windows import api as win  # noqa: E402
+from recoverpy.lib.platforms.darwin import iokit, wire
+from recoverpy.lib.platforms.linux import device as linux
+from recoverpy.lib.platforms.windows import api as win
 
 
 def values() -> dict[str, int]:
@@ -33,8 +33,8 @@ def values() -> dict[str, int]:
         "MFSTYPENAMELEN": wire.MFSTYPENAMELEN,
         "STATFS_SIZE": C.sizeof(statfs),
         "CFRANGE_SIZE": C.sizeof(iokit.CFRange),
-        "CFINDEX_SIZE": C.sizeof(iokit._CFINDEX),  # noqa: SLF001
-        "IO_OBJECT_SIZE": C.sizeof(iokit._U32),  # noqa: SLF001
+        "CFINDEX_SIZE": C.sizeof(iokit._CFINDEX),
+        "IO_OBJECT_SIZE": C.sizeof(iokit._U32),
         "CF_UTF8": iokit.UTF8,
         "CF_SINT64": iokit.SINT64,
         # Linux

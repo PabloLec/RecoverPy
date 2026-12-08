@@ -79,19 +79,19 @@ jobs:
           save-cache: false
 
       - name: Generate the product header
-        run: uv run --no-project python scripts/qualification/product_abi.py tests/native
+        run: uv run --no-project python scripts/qualification/native/product_abi.py scripts/qualification/native
 
       - name: Linux SDK (gcc)
         if: runner.os == 'Linux'
-        run: gcc -std=c11 -Wall -Werror -Itests/native -o abi tests/native/abi_check.c && ./abi
+        run: gcc -std=c11 -Wall -Werror -Iscripts/qualification/native -o abi scripts/qualification/native/abi_check.c && ./abi
 
       - name: macOS SDK (arm64 run, x86_64 compile and symbol check)
         if: runner.os == 'macOS'
         run: |
-          clang -std=c11 -Wall -Itests/native -framework IOKit -framework CoreFoundation -o abi tests/native/abi_check.c && ./abi
-          clang -std=c11 -arch x86_64 -Itests/native -c -o abi-x86_64.o tests/native/abi_check.c
-          clang -arch arm64 -c -o sym-arm64.o tests/native/inode64_symbols.c
-          clang -arch x86_64 -c -o sym-x86_64.o tests/native/inode64_symbols.c
+          clang -std=c11 -Wall -Iscripts/qualification/native -framework IOKit -framework CoreFoundation -o abi scripts/qualification/native/abi_check.c && ./abi
+          clang -std=c11 -arch x86_64 -Iscripts/qualification/native -c -o abi-x86_64.o scripts/qualification/native/abi_check.c
+          clang -arch arm64 -c -o sym-arm64.o scripts/qualification/native/inode64_symbols.c
+          clang -arch x86_64 -c -o sym-x86_64.o scripts/qualification/native/inode64_symbols.c
           nm -u sym-arm64.o | tee /dev/stderr | grep -qx '_fstatfs'
           nm -u sym-arm64.o | grep -qx '_getfsstat'
           nm -u sym-x86_64.o | tee /dev/stderr | grep -qx '_fstatfs\$INODE64'
@@ -103,10 +103,10 @@ jobs:
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VS=%%i
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
-          cl /nologo /std:c++17 /TP /W3 /WX /Itests\native tests\native\abi_check.c /Fe:abi.exe || exit /b 1
+          cl /nologo /std:c++17 /TP /W3 /WX /Iscripts\qualification\native scripts\qualification\native\abi_check.c /Fe:abi.exe || exit /b 1
           abi.exe || exit /b 1
           call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64_arm64 || exit /b 1
-          cl /nologo /std:c++17 /TP /W3 /c /Itests\native tests\native\abi_check.c /Fo:abi-arm64.obj || exit /b 1
+          cl /nologo /std:c++17 /TP /W3 /c /Iscripts\qualification\native scripts\qualification\native\abi_check.c /Fo:abi-arm64.obj || exit /b 1
 
   # Real raw reads on a fixture the job creates and attaches read-only (losetup,
   # hdiutil, VHD); the attached device is attested to be that file before any
@@ -137,11 +137,26 @@ jobs:
 
       - name: Qualify raw reads on an attested fixture (POSIX, as root)
         if: runner.os != 'Windows'
-        run: sudo -n env GITHUB_ACTIONS=true RUNNER_TEMP="$RUNNER_TEMP" "$PWD/.venv/bin/python" tests/native/run_fixture.py
+        run: sudo -n env GITHUB_ACTIONS=true RUNNER_TEMP="$RUNNER_TEMP" "$PWD/.venv/bin/python" scripts/qualification/native/bench.py qualify
+
+      - name: Create a disposable standard (non-administrator) account
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $password = "Rp-" + [guid]::NewGuid().ToString("N") + "-a1!"
+          Write-Output "::add-mask::$password"
+          New-LocalUser -Name rpstandard -Password (ConvertTo-SecureString $password -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+          Start-Service seclogon
+          $base = ((Get-Content .venv\pyvenv.cfg | Select-String '^home').ToString().Split('=', 2)[1]).Trim()
+          foreach ($path in @($env:GITHUB_WORKSPACE, (Split-Path $base -Parent))) {
+            icacls $path /grant "rpstandard:(OI)(CI)RX" /T /Q | Out-Null
+          }
+          "RECOVERPY_STANDARD_USER=rpstandard" >> $env:GITHUB_ENV
+          "RECOVERPY_STANDARD_PASSWORD=$password" >> $env:GITHUB_ENV
 
       - name: Qualify raw reads on an attested fixture (Windows, elevated)
         if: runner.os == 'Windows'
-        run: .venv\Scripts\python.exe tests\native\run_fixture.py
+        run: .venv\Scripts\python.exe scripts\qualification\native\bench.py qualify
 
       - name: Keep the qualification report
         if: always()
