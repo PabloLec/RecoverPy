@@ -445,6 +445,36 @@ implemented, and completely?"). Gaps found and closed:
   survivors in the job summary); its first run showed more holes, covered
   by new tests (killed 1352 → 1400). Audit tool, not a gate.
 
+## R10 — Improvements after the P0 gates (maintainer's request: no release yet)
+
+### Search through unreadable ranges (reference §24.4, P1 opt-in) — DONE_LOCAL
+
+- `search/tolerant.py`: a second scanner, started only by the user after a
+  scan failed on a media read error (`u` on the search screen, confirmation
+  that warns about failing disks and points to an imaging tool). The normal
+  scan is unchanged and still fails fast.
+- A window that fails with `READ_ERROR` is split in two aligned halves, left
+  first, down to the read unit (logical sector, 512 bytes for a file); each
+  range is requested once; a unit that still fails is a gap. Before any
+  split the source must still be valid (forced health check) and no stop
+  may be pending (the read error is then the outcome).
+- Matcher over contiguous segments: first match per display block, same
+  hits and previews as the normal scan without errors (tested against it),
+  no match across a gap, nothing invented for a gap, previews cut by a gap
+  flagged `clipped`. Single-line queries only.
+- Bounds: 64 child reads per window, 256 in total, 16 failed windows, 128
+  unreadable units, 15 s of isolation per window.
+- Outcome `COMPLETED_WITH_GAPS` with the merged ranges in
+  `RunSnapshot.unreadable`; the screen shows "Unreadable: N ranges · B bytes
+  skipped".
+- Raw short transfer: a block device returns a positive short count when a
+  later sector of the request failed (Linux). It is now a `READ_ERROR` at the
+  first byte not returned (was `SHORT_READ`), still never stitched.
+- Proof: oracle of the reference prototype (2 500 random sources with bad
+  units, previews, gap list), equivalence with the normal scan, split order,
+  bounds, Pilot test through the TUI; native bench on Linux: the
+  device-mapper device with an `error` range is searched again skipping it.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |
@@ -455,6 +485,8 @@ implemented, and completely?"). Gaps found and closed:
 | §32.2 `tests/conftest.py` | none; `tests/unit/<domain>`, `tests/contract`, `tests/ui`, `tests/architecture`, helpers imported explicitly | no global fixture or autouse patch; isolation checked by `check_test_isolation.py` |
 | §32.2 `native_storage.yml`, `workflow_dispatch` approved | job `native-raw` of `pytest.yml` on every push | maintainer's decision: qualification is automatic; it only touches fixtures the job creates and attests |
 | §15 / §20 scan chunk 8 MiB | 1 MiB | finer stop/pause checkpoints; measured faster than v2 with 8 MiB on every set (`perf_bench.py`) |
+| §24.4 isolation budget exhausted → PARTIAL with an unknown suffix | FAILED with `READ_ERROR_LIMIT` ("too many unreadable ranges"), frontier kept | the user sees a stop with its reason and advice (image the disk); results so far stay available, the frontier shows how far the search went |
+| §24.4 a short transfer is never a candidate for isolation | a positive short raw transfer is a `READ_ERROR` at the first missing byte | Linux returns the bytes read before a failed sector instead of EIO; without this, a bad sector inside a window could never be isolated. No stitching: the halves are new requests |
 | §21 Add refused while a save runs | Add allowed; the save keeps the selection version it started with and the outcome records it | the selection is versioned: a save never mixes two versions, and reading results is not blocked by a slow destination |
 
 ## Known anomalies to close (reference §20.3, §2.1, §24)

@@ -21,6 +21,10 @@ README for what is qualified.
 - Multi-line search queries (pasted text keeps its lines).
 - Pause, resume and stop a scan; results are paged and kept in a bounded
   memory budget.
+- After a read error, the search can be run again skipping the unreadable
+  ranges (explicit choice, single-line queries). Failing reads are split
+  down to a sector, the unreadable ranges are reported, nothing is
+  invented for them, and the isolation is bounded.
 - Hints when a source is refused: missing privileges, and on macOS the
   privacy settings (Full Disk Access).
 
