@@ -253,6 +253,7 @@ async def test_a_failed_save_keeps_the_selection_and_can_be_retried(tmp_path):
         await start_search(pilot)
         await open_first_result(pilot)
         await pilot.press("a")
+        await until(pilot, lambda: app.controller.selection.summary().count == 1)
         await pilot.press("s")
         await until(pilot, lambda: isinstance(app.screen, SaveScreen))
         await choose_folder(pilot, tmp_path / "missing")
