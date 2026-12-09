@@ -288,7 +288,8 @@ def check_stale_descriptor(app: AppDriver, stale: SourceDescriptor) -> str:
     return error.kind.value
 
 
-def check_read_error(platform: str, label: str, error_start: int, error_end: int) -> dict[str, object]:
+def check_read_error(platform: str, label: str, error_start: int, error_end: int, *,
+                     wide: bool) -> dict[str, object]:
     """A device whose middle cannot be read (device-mapper `error` target).
 
     Reads before and after the bad range succeed, every read touching it
@@ -320,11 +321,32 @@ def check_read_error(platform: str, label: str, error_start: int, error_end: int
         expect(run.frontier <= error_start, f"frontier {run.frontier} past the bad range")
         expect(run.error is not None, "no error reported")
         assert run.error is not None
-        skipped = check_skip_unreadable(app, size, error_start, error_end)
+        if wide:
+            skipped = check_skip_bounded(app, error_start)
+        else:
+            skipped = check_skip_unreadable(app, size, error_start, error_end)
         app.close()
         return {"size": size, "read_failures": failures, "scan": run.state.value,
                 "frontier": run.frontier, "error": run.error.kind.value,
                 "skipping": skipped}
+
+
+def check_skip_bounded(app: AppDriver, error_start: int) -> dict[str, object]:
+    """Skipping a wide unreadable range exceeds the isolation bound: the
+    search stops with its own reason instead of reading the range sector by
+    sector, and never goes past it."""
+    expect(app.controller.can_skip_unreadable(), "skipping not offered")
+    expect(app.controller.start_search("\0", skip_unreadable=True), "skipping search refused")
+    app.wait_scan()
+    run = app.controller.poll().run
+    assert run is not None
+    expect(run.state is ScanState.FAILED, f"bounded skipping scan ended {run.state.value}")
+    expect(run.error is not None and run.error.kind is ErrorKind.READ_ERROR_LIMIT,
+           f"bounded skipping error {run.error}")
+    expect(run.frontier <= error_start, f"frontier {run.frontier} past the bad range")
+    assert run.error is not None and run.unreadable is not None
+    return {"scan": run.state.value, "error": run.error.kind.value,
+            "read_errors": run.unreadable.read_errors, "frontier": run.frontier}
 
 
 def check_skip_unreadable(app: AppDriver, size: int, error_start: int,
@@ -334,7 +356,7 @@ def check_skip_unreadable(app: AppDriver, size: int, error_start: int,
     invents nothing for it. The device reads as zeros elsewhere, so a NUL
     query hits every display block outside the bad range, and none inside."""
     run = app.controller.poll().run
-    expect(app.controller.can_skip_unreadable("RECOVERPY", run), "skipping not offered")
+    expect(app.controller.can_skip_unreadable(), "skipping not offered")
     expect(app.controller.start_search("\0", skip_unreadable=True), "skipping search refused")
     app.wait_scan()
     run = app.controller.poll().run

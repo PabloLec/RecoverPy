@@ -328,12 +328,21 @@ def disk_bytes(disk: DiskToAttach) -> bytes:
 
 
 # --------------------------------------------------------- Linux read error
-DM_TABLE = b"0 128 zero\n128 128 error\n256 128 zero\n"  # 512-byte sectors
-DM_ERROR = (128 * 512, 256 * 512)
+def dm_table(error_start: int, error_sectors: int, total: int = 384) -> bytes:
+    """`zero` sectors around one `error` range (512-byte sectors)."""
+    end = error_start + error_sectors
+    return (f"0 {error_start} zero\n{error_start} {error_sectors} error\n"
+            f"{end} {total - end} zero\n").encode("ascii")
+
+
+# A wide unreadable range (64 KiB): a search stops, and skipping it exceeds
+# the isolation bound. A narrow one (4 KiB): it is skipped and reported.
+DM_WIDE = (128, 128)
+DM_NARROW = (128, 8)
 
 
 @contextmanager
-def read_error_device() -> Generator[str]:
+def read_error_device(table: bytes) -> Generator[str]:
     """A new read-only device-mapper device made only of `zero` and `error`
     targets: no backing disk at all. Removed by its own name and UUID only."""
     if not Path("/sys/module/dm_mod").exists():
@@ -341,14 +350,14 @@ def read_error_device() -> Generator[str]:
     token = secrets.token_hex(6)
     name, uuid = f"recoverpy-error-{token}", f"RECOVERPY-ERROR-{token}"
     tool("dmsetup", "create", name, "--uuid", uuid, "--readonly", "--readahead", "none",
-         stdin=DM_TABLE)
+         stdin=table)
     try:
         node = os.path.realpath(f"/dev/mapper/{name}")
         sysfs = Path("/sys/class/block") / Path(node).name
         require((sysfs / "dm/uuid").read_text().strip() == uuid, "device-mapper UUID")
         require((sysfs / "ro").read_text().strip() == "1", "device-mapper device is writable")
         require(not any((sysfs / "slaves").iterdir()), "device-mapper device has a backing disk")
-        require(tool("dmsetup", "table", name).decode().split() == DM_TABLE.decode().split(),
+        require(tool("dmsetup", "table", name).decode().split() == table.decode().split(),
                 "device-mapper table")
         yield name
     finally:
@@ -358,8 +367,12 @@ def read_error_device() -> Generator[str]:
 def qualify_read_error() -> dict[str, object]:
     if not sys.platform.startswith("linux"):
         return {"status": "not applicable: device-mapper is Linux only"}
-    with read_error_device() as name:
-        return check_read_error(sys.platform, f"mapper/{name}", *DM_ERROR)
+    report: dict[str, object] = {}
+    for key, (start, sectors) in (("wide", DM_WIDE), ("narrow", DM_NARROW)):
+        with read_error_device(dm_table(start, sectors)) as name:
+            report[key] = check_read_error(sys.platform, f"mapper/{name}", start * 512,
+                                           (start + sectors) * 512, wide=key == "wide")
+    return report
 
 
 # ------------------------------------------------------------ per platform
