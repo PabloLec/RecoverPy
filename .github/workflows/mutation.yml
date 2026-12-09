@@ -12,6 +12,7 @@ on:
     paths:
       - recoverpy/lib/search/scanner.py
       - recoverpy/lib/search/query.py
+      - recoverpy/lib/search/tolerant.py
       - recoverpy/lib/storage/geometry.py
       - recoverpy/lib/storage/reader.py
       - recoverpy/lib/storage/health.py

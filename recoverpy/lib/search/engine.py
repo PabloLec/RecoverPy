@@ -8,6 +8,8 @@ between candidates, never while a native read is in flight.
 Terminal outcomes are immutable:
 - COMPLETED: the whole source was covered without error, the forced health
   check at the end passed and no stop was requested;
+- COMPLETED_WITH_GAPS: the same, for a run asked to skip unreadable ranges
+  that met at least one (`RunSnapshot.unreadable` lists them);
 - CANCELLED: a stop was requested and observed before any real fault;
 - FAILED: a real fault, including a source invalidated during the run.
 
@@ -17,7 +19,7 @@ The run never closes the source. Methods other than `start`, `pause`,
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from threading import Condition, Thread
 
 from recoverpy.lib.search.models import (
@@ -30,6 +32,12 @@ from recoverpy.lib.search.models import (
 from recoverpy.lib.search.query import SearchQuery
 from recoverpy.lib.search.result_pipe import Admission, ResultPipe
 from recoverpy.lib.search.scanner import scan_grouped
+from recoverpy.lib.search.tolerant import (
+    Coverage,
+    IsolationLimits,
+    read_unit,
+    scan_tolerant,
+)
 from recoverpy.lib.storage.contracts import SourceSession
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
 from recoverpy.lib.storage.geometry import progress_percent
@@ -59,8 +67,12 @@ class ScanRun:
         run_id: int,
         settings: ScanSettings | None = None,
         budget: RetentionBudget | None = None,
+        skip_unreadable: bool = False,
+        isolation: IsolationLimits | None = None,
         thread_factory: Callable[..., Thread] = Thread,
     ) -> None:
+        if skip_unreadable and query.lines:
+            raise ValueError("a multi-line query cannot skip unreadable ranges")
         self.run_id = run_id
         self.query = query
         self._source = source
@@ -73,6 +85,8 @@ class ScanRun:
         self._frontier = 0
         self._started = False
         self._terminal: tuple[ScanState, StorageError | None] | None = None
+        self._coverage = Coverage() if skip_unreadable else None
+        self._isolation = isolation
         self._thread = thread_factory(
             target=self._run, name=f"recoverpy-scan-{run_id}", daemon=False
         )
@@ -140,10 +154,15 @@ class ScanRun:
             state=state,
             frontier=frontier,
             size=size,
-            progress=progress_percent(frontier, size, completed=state is ScanState.COMPLETED),
+            progress=progress_percent(
+                frontier,
+                size,
+                completed=state in (ScanState.COMPLETED, ScanState.COMPLETED_WITH_GAPS),
+            ),
             counters=self.pipe.counters(),
             retention_epoch=self.pipe.retention_epoch,
             error=error,
+            unreadable=self._coverage.summary() if self._coverage is not None else None,
         )
 
     # --------------------------------------------------------------- producer
@@ -172,6 +191,42 @@ class ScanRun:
 
     def _read(self, offset: int, length: int) -> bytes:
         return self._source.read_exact(offset, length, self._cancel_check)
+
+    def _confirm_read_error(self, error: StorageError) -> None:
+        """A media read error may be skipped only while no stop was asked
+        (the error is then the real outcome) and the source is still the
+        one that was opened."""
+        if self._stop:
+            raise error
+        state = self._source.check_health()
+        if state is not HealthState.VALID:
+            raise _health_error(state)
+
+    def _scan(self, size: int) -> Generator[Hit]:
+        info = self._source.info
+        if self._coverage is None:
+            return scan_grouped(
+                self._read,
+                size,
+                self.query,
+                info.display_block_size,
+                self._settings,
+                checkpoint=self._checkpoint,
+                commit=self._commit,
+            )
+        return scan_tolerant(
+            self._read,
+            size,
+            self.query,
+            info.display_block_size,
+            self._settings,
+            unit=read_unit(info.view.alignment),
+            coverage=self._coverage,
+            confirm=self._confirm_read_error,
+            checkpoint=self._checkpoint,
+            commit=self._commit,
+            limits=self._isolation,
+        )
 
     def _admissible(self) -> bool:
         return self._source.health is HealthState.VALID
@@ -204,17 +259,11 @@ class ScanRun:
             if self._source.check_health() is not HealthState.VALID:
                 raise _health_error(self._source.health)
             size = self._source.info.size
-            hits = scan_grouped(
-                self._read,
-                size,
-                self.query,
-                self._source.info.display_block_size,
-                self._settings,
-                checkpoint=self._checkpoint,
-                commit=self._commit,
-            )
+            hits = self._scan(size)
             if self._admit_all(hits):
                 self._verify_complete(size)
+                if self._coverage is not None and self._coverage.summary().gaps:
+                    outcome = ScanState.COMPLETED_WITH_GAPS
             else:
                 outcome = ScanState.CANCELLED
         except ScanCancelled:

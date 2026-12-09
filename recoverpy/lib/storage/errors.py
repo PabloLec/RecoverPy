@@ -28,6 +28,7 @@ class ErrorKind(Enum):
     INVALID_GEOMETRY = "invalid geometry"
     SHORT_READ = "short read"
     READ_ERROR = "read error"
+    READ_ERROR_LIMIT = "too many read errors"
     NATIVE_TIMEOUT = "native timeout"
     INTERRUPTED = "interrupted"
     CANCELLED = "cancelled"
@@ -72,6 +73,11 @@ _USER_MESSAGES: dict[ErrorKind, str] = {
     ErrorKind.INVALID_GEOMETRY: "The source reports an unusable size or geometry.",
     ErrorKind.SHORT_READ: "The source returned less data than announced.",
     ErrorKind.READ_ERROR: "The source could not be read (I/O error).",
+    ErrorKind.READ_ERROR_LIMIT: (
+        "Too many unreadable ranges: the search stopped. This disk may be failing; "
+        "make an image of it with a dedicated tool (such as GNU ddrescue) and search "
+        "the image instead."
+    ),
     ErrorKind.NATIVE_TIMEOUT: "The system reported a timeout while reading.",
     ErrorKind.INTERRUPTED: "The operation was interrupted.",
     ErrorKind.CANCELLED: "The operation was cancelled.",

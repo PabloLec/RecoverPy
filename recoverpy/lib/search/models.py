@@ -17,18 +17,40 @@ class Hit:
     """First accepted match of a display block.
 
     `preview` is the exact bytes [preview_offset, preview_offset + len) read
-    during the scan; it is a historical capture, never re-read.
+    during the scan; it is a historical capture, never re-read. `clipped`
+    means an unreadable range cut the preview (only when the scan skipped
+    unreadable ranges).
     """
 
     offset: int
     block_index: int
     preview_offset: int
     preview: bytes
+    clipped: bool = False
 
     @property
     def cost(self) -> int:
         """Accounting cost for the retention budget (not an exact RSS)."""
         return HIT_ACCOUNTING_OVERHEAD + len(self.preview)
+
+
+@dataclass(frozen=True, slots=True)
+class Gap:
+    """Unreadable bytes [start, end) of the source, at this attempt."""
+
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class Unreadable:
+    """Read errors met by a scan that skips unreadable ranges, and the
+    ranges it could not read. A range read after a failed larger request
+    is not a gap, but its error still counts."""
+
+    read_errors: int = 0
+    unreadable_bytes: int = 0
+    gaps: tuple[Gap, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +89,7 @@ class ScanState(Enum):
     PAUSED_LIMIT = "paused (result limit)"
     CANCELLING = "stopping"
     COMPLETED = "completed"
+    COMPLETED_WITH_GAPS = "completed, some ranges unreadable"
     CANCELLED = "cancelled"
     FAILED = "failed"
 
@@ -75,7 +98,9 @@ class ScanState(Enum):
         return self in _TERMINAL
 
 
-_TERMINAL = frozenset({ScanState.COMPLETED, ScanState.CANCELLED, ScanState.FAILED})
+_TERMINAL = frozenset(
+    {ScanState.COMPLETED, ScanState.COMPLETED_WITH_GAPS, ScanState.CANCELLED, ScanState.FAILED}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +131,8 @@ class RunSnapshot:
     counters: ResultCounters
     retention_epoch: int
     error: StorageError | None = None
+    # None for a normal scan; what could not be read when skipping ranges.
+    unreadable: Unreadable | None = None
 
     @property
     def limit_reached(self) -> bool:

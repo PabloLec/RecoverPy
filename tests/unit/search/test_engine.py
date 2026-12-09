@@ -228,3 +228,66 @@ def test_empty_source_completes(open_image):
     run.start()
     snapshot, rows = collect(run)
     assert snapshot.state is ScanState.COMPLETED and rows == [] and snapshot.progress == 100
+
+
+class BadSectorSession(FaultySession):
+    """Delegating session whose reads touching `bad` bytes fail with EIO."""
+
+    def __init__(self, inner, bad):
+        super().__init__(inner, -1, None)
+        self._bad = bad
+        self.checks = 0
+
+    def check_health(self):
+        self.checks += 1
+        return self._inner.check_health()
+
+    def read_exact(self, offset, length, checkpoint=lambda: None, **kwargs):
+        if any(offset < end and start < offset + length for start, end in self._bad):
+            raise StorageError(ErrorKind.READ_ERROR, Stage.READ, offset=offset)
+        return self._inner.read_exact(offset, length, checkpoint, **kwargs)
+
+
+def test_skipping_unreadable_ranges_completes_with_the_gaps(open_image):
+    data = (b"A" * 511 + b"\n") * 40
+    source = open_image(data)
+    faulty = BadSectorSession(source, [(5000, 5001), (9000, 9300)])
+    run = ScanRun(
+        faulty, parse_query("A"), run_id=1, settings=SETTINGS, skip_unreadable=True  # type: ignore[arg-type]
+    )
+    run.start()
+    snapshot, rows = collect(run)
+    assert snapshot.state is ScanState.COMPLETED_WITH_GAPS and snapshot.error is None
+    assert snapshot.progress == 100 and snapshot.frontier == len(data)
+    unreadable = snapshot.unreadable
+    assert unreadable is not None
+    # One 512-byte unit around 5000, two adjacent ones (merged) around 9000.
+    assert [(g.start, g.end) for g in unreadable.gaps] == [(4608, 5120), (8704, 9728)]
+    assert unreadable.unreadable_bytes == 512 * 3
+    assert len(rows) == 40 - 3 and faulty.checks >= unreadable.read_errors
+    assert all(not (4608 <= row.offset < 5120 or 8704 <= row.offset < 9728) for row in rows)
+
+
+def test_without_gap_a_skipping_run_is_a_normal_completion(open_image):
+    data = make_data()
+    run = ScanRun(open_image(data), parse_query("MARKER"), run_id=1, settings=SETTINGS, skip_unreadable=True)
+    run.start()
+    snapshot, rows = collect(run)
+    assert snapshot.state is ScanState.COMPLETED
+    assert snapshot.unreadable is not None and snapshot.unreadable.read_errors == 0
+    assert rows == oracle(data, b"MARKER", 512, 16, 16, 32)
+
+
+def test_a_stop_during_isolation_keeps_the_read_error(open_image):
+    source = open_image(b"A" * 8192)
+    faulty = BadSectorSession(source, [(0, 1)])
+    run = ScanRun(faulty, parse_query("A"), run_id=1, settings=SETTINGS, skip_unreadable=True)  # type: ignore[arg-type]
+    run.stop()  # requested before the error is confirmed
+    with pytest.raises(StorageError) as caught:
+        run._confirm_read_error(StorageError(ErrorKind.READ_ERROR, Stage.READ))
+    assert caught.value.kind is ErrorKind.READ_ERROR
+
+
+def test_multi_line_query_cannot_skip_unreadable_ranges(open_image):
+    with pytest.raises(ValueError):
+        ScanRun(open_image(b"A"), parse_query("A\nB"), run_id=1, skip_unreadable=True)

@@ -116,7 +116,7 @@ class ResultPipe:
         with self._cv:
             if self._done:
                 raise RuntimeError("finish called twice")
-            if outcome is ScanState.COMPLETED and self._stop:
+            if outcome in (ScanState.COMPLETED, ScanState.COMPLETED_WITH_GAPS) and self._stop:
                 outcome = ScanState.CANCELLED
             self._outcome = outcome
             self._error = error
