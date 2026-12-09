@@ -3,9 +3,24 @@ name: Mutation testing
 # Reference §28: mutmut mutates the pure core (`[tool.mutmut]` in
 # pyproject.toml) and runs the unit and contract tests against each mutant.
 # A surviving mutant is a mistake no test notices. Weekly and on demand; the
-# report is the job summary. The job fails only if mutmut itself cannot run
+# report is the job summary. Scheduled runs only exist on the default
+# branch; a push that changes the mutated code also runs it. The job fails only if mutmut itself cannot run
 # (for instance the unmutated tests fail), never because mutants survive.
 on:
+  push:
+    branches: [ main, v3 ]
+    paths:
+      - recoverpy/lib/search/scanner.py
+      - recoverpy/lib/search/query.py
+      - recoverpy/lib/storage/geometry.py
+      - recoverpy/lib/storage/reader.py
+      - recoverpy/lib/storage/health.py
+      - recoverpy/lib/export/selection.py
+      - recoverpy/lib/export/policy.py
+      - recoverpy/lib/export/service.py
+      - recoverpy/lib/platforms/regular.py
+      - recoverpy/lib/platforms/windows/wire.py
+      - .github/workflows/mutation.yml
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
