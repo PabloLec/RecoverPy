@@ -15,6 +15,7 @@ from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from tests.ui.support import (
     NEEDLE,
+    add_shown_block,
     choose_folder,
     digest,
     make_app,
@@ -38,8 +39,7 @@ async def test_full_workflow_saves_exact_text_and_never_writes_the_source(tmp_pa
         assert search._run.counters.admitted == 1
         result = await open_first_result(pilot)
         assert result._block_index == 3
-        await pilot.press("a")
-        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        await add_shown_block(pilot)
         await pilot.press("s")
         await until(pilot, lambda: isinstance(app.screen, SaveScreen))
         await choose_folder(pilot, out)
@@ -64,8 +64,7 @@ async def test_double_save_creates_a_single_file(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await start_search(pilot)
         await open_first_result(pilot)
-        await pilot.press("a")
-        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        await add_shown_block(pilot)
         await pilot.press("s")
         await until(pilot, lambda: isinstance(app.screen, SaveScreen))
         await choose_folder(pilot, out)
@@ -134,8 +133,7 @@ async def test_quit_with_unsaved_selection_asks_first_then_waits_for_workers(tmp
     async with app.run_test(size=(120, 40)) as pilot:
         await start_search(pilot)
         await open_first_result(pilot)
-        await pilot.press("a")
-        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        await add_shown_block(pilot)
         await pilot.press("ctrl+q")
         await until(pilot, lambda: isinstance(app.screen, ConfirmModal))
         await pilot.press("escape")

@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from textual.widgets import TextArea
+from textual.widgets import Button, TextArea
 
 from recoverpy.bootstrap import build_controller
 from recoverpy.ui.app import RecoverpyApp
@@ -64,6 +64,16 @@ async def open_first_result(pilot) -> ResultScreen:
     screen = app.screen
     await until(pilot, lambda: screen._preview is not None)
     return screen
+
+
+async def add_shown_block(pilot, count: int = 1) -> None:
+    """Press `a` on the block view and wait until the screen, not only the
+    controller, shows `count` selected blocks (Save is then enabled)."""
+    app = pilot.app
+    await pilot.press("a")
+    await until(pilot, lambda: app.controller.selection.summary().count == count)
+    save = app.screen.query_one("#save-button", Button)
+    await until(pilot, lambda: not save.disabled)
 
 
 async def choose_folder(pilot, folder: Path) -> None:
