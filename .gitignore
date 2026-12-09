@@ -20,3 +20,4 @@ cov_htmltests
 .ui-preview/
 .claude/
 scripts/qualification/native/product_abi.h
+mutants/

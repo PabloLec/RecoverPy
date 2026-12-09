@@ -439,11 +439,11 @@ implemented, and completely?"). Gaps found and closed:
   images, one process per measurement (time, CPU, peak RSS, read
   syscalls, preview latency); CI job `performance` on the three OS, which
   fails on a wrong result, never on a timing.
-- Mutation (§28): `scripts/qualification/mutation_campaign.py`, 54 mutants
-  of the real code (scanner, reader/geometry, health, selection/export,
-  Windows parsers, attestation) on a private copy; the first run left 19
-  survivors (one infinite loop), each now killed by a witness test; CI job
-  `mutation` keeps 54/54.
+- Mutation (§28): a first hand-written campaign (54 mutants) found 19
+  missing tests, all added. It was then replaced by `mutmut` on the pure
+  core (1773 mutants, weekly workflow `mutation.yml`, report of the
+  survivors in the job summary); its first run showed more holes, covered
+  by new tests (killed 1352 → 1400). Audit tool, not a gate.
 
 ## Deviations from the reference (deliberate, with their reason)
 

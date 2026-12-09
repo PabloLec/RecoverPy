@@ -1,0 +1,45 @@
+name: Mutation testing
+
+# Reference §28: mutmut mutates the pure core (`[tool.mutmut]` in
+# pyproject.toml) and runs the unit and contract tests against each mutant.
+# A surviving mutant is a mistake no test notices. Weekly and on demand; the
+# report is the job summary. The job fails only if mutmut itself cannot run
+# (for instance the unmutated tests fail), never because mutants survive.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutmut:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          save-cache: false
+
+      - name: Install dependencies
+        run: uv sync --locked --no-build --group mutation
+
+      - name: Run mutmut
+        run: uv run --no-sync mutmut run --max-children "$(nproc)"
+
+      - name: Report surviving mutants
+        if: always()
+        run: uv run --no-sync python scripts/qualification/mutation_report.py >> "$GITHUB_STEP_SUMMARY"

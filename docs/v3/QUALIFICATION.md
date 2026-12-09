@@ -116,16 +116,30 @@ disk for every hit (4132 reads with 4096 hits), v3 never does. The v2
 preview figure was a bare `pread` (0.1 ms), not comparable with v3's
 worker round trip, so it is left out.
 
-## Mutation campaign (§28)
+## Mutation testing (§28)
 
-`scripts/qualification/mutation_campaign.py`: 54 single-anchor mutants of
-the real v3 code (9 scanner, 11 reader/geometry, 5 health, 12
-selection/export, 13 Windows reply parsers, 4 fixture attestation), each
-applied to a private copy of the tree, with an unmutated baseline first.
-First run: 35 killed, 18 survived, 1 timeout (an empty transfer looping
-forever). Each survivor got a witness test that reaches the fault point
-(call counts, offsets, exact errors); the campaign now kills 54/54, in
-CI (job `mutation`) on every push. No mutant is ever committed.
+`mutmut` (pinned in the `mutation` dependency group, configured in
+`pyproject.toml`) mutates the pure core: scanner, query, geometry, reader,
+health, selection, export policy and service, output-file helpers,
+Windows reply parsers. It runs the unit and contract tests against each
+mutant. Error messages are not mutated. Weekly and on demand
+(`mutation.yml`); the survivors are listed in the job summary
+(`mutation_report.py`). It is an audit tool, not a gate: no target score.
+
+Development machine, 1773 mutants, about 8 minutes:
+
+| | killed | survived | timeout | no test reaches it |
+|---|---|---|---|---|
+| first run | 1352 | 392 | 10 | 19 |
+| after the new tests | 1400 | 344 | 10 | 19 |
+
+The new tests cover the real holes the first run showed: a read spanning
+several native transfers, the exact block and byte limits and the version
+of the selection, short and chunked writes, Windows collision codes, a
+non-regular output, the edges of the GPT usable area and partition
+entries, the scanner's input checks. Most remaining survivors change only
+diagnostics (an error's offset or length) or are equivalent (a wider read
+window); they are read when the core changes, not chased to zero.
 
 ## Gates
 
@@ -142,13 +156,13 @@ CI (job `mutation`) on every push. No mutant is ever committed.
 
 ## Local evidence (development machine, commit of this record)
 
-- `uv run pytest -q`: 557 passed, 11 skipped (native Windows/macOS tests).
+- `uv run pytest -q`: 587 passed, 11 skipped (native Windows/macOS tests).
 - Branch coverage `--cov=recoverpy --cov-branch`: 85 % total. Native
   bindings are covered on their runner only; fakes are not counted as
   native proof.
 - `check_test_isolation.py`: every collected test passes run alone.
 - `architecture_guard_v3.py .`: 78 modules, 213 edges, 0 issues.
-- `mutation_campaign.py`: 54/54 killed. `perf_bench.py --mib 256 --repeat 3`: table above.
+- `mutmut run`: 1400 of 1773 mutants killed (above). `perf_bench.py --mib 256 --repeat 3`: table above.
 - `ruff check`: clean. `pyright` strict, for Linux, Darwin and Windows:
   0 errors (also run in CI, job `lint`).
 

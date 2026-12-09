@@ -93,6 +93,9 @@ dev = [
     "pytest-mock>=3.14.0",
     "pytest-cov>=5.0.0",
 ]
+mutation = [
+    "mutmut>=3.10.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -114,3 +117,24 @@ reportUnknownMemberType = "none"
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+# Mutation testing of the pure core (reference §28): `uv run --group mutation
+# mutmut run`, weekly in CI (`mutation.yml`). Messages are not mutated: a test
+# pinning an error text proves nothing about the bytes.
+[tool.mutmut]
+source_paths = [
+    "recoverpy/lib/search/scanner.py",
+    "recoverpy/lib/search/query.py",
+    "recoverpy/lib/storage/geometry.py",
+    "recoverpy/lib/storage/reader.py",
+    "recoverpy/lib/storage/health.py",
+    "recoverpy/lib/export/selection.py",
+    "recoverpy/lib/export/policy.py",
+    "recoverpy/lib/export/service.py",
+    "recoverpy/lib/platforms/regular.py",
+    "recoverpy/lib/platforms/windows/wire.py",
+]
+pytest_add_cli_args_test_selection = ["tests/unit", "tests/contract"]
+also_copy = ["recoverpy", "scripts", "tests"]
+disable_mutation_types = ["string.lower", "string.upper", "string.wrap", "string.method.swap"]
