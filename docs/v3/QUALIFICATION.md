@@ -170,11 +170,13 @@ window); they are read when the core changes, not chased to zero.
 
 - **3.0.0a1 alpha: ready for the maintainer's review.** G0–G6 pass for the
   announced scope; G7 stops at publication, which is the maintainer's call.
-- **3.0.0 stable: not before a physical-device check.** The reference
-  (§20.9 G3–G5) allows a stable release on the qualified scope, but every
-  native proof so far uses a disk attached by the OS from a file. One
-  manual read of a real USB stick or SD card per OS by the maintainer
-  (read-only, through the TUI) is recommended before a release candidate.
+- **3.0.0 stable: on the qualified scope only.** Every native proof uses a
+  disk the OS attaches from a file (loop, VHD, hdiutil); physical hardware
+  stays "not qualified" in the README. No step on a Mac or a Windows
+  machine is expected from the maintainer: proofs for those two OS come
+  from CI only. Physical media can move to "qualified" through reports of
+  alpha testers, or on Linux through an optional read of a USB stick or SD
+  card by the maintainer (read-only, through the TUI).
 
 ## Release plan (to be run by the maintainer only)
 
@@ -187,5 +189,5 @@ window); they are read when the core changes, not chased to zero.
    PyPI resolves. A GitHub *pre-release* triggers neither; publishing the
    alpha to PyPI by hand must not be followed by the AUR job.
 3. Tag `v3.0.0a1` on the reviewed commit, publish it as a pre-release.
-4. Before a stable 3.0.0: read one physical removable device per OS with
-   the TUI, then a release candidate.
+4. Then `3.0.0rc1`, and `3.0.0` with the same support table, unless a
+   report of the alpha changes it.
