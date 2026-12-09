@@ -16,7 +16,9 @@ README for what is qualified.
   ever opened read-only.
 - Destination check before saving from a device: a folder on the same
   storage as the source is refused; when RecoverPy cannot prove the
-  storage is distinct, you confirm that exact situation first.
+  storage is distinct, you confirm that exact situation first. On Linux,
+  ext3/ext4 (journal on the same disk) and XFS (no external log) on another
+  disk are proven distinct, as FAT and exFAT are.
 - `--source IMAGE` pre-fills a disk image; `--version`.
 - Multi-line search queries (pasted text keeps its lines).
 - Search encodings: UTF-8 (default), UTF-16 LE/BE, Windows-1252, or

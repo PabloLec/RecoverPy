@@ -3,9 +3,16 @@
 The destination is a pinned directory descriptor: its mount comes from
 `/proc/self/fdinfo/<fd>` joined to `mountinfo` by mount ID (never a path
 prefix). The filesystem node backs onto the verified data device of that
-mount; only single-device filesystems (FAT family) are complete. Anything
-else (ext4/XFS external journals, Btrfs, overlay, network, tmpfs) stays
-incomplete: a raw source then needs a consent, unless a shared node is known.
+mount. It is complete when nothing else can hold its data:
+- FAT family: single-device filesystems;
+- XFS without `logdev=` or `rtdev=` in its options: an external log or
+  realtime device cannot be used without them, and the kernel shows them;
+- ext3/ext4 whose journal is an inode of the data device: jbd2 lists it as
+  `/proc/fs/jbd2/<data device>-<inode>` (an external journal is listed
+  under its own device name, and no journal gives no entry).
+Anything else (ext4 without a proven internal journal, Btrfs, overlay,
+network, tmpfs) stays incomplete: a raw source then needs a consent, unless
+a shared node is known.
 """
 
 from __future__ import annotations
@@ -30,6 +37,8 @@ from recoverpy.lib.storage.topology import (
 
 _SINGLE_DEVICE_FS = frozenset({b"vfat", b"msdos", b"exfat"})
 _KNOWN_AUXILIARY_FS = frozenset({b"ext2", b"ext3", b"ext4", b"xfs"})
+_JOURNALED_EXT = frozenset({b"ext3", b"ext4"})
+_XFS_AUXILIARY_OPTIONS = (b"logdev=", b"rtdev=")
 _FAILURES = (OSError, ValueError, RuntimeError)
 
 
@@ -46,10 +55,39 @@ def _mount_source_device(row: MountRow) -> tuple[int, int] | None:
     return os.major(status.st_rdev), os.minor(status.st_rdev)
 
 
+def xfs_single_device(row: MountRow) -> bool:
+    """XFS shows an external log or realtime device in its options."""
+    return row.fstype == b"xfs" and not any(
+        option.startswith(_XFS_AUXILIARY_OPTIONS) for option in row.super_options.split(b",")
+    )
+
+
+def internal_journal(proc_root: Path, device_name: str) -> bool:
+    """jbd2 names the journal of an ext3/ext4 filesystem `<device>-<inode>`
+    when it is an inode of that device, and after the journal device itself
+    when it is external."""
+    prefix = device_name + "-"
+    try:
+        with os.scandir(proc_root / "fs" / "jbd2") as entries:
+            for entry in entries:
+                inode = entry.name[len(prefix) :] if entry.name.startswith(prefix) else ""
+                if inode.isascii() and inode.isdigit():
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def filesystem_node(
-    row: MountRow, namespace: tuple[int, int], keys: dict[tuple[int, int], str]
+    row: MountRow,
+    namespace: tuple[int, int],
+    keys: dict[tuple[int, int], str],
+    *,
+    single_device: bool = False,
 ) -> Node:
-    """Node of the mounted filesystem holding the destination directory."""
+    """Node of the mounted filesystem holding the destination directory;
+    `single_device` is the proof that its data device holds everything
+    (journal, log), established by the caller."""
     reasons: set[str] = set()
     parents: list[str] = []
     data_device = row.dev if row.dev[0] != 0 else None
@@ -62,7 +100,8 @@ def filesystem_node(
         parents.append(keys[hint])
         reasons.add("mount_source_hint")
     if row.fstype in _KNOWN_AUXILIARY_FS:
-        reasons.add("auxiliary_devices_unverified")
+        if not single_device:
+            reasons.add("auxiliary_devices_unverified")
     elif row.fstype not in _SINGLE_DEVICE_FS:
         reasons.add("filesystem_dependencies_unverified")
     key = f"linux-mount:{namespace[0]}:{namespace[1]}:{row.mount_id}"
@@ -72,6 +111,17 @@ def filesystem_node(
 class LinuxStorageProof:
     """Implements `storage.contracts.TopologyProbe` for Linux block sources."""
 
+    def _single_device(self, row: MountRow, sysfs: Sysfs) -> bool:
+        if row.fstype == b"xfs":
+            return xfs_single_device(row)
+        if row.fstype not in _JOURNALED_EXT or row.dev[0] == 0:
+            return False
+        try:
+            path = sysfs.path_of(row.dev)
+        except (MountProofLost, *_FAILURES):
+            return False
+        return internal_journal(self._proc_root, path.name)
+
     def __init__(
         self,
         sysfs_root: Path = Path("/sys"),
@@ -80,6 +130,7 @@ class LinuxStorageProof:
         fstat: Callable[[int], os.stat_result] = os.fstat,
     ) -> None:
         self._sysfs_root = sysfs_root
+        self._proc_root = proc_root
         self._mounts = ProcMounts(proc_root, fstat=fstat)
 
     def prove(
@@ -109,7 +160,9 @@ class LinuxStorageProof:
         ):
             # The device seen now is not the incarnation that was opened.
             return unknown_proof(context, "source_incarnation_changed")
-        fs_node = filesystem_node(mount.row, mount.namespace, keys)
+        fs_node = filesystem_node(
+            mount.row, mount.namespace, keys, single_device=self._single_device(mount.row, sysfs)
+        )
         try:
             full = Graph([*graph.nodes.values(), fs_node])
         except TopologyError:

@@ -61,9 +61,10 @@ def procfs(root: Path, mountinfo: bytes, fdinfo: dict[int, int] | None = None) -
     return root
 
 
-def mount_line(mount_id: int, dev, point: bytes, fstype: bytes, source: bytes = b"none") -> bytes:
-    return b"%d 1 %d:%d / %s rw shared:1 - %s %s rw\n" % (
-        mount_id, dev[0], dev[1], point, fstype, source,
+def mount_line(mount_id: int, dev, point: bytes, fstype: bytes, source: bytes = b"none",
+               options: bytes = b"rw") -> bytes:
+    return b"%d 1 %d:%d / %s rw shared:1 - %s %s %s\n" % (
+        mount_id, dev[0], dev[1], point, fstype, source, options,
     )
 
 

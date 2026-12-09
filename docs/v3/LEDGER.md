@@ -490,6 +490,19 @@ implemented, and completely?"). Gaps found and closed:
   route with UTF-16 text at an odd offset saved as text, Pilot test of the
   selector, result row and block view.
 
+### Linux destination proof for ext3/ext4 and XFS (reference §29.4, R10 (b)) — DONE_LOCAL
+
+- The filesystem node of an ext3/ext4 mount is complete when jbd2 lists its
+  journal as `/proc/fs/jbd2/<data device>-<inode>` (an inode of the data
+  device). An external journal is listed under its own device name, a
+  missing journal gives no entry: both stay UNKNOWN.
+- XFS is complete when its options show neither `logdev=` nor `rtdev=`: the
+  kernel needs them to use an external log or realtime device, and prints
+  them in the mount table.
+- Unprivileged, read-only evidence; a proven journal never hides a shared
+  disk (the data device chain is unchanged). Checked on a real machine
+  (`dm-1-8`, `nvme0n1p2-8`) and in the native bench on the ext4 fixture.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |

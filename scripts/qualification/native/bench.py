@@ -244,6 +244,12 @@ def ext4_filesystem(image: Path, mount: Path, markers: Markers) -> dict[str, boo
         tool("mount", "-t", "ext4", device, mount)
         try:
             _attested_mount(mount, device)
+            # The destination proof reads the journal location from jbd2.
+            assert sys.platform.startswith("linux")
+            from recoverpy.lib.platforms.linux.proof import internal_journal
+
+            require(internal_journal(Path("/proc"), Path(device).name),
+                    "jbd2 does not list the internal journal of the fixture")
             return seed_and_transition(mount, markers)
         finally:
             tool("umount", mount)
