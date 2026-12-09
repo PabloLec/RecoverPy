@@ -136,11 +136,26 @@ def attest_loop(device: str, image: Path, *, writable: bool = False) -> None:
     require(stat.S_ISBLK(os.stat(device, follow_symlinks=False).st_mode), "not a block device")
 
 
+def wait_loop_free(device: str) -> None:
+    """A detach can complete later (udev may still hold the device open)."""
+    require(re.fullmatch(r"/dev/loop[0-9]+", device) is not None, "unexpected loop name")
+    backing = Path("/sys/class/block") / Path(device).name / "loop" / "backing_file"
+    for _ in range(100):
+        if not backing.exists():
+            return
+        time.sleep(0.1)
+    raise BenchError(f"{device} still bound after its detach")
+
+
 @contextmanager
-def attached_loop(image: Path, sector: int) -> Generator[str]:
-    reply = tool("losetup", "--find", "--show", "--read-only", "--partscan",
-                 "--sector-size", sector, image)
-    device = reply.decode("ascii").strip()
+def attached_loop(image: Path, sector: int, node: str | None = None) -> Generator[str]:
+    """Attach `image` on the first free loop device, or on `node` once free."""
+    if node is not None:
+        wait_loop_free(node)
+    options = ("--show", "--read-only", "--partscan", "--sector-size", sector)
+    where = (node,) if node is not None else ("--find",)
+    reply = tool("losetup", *options, *where, image)
+    device = reply.decode("ascii").strip() if node is None else node
     try:
         attest_loop(device, image)
         yield device
@@ -170,6 +185,25 @@ def attested_whole_disk(attachment: object, image: Path) -> str:
     return mac_attestation(attachment, info, image, apfs_containers())
 
 
+def detach_disk_image(attachment: object, image: Path) -> None:
+    """Unmount then detach the attested disk of `image`. Spotlight or
+    fseventsd may still hold a volume just written: retry, then force (the
+    disk is the bench's own fixture, attested again before each attempt)."""
+    for attempt in range(6):
+        disk = attested_whole_disk(attachment, image)
+        if attempt == 0:
+            subprocess.run(["/usr/sbin/diskutil", "unmountDisk", disk], check=False,
+                           capture_output=True, timeout=TOOL_TIMEOUT)
+        force = ("-force",) if attempt == 5 else ()
+        try:
+            tool(HDIUTIL, "detach", *force, disk)
+            return
+        except BenchError:
+            if attempt == 5:
+                raise
+            time.sleep(2)
+
+
 @contextmanager
 def attached_disk_image(image: Path) -> Generator[str]:
     reply = tool(HDIUTIL, "attach", "-readonly", "-nomount", "-plist",
@@ -180,7 +214,7 @@ def attached_disk_image(image: Path) -> Generator[str]:
         require(stat.S_ISCHR(os.stat(raw, follow_symlinks=False).st_mode), "not a raw node")
         yield raw
     finally:
-        tool(HDIUTIL, "detach", attested_whole_disk(attachment, image))
+        detach_disk_image(attachment, image)
 
 
 # ----------------------------------------------------------------- Windows
@@ -248,7 +282,7 @@ def apfs_filesystem(image: Path, markers: Markers) -> dict[str, bool]:
         _attested_mount(mount, f"/dev/{volume}")
         return seed_and_transition(mount, markers)
     finally:
-        tool(HDIUTIL, "detach", attested_whole_disk(attachment, image))
+        detach_disk_image(attachment, image)
 
 
 def ntfs_filesystem(vhd: Path, size: int, mount: Path, markers: Markers) -> dict[str, bool]:
@@ -340,11 +374,12 @@ class DiskToAttach:
     linux_sector: int = 512
 
 
-def attached(disk: DiskToAttach) -> AbstractContextManager[str]:
+def attached(disk: DiskToAttach, reuse: str | None = None) -> AbstractContextManager[str]:
     """Attach `disk` read-only with the tool of this OS for the `with` block;
-    yield its name as the device list shows it."""
+    yield its name as the device list shows it. On Linux, `reuse` names the
+    loop device to attach it to (the others pick the name themselves)."""
     if sys.platform.startswith("linux"):
-        return attached_loop(disk.image, disk.linux_sector)
+        return attached_loop(disk.image, disk.linux_sector, reuse)
     if sys.platform == "darwin":
         return attached_disk_image(disk.image)
     if sys.platform == "win32":
@@ -498,7 +533,10 @@ def qualify_filesystem(work: Path) -> dict[str, object]:
     with AppDriver.for_platform(sys.platform) as app:
         with attached(stale_disk) as stale_name:
             stale = app.source(fixture_disk(stale_name), "fixture disk")
-        with attached(disk) as disk_name:
+        # On Linux the new disk takes the very node of the old one: same
+        # name and device number, new incarnation (reference §30.7).
+        reuse = stale_name if sys.platform.startswith("linux") else None
+        with attached(disk, reuse) as disk_name:
             refused = check_stale_descriptor(app, stale)
             report = check_filesystem_disk(sys.platform, disk_name, data, markers)
     require(disk_bytes(disk) == data, "the filesystem disk changed while read-only")
