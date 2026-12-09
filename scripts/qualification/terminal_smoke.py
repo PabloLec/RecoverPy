@@ -59,9 +59,13 @@ def run(image: Path) -> None:
         mark = terminal.mark()
         terminal.type("\x1bOP")  # F1
         terminal.wait_for_text("Shift+Tab to move focus", STEP_TIMEOUT, since=mark)
+        mark = terminal.mark()
         terminal.type("\x1b", pause=0.6)  # Escape (alone, not a sequence prefix)
+        terminal.wait_for_text("Start search", STEP_TIMEOUT, since=mark)  # screen redrawn
         check(True, "F1 opens the keyboard help, Escape closes it")
+        mark = terminal.mark()
         terminal.type(MARKER)
+        terminal.wait_for_text(MARKER[:18], STEP_TIMEOUT, since=mark)  # echoed in the query
         terminal.type("\x13")  # Ctrl+S
         terminal.wait_for_text("Search completed — 1 result", STEP_TIMEOUT)
         check(True, "non-ASCII search typed, started with Ctrl+S, found its one match")

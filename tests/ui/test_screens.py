@@ -86,7 +86,14 @@ async def test_tab_and_shift_tab_move_the_focus(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         query = app.screen.query_one("#search-input", TextArea)
         assert app.focused is query
+        # The focus chain changes when the screen shows the discovered
+        # devices: wait for the screen, not only for the controller.
         await until(pilot, lambda: app.controller.poll().discovery is not None)
+        report = app.controller.poll().discovery
+        assert report is not None
+        screen = app.screen
+        await until(pilot, lambda: screen._discovered == report.sources
+                    and screen._source_list.sources == screen._visible_sources())
         await pilot.pause()
         await pilot.press("tab")
         assert app.focused is not query
