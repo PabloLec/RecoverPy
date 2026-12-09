@@ -45,6 +45,7 @@ _STATUS: Final[dict[ScanState, tuple[str, str]]] = {
     ScanState.PAUSED_LIMIT: ("Paused: result limit", "paused"),
     ScanState.CANCELLING: ("Stopping...", "paused"),
     ScanState.COMPLETED: ("Completed", "completed"),
+    ScanState.COMPLETED_WITH_GAPS: ("Completed, unreadable ranges", "paused"),
     ScanState.CANCELLED: ("Stopped", "paused"),
     ScanState.FAILED: ("Failed", "failed"),
 }
@@ -72,6 +73,7 @@ class SearchScreen(Screen[None]):
         Binding("p", "toggle_pause", "Pause/resume"),
         Binding("x", "stop", "Stop"),
         Binding("l", "release_lot", "Release results"),
+        Binding("u", "skip_unreadable", "Skip unreadable"),
         Binding("right_square_bracket", "next_page", "Next page", key_display="]"),
         Binding("left_square_bracket", "previous_page", "Previous page", key_display="["),
         Binding("b", "back", "New search"),
@@ -82,6 +84,9 @@ class SearchScreen(Screen[None]):
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)  # type: ignore[arg-type]
         self._pending_query: str | None = None
+        self._pending_skip = False
+        self._query_text = ""
+        self._source_text = ""
         self._run: RunSnapshot | None = None
         self._page = 0
         self._epoch = 0
@@ -128,6 +133,18 @@ class SearchScreen(Screen[None]):
             "Release & continue", id="release-button", variant="warning"
         )
         self._release_button.display = False
+        self._skip_button = Button(
+            "Skip unreadable & retry", id="skip-button", variant="warning"
+        )
+        self._skip_button.display = False
+        self._unreadable_label = Label("", id="search-unreadable-value", markup=False)
+        self._unreadable_row = Horizontal(
+            Label("Unreadable", classes="search-key"),
+            self._unreadable_label,
+            classes="search-meta-row",
+            id="search-unreadable-row",
+        )
+        self._unreadable_row.display = False
 
         results_card = Vertical(
             self._empty_hint, self._result_list, id="search-results-card", classes="card"
@@ -163,6 +180,7 @@ class SearchScreen(Screen[None]):
                 self._elapsed_label,
                 classes="search-meta-row",
             ),
+            self._unreadable_row,
             id="search-stats-panel",
             classes="card -waiting",
         )
@@ -176,6 +194,7 @@ class SearchScreen(Screen[None]):
             self._pause_button,
             self._stop_button,
             self._release_button,
+            self._skip_button,
             Button("New search", id="back-button", variant="error"),
             id="search-actions",
             classes="action-bar",
@@ -192,9 +211,12 @@ class SearchScreen(Screen[None]):
         self._status_pulse.resume()
 
     # ------------------------------------------------------------------- start
-    def begin(self, text: str, source_label: str) -> None:
+    def begin(self, text: str, source_label: str, *, skip_unreadable: bool = False) -> None:
         """Prepare for a new search; it starts once the source is open."""
         self._pending_query = text
+        self._pending_skip = skip_unreadable
+        self._query_text = text
+        self._source_text = source_label
         self._run = None
         self._page = 0
         self._epoch = 0
@@ -209,6 +231,8 @@ class SearchScreen(Screen[None]):
         self._query_label.update(printable_label(" ⏎ ".join(lines)))
         self._source_label.update(printable_label(source_label))
         self._empty_hint.update("Opening the source…")
+        self._unreadable_row.display = False
+        self._skip_button.display = False
         self._set_status("Opening...", "waiting")
 
     # ---------------------------------------------------------------- snapshot
@@ -227,10 +251,12 @@ class SearchScreen(Screen[None]):
             return
         if snapshot.phase is SourcePhase.OPEN and self._pending_query is not None:
             text, self._pending_query = self._pending_query, None
-            if controller.start_search(text):
+            if controller.start_search(text, skip_unreadable=self._pending_skip):
                 self._started_at = monotonic()
                 self._set_status("Searching...", "searching")
                 self.set_focus(self._result_list)
+                # This snapshot predates the new run: show it from the next one.
+                return
             else:
                 self.notify("The search could not start.", severity="error")
         if snapshot.health is not None and snapshot.health.name != "VALID":
@@ -281,6 +307,14 @@ class SearchScreen(Screen[None]):
         )
         self._stop_button.disabled = terminal or run.state is ScanState.CANCELLING
         self._release_button.display = run.state is ScanState.PAUSED_LIMIT
+        self._skip_button.display = self._can_skip()
+        if run.unreadable is not None:
+            self._unreadable_row.display = True
+            gaps = len(run.unreadable.gaps)
+            self._unreadable_label.update(
+                f"{gaps:,} range{'s' if gaps != 1 else ''} · "
+                f"{run.unreadable.unreadable_bytes:,} bytes skipped"
+            )
         self._open_button.disabled = self._result_list.selected_hit() is None
         self._progress_bar.update(total=100, progress=run.progress)
         self._progress_label.update(f"{run.progress}%")
@@ -310,11 +344,22 @@ class SearchScreen(Screen[None]):
         if run.state is ScanState.COMPLETED:
             self._flash_status_badge("success")
             self.notify(f"Search completed — {count:,} {noun}", title="Scan finished")
+        elif run.state is ScanState.COMPLETED_WITH_GAPS:
+            unreadable = run.unreadable
+            skipped = unreadable.unreadable_bytes if unreadable is not None else 0
+            self.notify(
+                f"Search completed — {count:,} {noun}. {skipped:,} unreadable bytes were "
+                "skipped: nothing can be found inside them.",
+                title="Scan finished with unreadable ranges",
+                severity="warning",
+            )
         elif run.state is ScanState.CANCELLED:
             self.notify(f"Search stopped — {count:,} {noun} kept", title="Scan stopped")
         else:
             self._flash_status_badge("error")
             message = run.error.user_message if run.error else "The scan failed."
+            if self._can_skip():
+                message += " Press u to search again, skipping unreadable ranges."
             self.notify(message, title="Scan failed", severity="error")
 
     def _tick_counter(self, target: int, *, final: bool) -> None:
@@ -354,6 +399,7 @@ class SearchScreen(Screen[None]):
             "pause-button": self.action_toggle_pause,
             "stop-button": self.action_stop,
             "release-button": self.action_release_lot,
+            "skip-button": self.action_skip_unreadable,
             "back-button": self.action_back,
         }
         action = actions.get(event.button.id or "")
@@ -412,6 +458,33 @@ class SearchScreen(Screen[None]):
             answered,
         )
 
+    def _can_skip(self) -> bool:
+        return self._pending_query is None and self._app.controller.can_skip_unreadable(
+            self._query_text, self._run
+        )
+
+    async def action_skip_unreadable(self) -> None:
+        if not self._can_skip():
+            return
+
+        def answered(confirmed: bool | None) -> None:
+            if confirmed and self._can_skip():
+                log.info("search - Searching again, skipping unreadable ranges")
+                self.begin(self._query_text, self._source_text, skip_unreadable=True)
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Skip unreadable ranges?",
+                "The source reported a read error. RecoverPy can search it again and "
+                "skip the ranges it cannot read: no match can be found inside them. "
+                "A failing disk may get worse with every read: if the data matters, "
+                "first make an image of the disk with a dedicated tool (such as GNU "
+                "ddrescue), then search the image.",
+                "Search again",
+            ),
+            answered,
+        )
+
     async def action_next_page(self) -> None:
         run = self._run
         if run is not None and (self._page + 1) * MAX_PAGE_SIZE < run.counters.retained:
@@ -436,6 +509,8 @@ class SearchScreen(Screen[None]):
             return True if self._result_list.selected_hit() is not None else None
         if action in ("toggle_pause", "stop"):
             return run is not None and not run.state.terminal
+        if action == "skip_unreadable":
+            return self._can_skip()
         if action == "release_lot":
             return run is not None and run.state is ScanState.PAUSED_LIMIT
         if action in ("next_page", "previous_page"):

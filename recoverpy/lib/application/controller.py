@@ -429,8 +429,11 @@ class Controller:
             return error.problem.value
         return None
 
-    def start_search(self, text: str) -> bool:
-        """Parse and start a search. Raises QueryError for an invalid query."""
+    def start_search(self, text: str, *, skip_unreadable: bool = False) -> bool:
+        """Parse and start a search. Raises QueryError for an invalid query.
+
+        `skip_unreadable` is the user's explicit choice after a read error
+        (single-line queries only, see `can_skip_unreadable`)."""
         query: SearchQuery = parse_query(text)
         source = self._source
         if self._phase is not SourcePhase.OPEN or source is None or self._shutdown:
@@ -445,11 +448,26 @@ class Controller:
             run_id=next(self._run_ids),
             settings=self._settings,
             budget=self._budget,
+            skip_unreadable=skip_unreadable,
             thread_factory=self._thread_factory,
         )
         self._run_snapshot = None
         self._run.start()
         return True
+
+    @staticmethod
+    def can_skip_unreadable(text: str, run: RunSnapshot | None) -> bool:
+        """True when `run`, a normal search of `text`, failed on a read error of
+        the media, and `text` is a single-line query: the search may then be
+        started again skipping unreadable ranges."""
+        if run is None or run.state is not ScanState.FAILED or run.unreadable is not None:
+            return False
+        if run.error is None or run.error.kind is not ErrorKind.READ_ERROR:
+            return False
+        try:
+            return not parse_query(text).lines
+        except QueryError:
+            return False
 
     def _run_terminal(self) -> bool:
         return self._run_snapshot is not None and self._run_snapshot.state.terminal

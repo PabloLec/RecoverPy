@@ -4,6 +4,8 @@ scanning. Real temporary images, real controller, no mock of the engine."""
 
 from __future__ import annotations
 
+import errno
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -17,6 +19,7 @@ from recoverpy.lib.export.models import SaveKind
 from recoverpy.lib.export.service import ExportService
 from recoverpy.lib.platforms.image import ImageBackend
 from recoverpy.lib.platforms.posix import PosixDestination
+from recoverpy.lib.search.models import ScanState
 from recoverpy.lib.storage.models import DiscoveryReport, MountState, SourceKind
 from recoverpy.lib.storage.service import StorageService
 from recoverpy.ui.app import RecoverpyApp
@@ -319,3 +322,68 @@ async def test_quit_during_a_scan_stops_it_and_waits_for_the_worker(tmp_path):
     assert app.return_code in (None, 0)
     after = image.stat()
     assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+
+class _BadSectorTransport:
+    """A real file transport whose reads touching [bad, bad + 512) fail with EIO."""
+
+    def __init__(self, inner, bad):
+        self._inner, self._bad = inner, bad
+
+    def read_native(self, offset, length):
+        if offset < self._bad + 512 and self._bad < offset + length:
+            raise OSError(errno.EIO, "Input/output error")
+        return self._inner.read_native(offset, length)
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+class _BadSectorImages(ImageBackend):
+    def __init__(self, bad):
+        super().__init__()
+        self._bad = bad
+
+    def open(self, descriptor):
+        opened = super().open(descriptor)
+        return replace(opened, transport=_BadSectorTransport(opened.transport, self._bad))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX destination in this test")
+@pytest.mark.asyncio
+async def test_a_read_error_can_be_skipped_after_explicit_confirmation(tmp_path):
+    image = make_image(tmp_path, at_block=6)
+    backend = _BadSectorImages(bad=1024)
+    controller = Controller(
+        StorageService({"image": backend}, image_backend=backend),
+        export=ExportService(PosixDestination()),
+    )
+    app = RecoverpyApp(controller, initial_image=str(image))
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = await start_search(pilot)
+        assert screen._run is not None and screen._run.state is ScanState.FAILED
+        await until(pilot, lambda: screen._skip_button.display)
+        await pilot.press("u")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmModal))
+        await pilot.click("#confirm-button")
+        await until(
+            pilot,
+            lambda: screen._run is not None and screen._run.state is ScanState.COMPLETED_WITH_GAPS,
+        )
+        assert screen._run.counters.admitted == 1
+        assert screen._unreadable_row.display and not screen._skip_button.display
+        assert "512 bytes skipped" in str(screen._unreadable_label.render())
+
+
+@pytest.mark.asyncio
+async def test_a_multi_line_query_is_not_offered_to_skip_read_errors(tmp_path):
+    image = make_image(tmp_path)
+    backend = _BadSectorImages(bad=0)
+    controller = Controller(StorageService({"image": backend}, image_backend=backend))
+    app = RecoverpyApp(controller, initial_image=str(image))
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = await start_search(pilot, "Lorem\nipsum")
+        assert screen._run is not None and screen._run.state is ScanState.FAILED
+        await pilot.pause()
+        assert not screen._skip_button.display
+        assert not controller.can_skip_unreadable("Lorem\nipsum", screen._run)
