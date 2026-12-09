@@ -138,12 +138,22 @@ class AppDriver:
         self.wait_scan(timeout)
         run = self._controller.poll().run
         expect(run is not None and run.state is ScanState.COMPLETED, "scan did not complete")
+        return self.all_hits()
+
+    def all_hits(self) -> list[Hit]:
+        """Every hit retained by the last scan, in offset order."""
         hits: list[Hit] = []
         number = 0
         while (page := self._controller.page(number)) is not None and page.rows:
             hits.extend(page.rows)
             number += 1
         return sorted(hits, key=lambda hit: hit.offset)
+
+    def opened_block_size(self) -> int:
+        source = self._controller.poll().source
+        expect(source is not None, "no source opened")
+        assert source is not None
+        return source.display_block_size
 
     def wait_scan(self, timeout: float = 300.0) -> None:
         """Wait until the current scan ended, whatever its outcome."""

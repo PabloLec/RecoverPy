@@ -320,9 +320,39 @@ def check_read_error(platform: str, label: str, error_start: int, error_end: int
         expect(run.frontier <= error_start, f"frontier {run.frontier} past the bad range")
         expect(run.error is not None, "no error reported")
         assert run.error is not None
+        skipped = check_skip_unreadable(app, size, error_start, error_end)
         app.close()
         return {"size": size, "read_failures": failures, "scan": run.state.value,
-                "frontier": run.frontier, "error": run.error.kind.value}
+                "frontier": run.frontier, "error": run.error.kind.value,
+                "skipping": skipped}
+
+
+def check_skip_unreadable(app: AppDriver, size: int, error_start: int,
+                          error_end: int) -> dict[str, object]:
+    """The same device searched again, skipping unreadable ranges (§24.4):
+    the scan covers the whole device, reports exactly the bad range, and
+    invents nothing for it. The device reads as zeros elsewhere, so a NUL
+    query hits every display block outside the bad range, and none inside."""
+    run = app.controller.poll().run
+    expect(app.controller.can_skip_unreadable("RECOVERPY", run), "skipping not offered")
+    expect(app.controller.start_search("\0", skip_unreadable=True), "skipping search refused")
+    app.wait_scan()
+    run = app.controller.poll().run
+    assert run is not None
+    expect(run.state is ScanState.COMPLETED_WITH_GAPS, f"skipping scan ended {run.state.value}")
+    expect(run.frontier == size, f"skipping scan frontier {run.frontier}")
+    unreadable = run.unreadable
+    assert unreadable is not None
+    gaps = [(gap.start, gap.end) for gap in unreadable.gaps]
+    expect(gaps == [(error_start, error_end)], f"unreadable ranges {gaps}")
+    block = app.opened_block_size()
+    hits = app.all_hits()
+    offsets = [hit.offset for hit in hits]
+    expected = [b * block for b in range(size // block)
+                if not error_start <= b * block < error_end]
+    expect(offsets == expected, "NUL hits differ from the readable blocks")
+    return {"scan": run.state.value, "unreadable": gaps,
+            "read_errors": unreadable.read_errors, "hits": len(hits)}
 
 
 # -------------------------------------------------------------- unprivileged
