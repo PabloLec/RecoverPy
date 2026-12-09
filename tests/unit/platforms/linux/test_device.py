@@ -158,6 +158,8 @@ def test_open_reads_through_the_session_and_freezes_geometry(setup):
         (lambda fake: setattr(fake, "dev", (8, 2)), ErrorKind.DEVICE_CHANGED),
         (lambda fake: setattr(fake, "seq", 7), ErrorKind.DEVICE_CHANGED),
         (lambda fake: setattr(fake, "size", 1000), ErrorKind.INVALID_GEOMETRY),
+        # Same node and incarnation, media gone (a loop device detached).
+        (lambda fake: setattr(fake, "size", 0), ErrorKind.NO_MEDIA),
         (lambda fake: setattr(fake, "logical", 520), ErrorKind.INVALID_GEOMETRY),
         (lambda fake: fake.fail.update({BLKGETSIZE64: errno.EIO}), ErrorKind.NATIVE_ERROR),
         (lambda fake: fake.fail.update({BLKSSZGET: errno.EACCES}), ErrorKind.ACCESS_DENIED),

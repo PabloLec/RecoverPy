@@ -84,6 +84,10 @@ def read_geometry(fd: int, ioctl: Ioctl) -> BlockGeometry:
     logical = struct.unpack("=i", logical_buffer)[0]
     if not 512 <= logical <= MAX_ALIGNMENT or logical & (logical - 1):
         raise _geometry_error("logical sector size")
+    if size == 0:
+        # An unbound loop device or an empty card reader: nothing to read,
+        # and nothing a stale descriptor could be allowed to open.
+        raise StorageError(ErrorKind.NO_MEDIA, Stage.OPEN, detail="empty device")
     if size > MAX_OFFSET or size % logical:
         raise _geometry_error("device size")
     physical: int | None = None
