@@ -322,7 +322,7 @@ def check_read_error(platform: str, label: str, error_start: int, error_end: int
         expect(run.error is not None, "no error reported")
         assert run.error is not None
         if wide:
-            skipped = check_skip_bounded(app, error_start)
+            skipped = check_skip_bounded(app, error_start, error_end)
         else:
             skipped = check_skip_unreadable(app, size, error_start, error_end)
         app.close()
@@ -331,10 +331,11 @@ def check_read_error(platform: str, label: str, error_start: int, error_end: int
                 "skipping": skipped}
 
 
-def check_skip_bounded(app: AppDriver, error_start: int) -> dict[str, object]:
+def check_skip_bounded(app: AppDriver, error_start: int, error_end: int) -> dict[str, object]:
     """Skipping a wide unreadable range exceeds the isolation bound: the
-    search stops with its own reason instead of reading the range sector by
-    sector, and never goes past it."""
+    search stops with its own reason instead of reading the whole range
+    sector by sector. It may have isolated its first sectors, never more
+    than the range itself, and never searched past it."""
     expect(app.controller.can_skip_unreadable(), "skipping not offered")
     expect(app.controller.start_search("\0", skip_unreadable=True), "skipping search refused")
     app.wait_scan()
@@ -343,10 +344,13 @@ def check_skip_bounded(app: AppDriver, error_start: int) -> dict[str, object]:
     expect(run.state is ScanState.FAILED, f"bounded skipping scan ended {run.state.value}")
     expect(run.error is not None and run.error.kind is ErrorKind.READ_ERROR_LIMIT,
            f"bounded skipping error {run.error}")
-    expect(run.frontier <= error_start, f"frontier {run.frontier} past the bad range")
+    expect(run.frontier < error_end, f"frontier {run.frontier} past the bad range")
     assert run.error is not None and run.unreadable is not None
+    gaps = [(gap.start, gap.end) for gap in run.unreadable.gaps]
+    expect(all(error_start <= a < b <= error_end for a, b in gaps), f"unreadable ranges {gaps}")
     return {"scan": run.state.value, "error": run.error.kind.value,
-            "read_errors": run.unreadable.read_errors, "frontier": run.frontier}
+            "read_errors": run.unreadable.read_errors, "frontier": run.frontier,
+            "unreadable": gaps}
 
 
 def check_skip_unreadable(app: AppDriver, size: int, error_start: int,
