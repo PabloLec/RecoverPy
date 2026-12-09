@@ -6,6 +6,7 @@ from recoverpy.lib.search.query import (
     MAX_QUERY_LINES,
     QueryError,
     QueryProblem,
+    SearchQuery,
     parse_query,
 )
 
@@ -94,3 +95,20 @@ def test_encoding_rejections_are_typed(text, encoding, problem):
 def test_encoding_must_be_an_encoding():
     with pytest.raises(TypeError):
         parse_query("A", "utf-16")  # type: ignore[arg-type]
+
+
+def test_limits_are_inclusive():
+    assert len(parse_query("\n".join(f"l{i}" for i in range(MAX_QUERY_LINES))).lines) == MAX_QUERY_LINES
+    assert parse_query("a" * MAX_QUERY_BYTES).anchor == b"a" * MAX_QUERY_BYTES
+    # Encoded size counts, not characters: UTF-16 doubles it.
+    assert parse_query("a" * (MAX_QUERY_BYTES // 2), Encoding.UTF16LE).anchor
+    with pytest.raises(QueryError) as caught:
+        parse_query("a" * (MAX_QUERY_BYTES // 2 + 1), Encoding.UTF16LE)
+    assert caught.value.problem is QueryProblem.TOO_LONG
+
+
+@pytest.mark.parametrize("bad", [{"anchor": b""}, {"anchor": "A"}, {"anchor": b"A", "lines": (b"",)},
+                                 {"anchor": b"A", "lines": ("A",)}])
+def test_a_query_needs_non_empty_bytes(bad):
+    with pytest.raises(ValueError):
+        SearchQuery(**bad)

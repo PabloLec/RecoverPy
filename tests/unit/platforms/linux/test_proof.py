@@ -83,15 +83,27 @@ def test_anonymous_device_is_unknown(tmp_path, directory):
 
 def test_changed_source_incarnation_or_bad_procfs_is_unknown(tmp_path, directory):
     probe = _probe(tmp_path, directory, (8, 16), b"vfat")
-    assert probe.prove((8, 1, 55), directory, CTX).relation is Relation.UNKNOWN
+    changed = probe.prove((8, 1, 55), directory, CTX)
+    assert changed.relation is Relation.UNKNOWN
+    assert changed.reasons == frozenset({"source_incarnation_changed"})
+    unsupported = probe.prove((8, 1), directory, CTX)
+    assert unsupported.relation is Relation.UNKNOWN
+    assert unsupported.reasons == frozenset({"source_identity_unsupported"})
     (tmp_path / "proc" / "self" / "mountinfo").write_bytes(b"garbage")
-    assert probe.prove(SDA1, directory, CTX).relation is Relation.UNKNOWN
+    broken = probe.prove(SDA1, directory, CTX)
+    assert broken.relation is Relation.UNKNOWN
+    assert broken.reasons == frozenset({"observation_failed"})
+    # Every refusal is bound to its request.
+    assert broken.digest != probe.prove(SDA1, directory, ("o",)).digest
+    assert changed.digest != probe.prove((8, 1, 55), directory, ("o",)).digest
 
 
 def test_digest_binds_the_request(tmp_path, directory):
     probe = _probe(tmp_path, directory, (8, 16), b"ext4")
     assert probe.prove(SDA1, directory, CTX).digest == probe.prove(SDA1, directory, CTX).digest
     assert probe.prove(SDA1, directory, CTX).digest != probe.prove(SDA1, directory, ("o",)).digest
+    # Another source with the same destination is another proof.
+    assert probe.prove(SDA1, directory, CTX).digest != probe.prove((8, 2, 101), directory, CTX).digest
 
 
 @pytest.mark.parametrize(
@@ -103,6 +115,7 @@ def test_digest_binds_the_request(tmp_path, directory):
         ((), Relation.UNKNOWN),  # no journal entry at all
         (("sdb-x8", "sdb", "sdb1-8", "sd-8"), Relation.UNKNOWN),  # not "<sdb>-<inode>"
         (("sdb-٨",), Relation.UNKNOWN),  # a Unicode digit is not an inode number
+        (("sdc-8",), Relation.UNKNOWN),  # the internal journal of another filesystem
     ],
 )
 def test_ext4_on_another_disk_is_disjoint_only_with_an_internal_journal(
@@ -131,3 +144,9 @@ def test_xfs_on_another_disk_is_disjoint_without_external_log_or_realtime_device
 def test_a_proven_journal_never_hides_a_shared_disk(tmp_path, directory):
     proof = _probe(tmp_path, directory, (8, 2), b"ext4", jbd2=("sda2-8",)).prove(SDA1, directory, CTX)
     assert proof.relation is Relation.SHARED
+
+
+def test_ext2_never_proves_a_single_device(tmp_path, directory):
+    proof = _probe(tmp_path, directory, (8, 16), b"ext2", jbd2=("sdb-8",)).prove(SDA1, directory, CTX)
+    assert proof.relation is Relation.UNKNOWN
+    assert "auxiliary_devices_unverified" in proof.reasons
