@@ -5,7 +5,11 @@ Contract:
 - an ordinary file may return a positive short count: the rest is read from
   the exact remaining position; zero bytes inside the known size is a
   SHORT_READ, never a normal end of file;
-- a raw transfer must return exactly the requested count;
+- a raw transfer must return exactly the requested count. A block device
+  returns a positive short count when a later sector of the request failed
+  (Linux reports the bytes transferred before the error): that is a
+  READ_ERROR at the first byte not returned, and the bytes are never
+  stitched with a second request;
 - a failure after the first segment returns nothing for that request;
 - nothing is padded, no zero is invented.
 """
@@ -55,7 +59,13 @@ def read_view(
         data = _checked(read_native(segment.offset, segment.length), segment.offset, segment.length)
         if len(data) != segment.length:
             if raw:
-                raise _short(segment.offset, segment.length, "raw short transfer")
+                raise StorageError(
+                    ErrorKind.READ_ERROR,
+                    Stage.READ,
+                    offset=segment.offset + len(data),
+                    length=segment.length - len(data),
+                    detail="raw short transfer",
+                )
             staging = bytearray(segment.length)
             done = len(data)
             staging[:done] = data

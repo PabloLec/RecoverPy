@@ -40,7 +40,7 @@ def test_zero_bytes_inside_the_source_is_a_short_read_not_eof():
 def test_raw_short_transfer_fails_without_partial_result():
     with pytest.raises(StorageError) as info:
         _read(lambda position, n: DATA[position : position + n - 1], 0, 512, raw=True)
-    assert info.value.kind is ErrorKind.SHORT_READ
+    assert info.value.kind is ErrorKind.READ_ERROR
 
 
 @pytest.mark.parametrize("bad", [None, bytearray(b"x"), "x", b"x" * 20])
@@ -98,7 +98,9 @@ def test_raw_short_transfer_is_never_stitched_even_if_the_rest_would_succeed():
 
     with pytest.raises(StorageError) as info:
         _read(short_then_valid, 0, 512, raw=True)
-    assert info.value.kind is ErrorKind.SHORT_READ
+    # A block device returns a short count when a later sector failed.
+    assert info.value.kind is ErrorKind.READ_ERROR
+    assert (info.value.offset, info.value.length) == (511, 1)
     assert calls == [(0, 512)]
 
 
