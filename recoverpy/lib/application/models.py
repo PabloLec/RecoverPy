@@ -10,6 +10,7 @@ from recoverpy.lib.search.capture import CaptureRelation, HitComparison
 from recoverpy.lib.search.models import RunSnapshot
 from recoverpy.lib.storage.errors import StorageError
 from recoverpy.lib.storage.models import DiscoveryReport, HealthState, OpenedInfo
+from recoverpy.lib.text.text_processing import UTF8, TextForm
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +55,9 @@ class Preview:
     data: bytes
     # Set when the preview was opened from a hit: historical vs current bytes.
     comparison: HitComparison | None = None
+    # How to show the bytes as text: the encoding of the search, aligned on
+    # the hit the navigation started from.
+    form: TextForm = UTF8
 
     @property
     def changed_since_scan(self) -> bool:

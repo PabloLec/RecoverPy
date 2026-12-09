@@ -11,9 +11,19 @@ from textual.containers import Horizontal, Vertical
 from textual.markup import escape
 from textual.message import Message
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Header, Input, ListView, Static, TextArea
+from textual.widgets import (
+    Button,
+    Footer,
+    Header,
+    Input,
+    ListView,
+    Select,
+    Static,
+    TextArea,
+)
 
 from recoverpy.lib.application.models import ControllerSnapshot
+from recoverpy.lib.search.models import Encoding
 from recoverpy.lib.storage.models import SourceDescriptor
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.ui import motion
@@ -40,10 +50,15 @@ class ParamsScreen(Screen[None]):
         """The user asked to search `text` in an image path or a device."""
 
         def __init__(
-            self, text: str, image_path: str | None, descriptor: SourceDescriptor | None
+            self,
+            text: str,
+            image_path: str | None,
+            descriptor: SourceDescriptor | None,
+            encoding: Encoding = Encoding.UTF8,
         ) -> None:
             super().__init__()
             self.text = text
+            self.encoding = encoding
             self.image_path = image_path
             self.descriptor = descriptor
 
@@ -59,6 +74,17 @@ class ParamsScreen(Screen[None]):
             id="search-input", soft_wrap=True, show_line_numbers=False, tab_behavior="focus"
         )
         self._search_input.border_subtitle = ""
+        self._encoding_select: Select[Encoding] = Select(
+            [(encoding.value, encoding) for encoding in Encoding],
+            value=Encoding.UTF8,
+            allow_blank=False,
+            compact=True,
+            id="encoding-select",
+        )
+        self._encoding_select.tooltip = (
+            "How the text is written on the disk. UTF-8 is the most common; "
+            "Windows often uses UTF-16 LE. Hex bytes: write bytes as 52 65 63 6F."
+        )
         self._image_input = Input(
             value=self._initial_image or "",
             placeholder="Path to a disk image file (.img, .dd, .raw…)",
@@ -88,11 +114,13 @@ class ParamsScreen(Screen[None]):
             yield self._banner
             with self._search_card:
                 yield self._search_input
-                yield Static(
-                    "Any fragment of the lost file. Several lines: each must appear nearby.",
-                    classes="hint",
-                    id="search-hint",
-                )
+                with Horizontal(id="search-options"):
+                    yield Static(
+                        "Any fragment of the lost file. Several lines: each must appear nearby.",
+                        classes="hint",
+                        id="search-hint",
+                    )
+                    yield self._encoding_select
             with self._sources_card:
                 yield self._columns
                 yield self._source_list
@@ -240,7 +268,9 @@ class ParamsScreen(Screen[None]):
 
     def action_start_search(self) -> None:
         text = self._query_text()
-        problem = host(self).controller.query_problem(text)
+        chosen = self._encoding_select.value
+        encoding = chosen if isinstance(chosen, Encoding) else Encoding.UTF8
+        problem = host(self).controller.query_problem(text, encoding)
         if problem is not None:
             self.notify(problem, severity="warning")
             return
@@ -249,7 +279,7 @@ class ParamsScreen(Screen[None]):
         if image is None and descriptor is None:
             self.notify("Choose a device or a disk image first.", severity="warning")
             return
-        self.app.post_message(self.StartRequested(text, image, descriptor))
+        self.app.post_message(self.StartRequested(text, image, descriptor, encoding))
 
     def action_browse_image(self) -> None:
         def chosen(path: str | None) -> None:

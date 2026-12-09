@@ -475,6 +475,21 @@ implemented, and completely?"). Gaps found and closed:
   bounds, Pilot test through the TUI; native bench on Linux: the
   device-mapper device with an `error` range is searched again skipping it.
 
+### Search encodings (reference §6.3, §15, Q09) — DONE_LOCAL
+
+- `search/models.Encoding`: UTF-8 (default), UTF-16 LE, UTF-16 BE,
+  Windows-1252, hexadecimal bytes. Chosen explicitly next to the query (no
+  detection: a disk has no single encoding). Lines are split before encoding,
+  no byte order mark, a UTF-16 match may start at an odd offset.
+- `text.TextForm` (codec, unit, parity): results, the block view and the text
+  export decode with the encoding of the search, on the parity of the hit the
+  navigation started from (absolute offsets, kept while moving between
+  blocks). The binary export stays the exact bytes.
+- Proof: query bytes per encoding and typed rejections (unencodable text,
+  malformed hex), parity decoding, text export per block encoding, headless
+  route with UTF-16 text at an odd offset saved as text, Pilot test of the
+  selector, result row and block view.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |

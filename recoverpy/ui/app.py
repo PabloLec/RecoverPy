@@ -150,7 +150,7 @@ class RecoverpyApp(App[None]):
         self._source_label = label
         screen = SearchScreen(name="search")
         await self.push_screen(screen)
-        screen.begin(message.text, label)
+        screen.begin(message.text, label, encoding=message.encoding)
 
     async def open_result(self, hit: Hit) -> None:
         screen = ResultScreen(name="result")

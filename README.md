@@ -36,7 +36,7 @@ If the blocks are gone, recovery is impossible. If they are still there, Recover
 
 ## 🧭 What you can do
 
-* Search a disk, a partition, a volume or a disk image file for a string (UTF-8, multi-line).
+* Search a disk, a partition, a volume or a disk image file for a string (multi-line), written in UTF-8, UTF-16 (little or big endian, as on Windows), Windows-1252, or given as hexadecimal bytes.
 * Inspect the block where each match is found; move to the previous and next blocks.
 * Select blocks and save them as text or as the exact bytes, in a new file.
 

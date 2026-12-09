@@ -9,7 +9,7 @@ from textual.content import Content
 from textual.widgets import Label, ListItem, ListView
 
 from recoverpy.lib.search.models import Hit
-from recoverpy.lib.text.text_processing import printable_line
+from recoverpy.lib.text.text_processing import UTF8, TextForm, printable_line
 from recoverpy.ui import motion
 
 # Cells reserved around the preview text besides the block digits: row accent
@@ -63,9 +63,9 @@ class _ResultRow:
     label: Label
 
 
-def _build_row(hit: Hit, index: int, key: str) -> _ResultRow:
+def _build_row(hit: Hit, index: int, key: str, form: TextForm) -> _ResultRow:
     # Recovered data is untrusted: markup stays disabled on every label.
-    line = printable_line(hit.preview)
+    line = printable_line(hit.preview, form.aligned_to(hit.offset), hit.preview_offset)
     block_label = Label(str(hit.block_index), markup=False, classes="search-inode")
     label = Label(line, markup=False, classes="search-line")
     list_item = ListItem(
@@ -83,6 +83,7 @@ class SearchResultList(ListView):
     def __init__(self, *children: Any, **kwargs: Any) -> None:
         super().__init__(*children, **kwargs)
         self.highlight = ""
+        self.form = UTF8  # encoding of the search; each hit sets the parity
         self._rows: list[_ResultRow] = []
         self._page_key: tuple[int, int, int] | None = None
         self._block_digits = _MIN_BLOCK_DIGITS
@@ -105,7 +106,7 @@ class SearchResultList(ListView):
             return
         tag = "-".join(str(part) for part in key)
         new_rows = [
-            _build_row(hit, index, tag)
+            _build_row(hit, index, tag, self.form)
             for index, hit in enumerate(hits[len(self._rows) :], start=len(self._rows))
         ]
         if not new_rows:

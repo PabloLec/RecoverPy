@@ -9,6 +9,7 @@ from recoverpy.lib.export.policy import (
     output_name,
     render,
 )
+from recoverpy.lib.text.text_processing import TextForm
 
 
 def block(index, data, size=4):
@@ -46,3 +47,14 @@ def test_generated_names_are_portable_and_unique_by_token():
 )
 def test_unsafe_basenames_are_refused(name):
     assert not is_portable_basename(name)
+
+
+def test_text_export_reads_each_block_with_its_encoding():
+    utf16 = TextForm("utf-16-le", 2, 1)  # found by a UTF-16 match at an odd offset
+    blocks = [
+        SelectedBlock(1, "image-1-1", 0, 0, b"\x00" + "été".encode("utf-16-le") + b"\x00", form=utf16),
+        SelectedBlock(1, "image-1-1", 1, 8, b"\xe9t\xe9", form=TextForm("cp1252")),
+    ]
+    assert render(blocks, ExportFormat.TEXT) == "été\nété".encode()
+    # The binary export is the same exact bytes whatever the encoding.
+    assert render(blocks, ExportFormat.BINARY) == blocks[0].data + blocks[1].data

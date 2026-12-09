@@ -11,6 +11,7 @@ from enum import Enum
 
 from recoverpy.lib.storage.errors import StorageError
 from recoverpy.lib.storage.models import SourceKind
+from recoverpy.lib.text.text_processing import UTF8, TextForm
 
 MAX_SELECTION_BYTES = 16 << 20
 MAX_SELECTION_BLOCKS = 32768
@@ -24,6 +25,7 @@ class SelectedBlock:
     offset: int
     data: bytes
     source_kind: SourceKind = SourceKind.IMAGE
+    form: TextForm = UTF8  # how a text export reads these bytes
 
     @property
     def end(self) -> int:

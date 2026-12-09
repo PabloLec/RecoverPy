@@ -2,8 +2,11 @@
 
 import random
 
+import pytest
+
 from recoverpy.lib.text.text_processing import (
     UNREADABLE,
+    TextForm,
     printable_block,
     printable_label,
     printable_line,
@@ -51,3 +54,23 @@ def test_labels_keep_text_and_escape_everything_that_could_mislead():
     assert printable_label("evil\u202etxt.exe") == "evil\\u202etxt.exe"
     assert printable_label("bad\udcff") == "bad\\udcff"
     assert printable_label("\U000e0001") == "\\U000e0001"
+
+
+def test_utf16_is_read_on_the_parity_of_the_match():
+    text = "Récupéré".encode("utf-16-le")
+    data = b"\x00" + text + b"\x00"  # the match starts at an odd offset
+    form = TextForm("utf-16-le", 2).aligned_to(101)  # hit at offset 101
+    # Data starting at offset 100: one byte before the first code unit.
+    assert printable_line(data, form, 100) == UNREADABLE + "Récupéré" + "�"
+    assert printable_block(data[1:], form, 101).startswith("Récupéré")
+    # The other parity reads garbage: the parity is what makes it text.
+    assert "Récupéré" not in printable_line(data, TextForm("utf-16-le", 2), 100)
+
+
+def test_other_codecs_and_invalid_forms():
+    assert printable_line(b"R\xe9\x80", TextForm("cp1252")) == "Ré€"
+    assert printable_line(b"\x00R\x00\xe9", TextForm("utf-16-be", 2)) == "Ré"
+    assert printable_ratio(b"\x00R\x00\xe9", TextForm("utf-16-be", 2)) == 1.0
+    for bad in (("latin-1", 1, 0), ("utf-8", 3, 0), ("utf-16-le", 2, 2)):
+        with pytest.raises(ValueError):
+            TextForm(*bad)

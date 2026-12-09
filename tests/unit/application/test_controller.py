@@ -18,11 +18,17 @@ from recoverpy.lib.platforms.image import ImageBackend
 from recoverpy.lib.platforms.posix import PosixDestination
 from recoverpy.lib.platforms.windows.destination import WindowsDestination
 from recoverpy.lib.search.capture import CaptureRelation
-from recoverpy.lib.search.models import RetentionBudget, ScanSettings, ScanState
+from recoverpy.lib.search.models import (
+    Encoding,
+    RetentionBudget,
+    ScanSettings,
+    ScanState,
+)
 from recoverpy.lib.search.query import QueryError
 from recoverpy.lib.storage.errors import ErrorKind
 from recoverpy.lib.storage.models import HealthState
 from recoverpy.lib.storage.service import StorageService
+from recoverpy.lib.text.text_processing import TextForm
 from tests.helpers_wait import wait_until
 
 SETTINGS = ScanSettings(chunk_size=4096, preview_before=8, preview_after=8, preview_cap=16)
@@ -313,3 +319,38 @@ def test_discovery_is_coalesced_and_off_thread(setup):
     wait_until(lambda: controller.poll().discovery is not None)
     report = controller.poll().discovery
     assert report.sources == () and report.complete
+
+
+def test_a_utf16_search_finds_text_at_an_odd_offset_and_saves_it_as_text(setup, tmp_path):
+    make, _ = setup
+    secret = "Mot de passe: été".encode("utf-16-le")
+    data = bytearray(b"\x00" * (512 * 8))
+    data[512 * 5 + 101 : 512 * 5 + 101 + len(secret)] = secret  # odd offset
+    controller, path = make(bytes(data))
+    opened(controller, path)
+    assert controller.start_search("passe", encoding=Encoding.UTF16LE)
+    snapshot = finished(controller)
+    assert snapshot.run is not None and snapshot.run.state is ScanState.COMPLETED
+    page = controller.page(0)
+    assert page is not None and len(page.rows) == 1
+    hit = page.rows[0]
+    assert hit.offset == 512 * 5 + 101 + 2 * len("Mot de ")
+    controller.request_preview(hit.block_index, hit)
+    wait_until(lambda: controller.poll().preview is not None)
+    preview = controller.poll().preview
+    assert preview is not None and preview.form == TextForm("utf-16-le", 2, 1)
+    assert controller.add_preview_to_selection() is AddResult.ADDED
+    # Navigating to another block keeps the parity of the hit.
+    controller.request_preview(hit.block_index + 1)
+    wait_until(lambda: (p := controller.poll().preview) is not None and p.block_index == 6)
+    assert controller.poll().preview.form == TextForm("utf-16-le", 2, 1)
+    out = tmp_path / "out"
+    out.mkdir()
+    assert controller.save_selection(str(out), ExportFormat.TEXT) is SaveStart.STARTED
+    wait_until(lambda: controller.poll().save_outcome is not None)
+    outcome = controller.poll().save_outcome
+    assert outcome.kind is SaveKind.SAVED
+    assert "Mot de passe: été" in Path(outcome.path).read_text(encoding="utf-8")
+    # A normal (UTF-8) search does not see UTF-16 text.
+    assert controller.start_search("passe")
+    assert finished(controller).run.counters.admitted == 0

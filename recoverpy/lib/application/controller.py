@@ -40,6 +40,7 @@ from recoverpy.lib.export.service import ExportService
 from recoverpy.lib.search.capture import Capture, compare_hit
 from recoverpy.lib.search.engine import ScanCancelled, ScanRun
 from recoverpy.lib.search.models import (
+    Encoding,
     Hit,
     ResultPage,
     RetentionBudget,
@@ -59,6 +60,7 @@ from recoverpy.lib.storage.models import (
 from recoverpy.lib.storage.service import StorageService
 from recoverpy.lib.storage.session import ROLE_PREVIEW, OpenedSource
 from recoverpy.lib.storage.topology import Proof, unknown_proof
+from recoverpy.lib.text.text_processing import UTF8, TextForm
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +69,7 @@ class _PreviewRequest:
     block_index: int
     hit: Hit | None
     anchor: bytes | None
+    form: TextForm
 
 
 def _read_preview(request: _PreviewRequest, stop: Event) -> Preview:
@@ -90,6 +93,7 @@ def _read_preview(request: _PreviewRequest, stop: Event) -> Preview:
         offset=offset,
         data=data,
         comparison=comparison,
+        form=request.form,
     )
 
 
@@ -186,6 +190,7 @@ class Controller:
         self._source: OpenedSource | None = None
         self._run: ScanRun | None = None
         self._run_snapshot: RunSnapshot | None = None
+        self._text_form = UTF8
         self._preview_worker: LatestWorker[_PreviewRequest, Preview] | None = None
         self._nav_ticket: int | None = None
         self._preview: Preview | None = None
@@ -421,20 +426,22 @@ class Controller:
 
     # ------------------------------------------------------------------ search
     @staticmethod
-    def query_problem(text: str) -> str | None:
+    def query_problem(text: str, encoding: Encoding = Encoding.UTF8) -> str | None:
         """User message explaining why `text` cannot be searched, else None."""
         try:
-            parse_query(text)
+            parse_query(text, encoding)
         except QueryError as error:
             return error.problem.value
         return None
 
-    def start_search(self, text: str, *, skip_unreadable: bool = False) -> bool:
+    def start_search(
+        self, text: str, *, encoding: Encoding = Encoding.UTF8, skip_unreadable: bool = False
+    ) -> bool:
         """Parse and start a search. Raises QueryError for an invalid query.
 
         `skip_unreadable` is the user's explicit choice after a read error
         (single-line queries only, see `can_skip_unreadable`)."""
-        query: SearchQuery = parse_query(text)
+        query: SearchQuery = parse_query(text, encoding)
         source = self._source
         if self._phase is not SourcePhase.OPEN or source is None or self._shutdown:
             return False
@@ -452,22 +459,20 @@ class Controller:
             thread_factory=self._thread_factory,
         )
         self._run_snapshot = None
+        self._text_form = TextForm(encoding.codec, encoding.unit)
         self._run.start()
         return True
 
-    @staticmethod
-    def can_skip_unreadable(text: str, run: RunSnapshot | None) -> bool:
-        """True when `run`, a normal search of `text`, failed on a read error of
-        the media, and `text` is a single-line query: the search may then be
-        started again skipping unreadable ranges."""
-        if run is None or run.state is not ScanState.FAILED or run.unreadable is not None:
+    def can_skip_unreadable(self) -> bool:
+        """True when the last search, a normal single-line search, failed on a
+        read error of the media: it may then be started again skipping
+        unreadable ranges."""
+        run, snapshot = self._run, self._run_snapshot
+        if run is None or run.query.lines or snapshot is None or snapshot.run_id != run.run_id:
             return False
-        if run.error is None or run.error.kind is not ErrorKind.READ_ERROR:
+        if snapshot.state is not ScanState.FAILED or snapshot.unreadable is not None:
             return False
-        try:
-            return not parse_query(text).lines
-        except QueryError:
-            return False
+        return snapshot.error is not None and snapshot.error.kind is ErrorKind.READ_ERROR
 
     def _run_terminal(self) -> bool:
         return self._run_snapshot is not None and self._run_snapshot.state.terminal
@@ -506,7 +511,9 @@ class Controller:
         if self._run is not None and self._run.pipe.stop_requested and self._run.thread_alive:
             return None  # a stopped scan must really return before new reads
         anchor = self._run.query.anchor if self._run is not None and hit is not None else None
-        ticket = worker.submit(_PreviewRequest(source, block_index, hit, anchor))
+        if hit is not None:
+            self._text_form = self._text_form.aligned_to(hit.offset)
+        ticket = worker.submit(_PreviewRequest(source, block_index, hit, anchor, self._text_form))
         self._nav_ticket, self._preview, self._preview_error = ticket, None, None
         return ticket
 
@@ -523,6 +530,7 @@ class Controller:
             offset=preview.offset,
             data=preview.data,
             source_kind=source.info.kind,
+            form=preview.form,
         )
         return self.selection.add(block, replace=replace)
 
@@ -638,16 +646,7 @@ class Controller:
         if reply.error is not None:
             self._preview_error = reply.error
         elif reply.value is not None:
-            value = reply.value
-            self._preview = Preview(
-                ticket=reply.ticket,
-                session_id=value.session_id,
-                source_id=value.source_id,
-                block_index=value.block_index,
-                offset=value.offset,
-                data=value.data,
-                comparison=value.comparison,
-            )
+            self._preview = replace(reply.value, ticket=reply.ticket)
 
     # ------------------------------------------------------------------ status
     @property

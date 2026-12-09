@@ -19,6 +19,9 @@ README for what is qualified.
   storage is distinct, you confirm that exact situation first.
 - `--source IMAGE` pre-fills a disk image; `--version`.
 - Multi-line search queries (pasted text keeps its lines).
+- Search encodings: UTF-8 (default), UTF-16 LE/BE, Windows-1252, or
+  hexadecimal bytes. Results, blocks and text exports are read with the
+  encoding of the search; UTF-16 is decoded on the parity of the match.
 - Pause, resume and stop a scan; results are paged and kept in a bounded
   memory budget.
 - After a read error, the search can be run again skipping the unreadable

@@ -23,8 +23,8 @@ from textual.widgets import (
 )
 
 from recoverpy.lib.application.models import ControllerSnapshot, SourcePhase
-from recoverpy.lib.search.models import MAX_PAGE_SIZE, RunSnapshot, ScanState
-from recoverpy.lib.text.text_processing import printable_label
+from recoverpy.lib.search.models import MAX_PAGE_SIZE, Encoding, RunSnapshot, ScanState
+from recoverpy.lib.text.text_processing import TextForm, printable_label
 from recoverpy.log.logger import log
 from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
@@ -85,6 +85,7 @@ class SearchScreen(Screen[None]):
         super().__init__(**kwargs)  # type: ignore[arg-type]
         self._pending_query: str | None = None
         self._pending_skip = False
+        self._encoding = Encoding.UTF8
         self._query_text = ""
         self._source_text = ""
         self._run: RunSnapshot | None = None
@@ -211,10 +212,18 @@ class SearchScreen(Screen[None]):
         self._status_pulse.resume()
 
     # ------------------------------------------------------------------- start
-    def begin(self, text: str, source_label: str, *, skip_unreadable: bool = False) -> None:
+    def begin(
+        self,
+        text: str,
+        source_label: str,
+        *,
+        encoding: Encoding = Encoding.UTF8,
+        skip_unreadable: bool = False,
+    ) -> None:
         """Prepare for a new search; it starts once the source is open."""
         self._pending_query = text
         self._pending_skip = skip_unreadable
+        self._encoding = encoding
         self._query_text = text
         self._source_text = source_label
         self._run = None
@@ -227,8 +236,13 @@ class SearchScreen(Screen[None]):
         self._terminal_notified = False
         self._throughput.extend([0.0] * _THROUGHPUT_WINDOW)
         lines = [line for line in text.strip().splitlines() if line]
-        self._result_list.highlight = printable_label(lines[0]) if lines else ""
-        self._query_label.update(printable_label(" ⏎ ".join(lines)))
+        self._result_list.form = TextForm(encoding.codec, encoding.unit)
+        hex_query = encoding is Encoding.HEX
+        self._result_list.highlight = printable_label(lines[0]) if lines and not hex_query else ""
+        shown = printable_label(" ⏎ ".join(lines))
+        if encoding is not Encoding.UTF8:
+            shown = f"{shown}  ({encoding.value})"
+        self._query_label.update(shown)
         self._source_label.update(printable_label(source_label))
         self._empty_hint.update("Opening the source…")
         self._unreadable_row.display = False
@@ -251,7 +265,9 @@ class SearchScreen(Screen[None]):
             return
         if snapshot.phase is SourcePhase.OPEN and self._pending_query is not None:
             text, self._pending_query = self._pending_query, None
-            if controller.start_search(text, skip_unreadable=self._pending_skip):
+            if controller.start_search(
+                text, encoding=self._encoding, skip_unreadable=self._pending_skip
+            ):
                 self._started_at = monotonic()
                 self._set_status("Searching...", "searching")
                 self.set_focus(self._result_list)
@@ -459,9 +475,7 @@ class SearchScreen(Screen[None]):
         )
 
     def _can_skip(self) -> bool:
-        return self._pending_query is None and self._app.controller.can_skip_unreadable(
-            self._query_text, self._run
-        )
+        return self._pending_query is None and self._app.controller.can_skip_unreadable()
 
     async def action_skip_unreadable(self) -> None:
         if not self._can_skip():
@@ -470,7 +484,12 @@ class SearchScreen(Screen[None]):
         def answered(confirmed: bool | None) -> None:
             if confirmed and self._can_skip():
                 log.info("search - Searching again, skipping unreadable ranges")
-                self.begin(self._query_text, self._source_text, skip_unreadable=True)
+                self.begin(
+                    self._query_text,
+                    self._source_text,
+                    encoding=self._encoding,
+                    skip_unreadable=True,
+                )
 
         self.app.push_screen(
             ConfirmModal(

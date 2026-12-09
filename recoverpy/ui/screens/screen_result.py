@@ -145,9 +145,9 @@ class ResultScreen(Screen[None]):
         self._preview = preview
         self._content.loading = False
         self._content.clear()
-        self._content.write(printable_block(preview.data))
+        self._content.write(printable_block(preview.data, preview.form, preview.offset))
         self._card.remove_class("-error")
-        ratio = printable_ratio(preview.data)
+        ratio = printable_ratio(preview.data, preview.form, preview.offset)
         filled = round(ratio * _GAUGE_CELLS)
         for level in ("-high", "-mid", "-low"):
             self._gauge.remove_class(level)

@@ -34,6 +34,33 @@ class Hit:
         return HIT_ACCOUNTING_OVERHEAD + len(self.preview)
 
 
+class Encoding(Enum):
+    UTF8 = "UTF-8"
+    UTF16LE = "UTF-16 LE"
+    UTF16BE = "UTF-16 BE"
+    CP1252 = "Windows-1252"
+    HEX = "Hex bytes"
+
+    @property
+    def codec(self) -> str:
+        """Python codec that reads found bytes as text (hex: shown as UTF-8)."""
+        return _CODECS[self]
+
+    @property
+    def unit(self) -> int:
+        """Bytes per code unit: the parity that matters when decoding."""
+        return 2 if self in (Encoding.UTF16LE, Encoding.UTF16BE) else 1
+
+
+_CODECS = {
+    Encoding.UTF8: "utf-8",
+    Encoding.UTF16LE: "utf-16-le",
+    Encoding.UTF16BE: "utf-16-be",
+    Encoding.CP1252: "cp1252",
+    Encoding.HEX: "utf-8",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class Gap:
     """Unreadable bytes [start, end) of the source, at this attempt."""

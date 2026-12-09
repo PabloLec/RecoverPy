@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from textual import events
-from textual.widgets import Button, DirectoryTree, Input, Label, TextArea
+from textual.widgets import Button, DirectoryTree, Input, Label, Select, TextArea
 
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import SourcePhase
@@ -19,7 +19,7 @@ from recoverpy.lib.export.models import SaveKind
 from recoverpy.lib.export.service import ExportService
 from recoverpy.lib.platforms.image import ImageBackend
 from recoverpy.lib.platforms.posix import PosixDestination
-from recoverpy.lib.search.models import ScanState
+from recoverpy.lib.search.models import Encoding, ScanState
 from recoverpy.lib.storage.models import DiscoveryReport, MountState, SourceKind
 from recoverpy.lib.storage.service import StorageService
 from recoverpy.ui.app import RecoverpyApp
@@ -31,6 +31,7 @@ from recoverpy.ui.widgets.source_list import SourceList
 from tests.ui.support import (
     BLOCK,
     NEEDLE,
+    add_shown_block,
     choose_folder,
     make_app,
     make_image,
@@ -190,8 +191,7 @@ async def test_a_block_of_nul_bytes_can_be_added_and_saved_exactly(tmp_path):
         await pilot.press("left")
         await until(pilot, lambda: result._preview is not None and result._block_index == 2)
         assert not result.query_one("#add-block-button", Button).disabled
-        await pilot.press("a")
-        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        await add_shown_block(pilot)
         await pilot.press("s")
         await until(pilot, lambda: isinstance(app.screen, SaveScreen))
         await choose_folder(pilot, out)
@@ -255,8 +255,7 @@ async def test_a_failed_save_keeps_the_selection_and_can_be_retried(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await start_search(pilot)
         await open_first_result(pilot)
-        await pilot.press("a")
-        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        await add_shown_block(pilot)
         await pilot.press("s")
         await until(pilot, lambda: isinstance(app.screen, SaveScreen))
         await choose_folder(pilot, tmp_path / "missing")
@@ -386,4 +385,36 @@ async def test_a_multi_line_query_is_not_offered_to_skip_read_errors(tmp_path):
         assert screen._run is not None and screen._run.state is ScanState.FAILED
         await pilot.pause()
         assert not screen._skip_button.display
-        assert not controller.can_skip_unreadable("Lorem\nipsum", screen._run)
+        assert not controller.can_skip_unreadable()
+
+
+@pytest.mark.asyncio
+async def test_a_utf16_search_shows_its_results_as_text(tmp_path):
+    image = make_image(tmp_path, payload="Lorem ipsum été".encode("utf-16-le"))
+    app = make_app(image)
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.screen.query_one("#encoding-select", Select).value = Encoding.UTF16LE
+        screen = await start_search(pilot, "ipsum")
+        assert screen._run is not None and screen._run.state is ScanState.COMPLETED
+        await until(pilot, lambda: len(screen._result_list.hits) == 1)
+        row = screen._result_list._rows[0]
+        assert "Lorem ipsum été" in row.line
+        assert "UTF-16 LE" in str(screen._query_label.render())
+        result = await open_first_result(pilot)
+        # The block view wraps lines: compare the text without the breaks.
+        await until(pilot, lambda: "Lorem ipsum été" in "".join(
+            line.text for line in result._content.lines
+        ))
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_hex_query_is_explained_and_not_started(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.screen.query_one("#encoding-select", Select).value = Encoding.HEX
+        app.screen.query_one("#search-input", TextArea).load_text("4c 6f 7")
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        assert not isinstance(app.screen, SearchScreen)
+        assert app.controller.poll().run is None
