@@ -21,6 +21,8 @@ on:
       - recoverpy/lib/export/service.py
       - recoverpy/lib/platforms/regular.py
       - recoverpy/lib/platforms/windows/wire.py
+      - recoverpy/lib/platforms/linux/proof.py
+      - recoverpy/lib/text/text_processing.py
       - .github/workflows/mutation.yml
   schedule:
     - cron: "17 4 * * 1"

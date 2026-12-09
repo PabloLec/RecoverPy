@@ -135,6 +135,8 @@ source_paths = [
     "recoverpy/lib/export/service.py",
     "recoverpy/lib/platforms/regular.py",
     "recoverpy/lib/platforms/windows/wire.py",
+    "recoverpy/lib/platforms/linux/proof.py",
+    "recoverpy/lib/text/text_processing.py",
 ]
 pytest_add_cli_args_test_selection = ["tests/unit", "tests/contract"]
 also_copy = ["recoverpy", "scripts", "tests"]
