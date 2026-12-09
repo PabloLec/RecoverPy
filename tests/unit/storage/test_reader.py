@@ -125,3 +125,18 @@ def test_an_aligned_view_is_never_read_with_the_ordinary_file_strategy():
         read_view(view, lambda p, n: calls.append(p) or DATA[p : p + n], 0, 512,
                   exact=True, raw=False, checkpoint=lambda: None)
     assert info.value.kind is ErrorKind.INVALID_GEOMETRY and calls == []
+
+
+def test_a_read_across_native_transfers_returns_the_exact_bytes():
+    size = 3 * MAX_NATIVE_TRANSFER
+    big = View(size, 0, size)
+    calls = []
+
+    def pattern(position, n):
+        calls.append((position, n))
+        return bytes((position + i) * 7 % 251 for i in range(n))
+
+    offset, length = MAX_NATIVE_TRANSFER - 5, MAX_NATIVE_TRANSFER + 10
+    data = _read(pattern, offset, length, view=big)
+    assert data == bytes((offset + i) * 7 % 251 for i in range(length))
+    assert calls == [(offset, MAX_NATIVE_TRANSFER), (offset + MAX_NATIVE_TRANSFER, 10)]

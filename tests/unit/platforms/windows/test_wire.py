@@ -239,3 +239,43 @@ def test_a_label_offset_inside_the_header_is_not_text():
     pack_into("<I", reply, 12, 28)  # vendor offset pointing at the bus type field
     found = wire.descriptor(bytes(reply), len(reply))
     assert found.vendor is None and found.product == "NVME X"
+
+
+def test_partitions_may_touch_both_ends_of_the_usable_area():
+    reply = bytearray(_gpt())
+    pack_into("<qq", reply, 24, 5 << 30, 16384)  # exactly the two partitions
+    parts = wire.drive_layout(bytes(reply), len(reply), DISK, 4096)[1]
+    assert [(p.start, p.end) for p in parts] == [(5 << 30, (5 << 30) + 8192),
+                                                 ((5 << 30) + 8192, (5 << 30) + 16384)]
+
+
+@pytest.mark.parametrize("header", [(3, 3), (2, 3)])  # unknown style; RAW with entries
+def test_an_impossible_layout_header_is_rejected(header):
+    reply = bytearray(_gpt())
+    pack_into("<II", reply, 0, *header)
+    with pytest.raises(Malformed):
+        wire.drive_layout(bytes(reply), len(reply), DISK, 4096)
+
+
+def test_partition_number_zero_and_mixed_entry_styles_are_rejected():
+    reply = _gpt_with(number=0)
+    with pytest.raises(Malformed):
+        wire.drive_layout(reply, len(reply), DISK, 4096)
+    mixed = bytearray(_gpt())
+    pack_into("<I", mixed, 48 + 144, 0)  # an MBR entry in a GPT layout
+    with pytest.raises(Malformed):
+        wire.drive_layout(bytes(mixed), len(mixed), DISK, 4096)
+
+
+def test_an_unused_entry_before_used_ones_is_skipped_not_the_end():
+    reply = bytearray(_gpt())
+    reply[48 + 32 : 48 + 48] = bytes(16)  # first entry: zero type GUID
+    parts = wire.drive_layout(bytes(reply), len(reply), DISK, 4096)[1]
+    assert [p.number for p in parts] == [2]
+
+
+def test_an_invalid_utf16_partition_name_is_unknown_not_empty():
+    reply = bytearray(_gpt())
+    reply[48 + 72 : 48 + 144] = b"\x00\xd8" + bytes(70)  # lone surrogate
+    parts = wire.drive_layout(bytes(reply), len(reply), DISK, 4096)[1]
+    assert parts[0].name is None and parts[1].name == "résultat 🚀"

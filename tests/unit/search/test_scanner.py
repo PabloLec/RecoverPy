@@ -184,3 +184,10 @@ def test_a_scan_window_above_the_read_budget_is_refused_before_its_io():
         list(scan_grouped(read, 1 << 30, parse_query("first\nsecond"), 4 << 20, ScanSettings(),
                           checkpoint=lambda: None, commit=lambda end: None))
     assert info.value.detail == "scan window budget" and calls  # refused mid-scan
+
+
+@pytest.mark.parametrize(("size", "block"), [(-1, 512), (1.0, 512), (10, 0), (10, -512), (10, 512.0)])
+def test_impossible_sizes_are_programming_errors(size, block):
+    with pytest.raises(ValueError):
+        list(scan_grouped(lambda offset, length: b"", size, parse_query("a"), block, ScanSettings(),
+                          checkpoint=lambda: None, commit=lambda end: None))

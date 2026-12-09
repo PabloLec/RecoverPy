@@ -71,3 +71,45 @@ def test_contains_is_scoped_to_the_session():
     assert selection.contains(1, 5)
     assert not selection.contains(2, 5)  # same index of a later session
     assert not selection.contains(1, 6)
+
+
+def test_block_count_budget_is_exact():
+    selection = Selection(max_bytes=100, max_blocks=2)
+    assert selection.add(block(0)) is AddResult.ADDED
+    assert selection.add(block(1)) is AddResult.ADDED  # exactly at the limit
+    assert selection.add(block(2)) is AddResult.OVER_BUDGET
+    # Replacing a block does not count as one more.
+    assert selection.add(block(1, b"yyyy"), replace=True) is AddResult.ADDED
+
+
+def test_replacing_counts_only_the_difference_in_bytes():
+    selection = Selection(max_bytes=8, max_blocks=10)
+    selection.add(block(0))
+    selection.add(block(1))
+    assert selection.add(block(1, b"zzzz"), replace=True) is AddResult.ADDED  # 8 - 4 + 4
+    assert selection.summary().total_bytes == 8
+
+
+def test_version_moves_by_one_on_each_change_only():
+    selection = Selection(max_bytes=8, max_blocks=10)
+    versions = [selection.summary().version]
+
+    def step(expected_delta):
+        versions.append(selection.summary().version)
+        assert versions[-1] - versions[-2] == expected_delta
+
+    changes = [
+        (lambda: selection.add(block(0)), 1),
+        (lambda: selection.add(block(0)), 0),  # already selected
+        (lambda: selection.add(block(0, b"yyyy")), 0),  # conflict, nothing changes
+        (lambda: selection.add(block(1, b"x" * 9)), 0),  # over budget
+        (lambda: selection.add(block(0, b"yyyy"), replace=True), 1),
+        (lambda: selection.remove(0), 1),
+        (lambda: selection.remove(0), 0),
+        (selection.clear, 0),  # already empty
+        (lambda: selection.add(block(2)), 1),
+        (selection.clear, 1),
+    ]
+    for change, delta in changes:
+        change()
+        step(delta)
