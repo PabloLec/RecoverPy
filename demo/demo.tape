@@ -2,7 +2,7 @@
 #
 # Each step waits for the screen that it expects: if the interface changes, the
 # recording fails instead of showing something wrong. The Sleep lines leave time
-# to read.
+# to read. What is typed between « and » is a click on this text (demo/mouse).
 
 Output "/tmp/demo.gif"
 
@@ -34,58 +34,50 @@ Type "recoverpy --source usb-stick.img" Sleep 500ms Enter
 
 # 2. Search a few words that it contained.
 Wait+Screen /UTF-8/
-Sleep 3s
+Sleep 2500ms
 Type "the night we met"
-Sleep 800ms
-Enter
+Sleep 500ms
+Type@1ms "«Search  »"
 Wait+Screen@30s /Completed/
-Sleep 1500ms
+Sleep 1200ms
 
 # 3. Look at the result that is the speech, not its draft.
-Down
-Sleep 900ms
-Enter
+Type@1ms "«remember»"
 Wait+Screen /WEDDING SPEECH/
-Sleep 1800ms
+Sleep 1500ms
 
 # 4. Keep it: this block and the next one.
-Type "a"
+Type@1ms "«Select  »"
 Wait+Screen /1 selected/
-Sleep 700ms
-Right
+Sleep 500ms
+Type@1ms "«Next  »"
 Wait+Screen /raise your glasses/
 Sleep 900ms
-Type "a"
+Type@1ms "«Select  »"
 Wait+Screen /2 selected/
-Sleep 900ms
+Sleep 500ms
 
 # 5. Save the exact bytes in another folder.
-Type "s"
+Type@1ms "«Save  »"
 Wait+Screen /2 blocks/
-Sleep 700ms
-Enter
+Sleep 500ms
+Type@1ms "«Browse  »"
 Wait+Screen /Use this folder/
 Wait+Screen /▸ recovered/
-Sleep 600ms
-Down
-Sleep 400ms
-Enter
-Wait+Screen /sam\/recovered/
-Sleep 700ms
-Ctrl+S
-Wait+Screen /Exact bytes/
 Sleep 500ms
-Shift+Tab
-Shift+Tab
-Right
-Sleep 300ms
-Space
-Sleep 700ms
-Type "s"
+Type@1ms "«recovered»"
+Wait+Screen /sam\/recovered/
+Sleep 400ms
+Type@1ms "«Use this folder»"
+Wait+Screen /Exact bytes/
+Sleep 400ms
+Type@1ms "«Exact bytes»"
+Sleep 1200ms
+Type@1ms "«Save  »"
 Wait+Screen /Saved/
-Sleep 1500ms
-Enter
-Sleep 300ms
+Sleep 1200ms
+Type@1ms "«OK»"
+Sleep 900ms
 Ctrl+Q
 Wait+Line /❯/
 

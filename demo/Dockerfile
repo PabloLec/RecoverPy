@@ -7,9 +7,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends e2fsprogs \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON=3.14 UV_PYTHON_INSTALL_DIR=/opt/python UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
+
+# What gives the demo its mouse, apart from RecoverPy (demo/mouse).
+RUN uv venv --python 3.14 /opt/mouse \
+    && uv pip install --python /opt/mouse/bin/python pyte==0.8.2 pillow==12.0.0
 
 WORKDIR /app
-ENV UV_PYTHON=3.14 UV_PYTHON_INSTALL_DIR=/opt/python UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY recoverpy ./recoverpy
