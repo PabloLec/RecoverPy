@@ -30,7 +30,7 @@ Show
 # 1. The file is gone.
 Type@30ms "# I deleted wedding-speech.txt from my hard disk..." Enter
 Sleep 700ms
-Type "sudo recoverpy" Sleep 500ms Enter
+Type "recoverpy" Sleep 500ms Enter
 
 # 2. Search a few words that it contained, on this disk.
 Wait+Screen /sdb1/

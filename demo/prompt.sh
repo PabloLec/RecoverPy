@@ -10,4 +10,3 @@ recoverpy() {
     /opt/mouse/bin/python /demo/mouse/run.py \
         /app/.venv/bin/python /demo/computer.py /tmp/hard-disk.img "$@"
 }
-sudo() { "$@"; } # already root in the container
