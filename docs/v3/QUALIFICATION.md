@@ -89,6 +89,9 @@ a runner is ever opened.
    fresh loop devices. Both are complete mappings backed by the first disk
    only; once the volume has a snapshot stored on the second disk it is
    incomplete, and a write to it is seen reaching that second disk.
+7. **Btrfs, Linux only** (§15.3): one filesystem on two fresh loop devices,
+   destination in a subvolume. Both members are found, and each of them as
+   the source makes the destination refused.
 
 The ABI job compiles `abi_check.c` against the real SDK headers on each
 runner, for the native architecture and the other one (macOS arm64 and

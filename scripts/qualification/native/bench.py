@@ -19,7 +19,8 @@ attached device is backed by that very file, runs the scenarios of
   detached disk must not open the disk attached in its place;
 - on Linux, a device-mapper device made of `zero` and `error` targets only,
   whose bad range must fail reads and end a search FAILED;
-- on Linux, real LVM and LUKS volumes over two fresh disks (`mapped.py`).
+- on Linux, real LVM, LUKS and Btrfs storage over two fresh disks
+  (`linux_storage.py`).
 
 The fixture files must be unchanged at the end. The OS tools are test tooling only: RecoverPy itself never runs a
 command.
@@ -389,17 +390,28 @@ def qualify_read_error() -> dict[str, object]:
     return report
 
 
-def qualify_mapped_volumes(work: Path) -> dict[str, object]:
-    if not sys.platform.startswith("linux"):
-        return {"status": "not applicable: LVM and dm-crypt are Linux only"}
-    from mapped import check_mapped_volumes
-
-    images = [work / f"mapped-{index}.img" for index in (1, 2)]
+@contextmanager
+def two_disks(work: Path, name: str) -> Generator[tuple[str, str]]:
+    """Two fresh 128 MiB disks, attached writable."""
+    images = [work / f"{name}-{index}.img" for index in (1, 2)]
     for image in images:
         with image.open("xb") as handle:
-            handle.truncate(64 << 20)
+            handle.truncate(128 << 20)
     with writable_loop(images[0]) as first, writable_loop(images[1]) as second:
-        return check_mapped_volumes(tool, first, second)
+        yield first, second
+
+
+def qualify_linux_storage(work: Path) -> dict[str, object]:
+    if not sys.platform.startswith("linux"):
+        return {"status": "not applicable: LVM, dm-crypt and Btrfs are Linux only"}
+    from linux_storage import check_btrfs, check_mapped_volumes
+
+    with two_disks(work, "mapped") as (first, second):
+        mapped = check_mapped_volumes(tool, first, second)
+    mount = work / "btrfs"
+    mount.mkdir(mode=0o700)
+    with two_disks(work, "btrfs") as (first, second):
+        return {"mapped": mapped, "btrfs": check_btrfs(tool, first, second, mount)}
 
 
 # ------------------------------------------------------------ per platform
@@ -594,7 +606,7 @@ def qualify() -> int:
         report["large_disk"] = qualify_large_fixture(work)
         report["filesystem"] = qualify_filesystem(work)
         report["read_error"] = qualify_read_error()
-        report["mapped_volumes"] = qualify_mapped_volumes(work)
+        report["linux_storage"] = qualify_linux_storage(work)
         report["status"] = "PASS"
     except Exception as error:  # noqa: BLE001 - every failure is reported
         report["status"] = "FAIL"

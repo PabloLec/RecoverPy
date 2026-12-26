@@ -60,6 +60,23 @@ def sysfs(root: Path):
     return {"sda": a, "sdb": b, "sda1": a1, "sda2": a2, "dm": dm, "loop": loop}
 
 
+FSID = "00112233-4455-6677-8899-aabbccddeeff"
+
+
+def btrfs(root: Path, *members: Path) -> Path:
+    """A settled Btrfs filesystem `FSID` on `members`, in sysfs."""
+    folder = root / "fs" / "btrfs" / FSID
+    (folder / "devices").mkdir(parents=True)
+    (folder / "exclusive_operation").write_text("none\n")
+    for number, member in enumerate(members, start=1):
+        (folder / "devices" / member.name).symlink_to(member)
+        info = folder / "devinfo" / str(number)
+        info.mkdir(parents=True)
+        (info / "missing").write_text("0\n")
+        (info / "replace_target").write_text("0\n")
+    return folder
+
+
 def procfs(root: Path, mountinfo: bytes, fdinfo: dict[int, int] | None = None) -> Path:
     """`self/mountinfo`, `self/ns/mnt` and `self/fdinfo/<fd>` (mnt_id)."""
     (root / "self" / "ns").mkdir(parents=True)

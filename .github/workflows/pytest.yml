@@ -214,12 +214,12 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --no-build
 
-      - name: Install the LVM and LUKS tools of the fixtures
+      - name: Install the LVM, LUKS and Btrfs tools of the fixtures
         if: runner.os == 'Linux'
         run: |
-          if ! sudo -n sh -c 'command -v lvcreate && command -v cryptsetup'; then
+          if ! sudo -n sh -c 'command -v lvcreate && command -v cryptsetup && command -v mkfs.btrfs'; then
             sudo -n apt-get update -q
-            sudo -n apt-get install -q -y --no-install-recommends lvm2 cryptsetup-bin
+            sudo -n apt-get install -q -y --no-install-recommends lvm2 cryptsetup-bin btrfs-progs
           fi
 
       - name: Qualify raw reads on an attested fixture (POSIX, as root)

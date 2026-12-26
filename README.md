@@ -85,7 +85,7 @@ Saving into the same storage as the source can overwrite what you are trying to 
 * storage proven distinct: the save goes ahead;
 * anything else: you are asked to **confirm** that exact situation.
 
-Proof is conservative. Today a folder is proven distinct on Windows when it lives on another directly attached disk (SATA, NVMe, USB...); on Linux when it is on another disk with a FAT or exFAT filesystem, an ext3/ext4 filesystem whose journal is on that same disk, or an XFS filesystem without an external log, directly or on LVM or LUKS volumes; on macOS when it is a FAT or exFAT filesystem on another disk (a USB stick, typically). Other filesystems, LVM volumes with a classic snapshot, software RAID, APFS containers, Btrfs, Storage Spaces, disk images and network shares ask for confirmation.
+Proof is conservative. Today a folder is proven distinct on Windows when it lives on another directly attached disk (SATA, NVMe, USB...); on Linux when it is on another disk with a FAT or exFAT filesystem, an ext3/ext4 filesystem whose journal is on that same disk, an XFS filesystem without an external log, or a Btrfs filesystem with no device on the source disk, directly or on LVM or LUKS volumes; on macOS when it is a FAT or exFAT filesystem on another disk (a USB stick, typically). Other filesystems, LVM volumes with a classic snapshot, software RAID, APFS containers, Storage Spaces, disk images and network shares ask for confirmation.
 
 A save always creates a new file and never replaces an existing one.
 

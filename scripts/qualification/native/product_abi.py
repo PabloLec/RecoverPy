@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 from recoverpy.lib.platforms.darwin import iokit, wire
+from recoverpy.lib.platforms.linux import btrfs
 from recoverpy.lib.platforms.linux import device as linux
 from recoverpy.lib.platforms.windows import api as win
 
@@ -42,6 +43,8 @@ def values() -> dict[str, int]:
         "BLKSSZGET": linux.BLKSSZGET,
         "BLKPBSZGET": linux.BLKPBSZGET,
         "BLKGETDISKSEQ": linux.BLKGETDISKSEQ,
+        "BTRFS_IOC_FS_INFO": btrfs.BTRFS_IOC_FS_INFO,
+        "BTRFS_FS_INFO_SIZE": btrfs.FS_INFO_SIZE,
         # Windows
         "GENERIC_READ": win.GENERIC_READ,
         "FILE_READ_ATTRIBUTES": win.FILE_READ_ATTRIBUTES,

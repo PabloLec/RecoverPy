@@ -2,16 +2,17 @@
 
 The destination is a pinned directory descriptor: its mount comes from
 `/proc/self/fdinfo/<fd>` joined to `mountinfo` by mount ID (never a path
-prefix). The filesystem node backs onto the verified data device of that
+prefix). The filesystem node backs onto the verified data devices of that
 mount. It is complete when nothing else can hold its data:
 - FAT family: single-device filesystems;
 - XFS without `logdev=` or `rtdev=` in its options: an external log or
   realtime device cannot be used without them, and the kernel shows them;
 - ext3/ext4 whose journal is an inode of the data device: jbd2 lists it as
   `/proc/fs/jbd2/<data device>-<inode>` (an external journal is listed
-  under its own device name, and no journal gives no entry).
-Anything else (ext4 without a proven internal journal, Btrfs, overlay,
-network, tmpfs) stays incomplete: a raw source then needs a consent, unless
+  under its own device name, and no journal gives no entry);
+- Btrfs whose members are all known (`btrfs.py`).
+Anything else (ext4 without a proven internal journal, overlay, network,
+tmpfs) stays incomplete: a raw source then needs a consent, unless
 a shared node is known.
 """
 
@@ -20,8 +21,10 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
+from recoverpy.lib.platforms.linux.btrfs import Ioctl, default_ioctl, read_members
 from recoverpy.lib.platforms.linux.mountinfo import MountProofLost, MountRow, ProcMounts
 from recoverpy.lib.platforms.linux.sysfs import Sysfs
 from recoverpy.lib.storage.topology import (
@@ -78,38 +81,60 @@ def internal_journal(proc_root: Path, device_name: str) -> bool:
     return False
 
 
+@dataclass(frozen=True, slots=True)
+class Backing:
+    """The devices known to hold a mounted filesystem, and why there may be
+    others (no reason: these are all of them)."""
+
+    devices: tuple[tuple[int, int], ...]
+    reasons: frozenset[str] = frozenset()
+
+
 def filesystem_node(
     row: MountRow,
     namespace: tuple[int, int],
     keys: dict[tuple[int, int], str],
-    *,
-    single_device: bool = False,
+    backing: Backing,
 ) -> Node:
-    """Node of the mounted filesystem holding the destination directory;
-    `single_device` is the proof that its data device holds everything
-    (journal, log), established by the caller."""
-    reasons: set[str] = set()
-    parents: list[str] = []
-    data_device = row.dev if row.dev[0] != 0 else None
-    if data_device is not None and data_device in keys:
-        parents.append(keys[data_device])
-    else:
+    """Node of the mounted filesystem holding the destination directory."""
+    reasons = set(backing.reasons)
+    parents = [keys[device] for device in backing.devices if device in keys]
+    if not parents or len(parents) != len(backing.devices):
         reasons.add("no_verified_data_device")
     hint = _mount_source_device(row)
-    if hint is not None and hint != data_device and hint in keys:
+    if hint is not None and hint not in backing.devices and hint in keys:
         parents.append(keys[hint])
         reasons.add("mount_source_hint")
-    if row.fstype in _KNOWN_AUXILIARY_FS:
-        if not single_device:
-            reasons.add("auxiliary_devices_unverified")
-    elif row.fstype not in _SINGLE_DEVICE_FS:
-        reasons.add("filesystem_dependencies_unverified")
     key = f"linux-mount:{namespace[0]}:{namespace[1]}:{row.mount_id}"
     return Node(key, tuple(parents), not reasons, False, True, tuple(sorted(reasons)))
 
 
 class LinuxStorageProof:
     """Implements `storage.contracts.TopologyProbe` for Linux block sources."""
+
+    def __init__(
+        self,
+        sysfs_root: Path = Path("/sys"),
+        proc_root: Path = Path("/proc"),
+        *,
+        fstat: Callable[[int], os.stat_result] = os.fstat,
+        ioctl: Ioctl = default_ioctl,
+    ) -> None:
+        self._sysfs_root = sysfs_root
+        self._proc_root = proc_root
+        self._mounts = ProcMounts(proc_root, fstat=fstat)
+        self._ioctl = ioctl
+
+    def _backing(self, row: MountRow, directory_fd: int, sysfs: Sysfs) -> Backing:
+        if row.fstype == b"btrfs":
+            members = read_members(directory_fd, sysfs, self._ioctl)
+            return Backing(members.devices, members.reasons)
+        devices = (row.dev,) if row.dev[0] != 0 else ()
+        if row.fstype in _SINGLE_DEVICE_FS or self._single_device(row, sysfs):
+            return Backing(devices)
+        if row.fstype in _KNOWN_AUXILIARY_FS:
+            return Backing(devices, frozenset({"auxiliary_devices_unverified"}))
+        return Backing(devices, frozenset({"filesystem_dependencies_unverified"}))
 
     def _single_device(self, row: MountRow, sysfs: Sysfs) -> bool:
         if row.fstype == b"xfs":
@@ -121,17 +146,6 @@ class LinuxStorageProof:
         except (MountProofLost, *_FAILURES):
             return False
         return internal_journal(self._proc_root, path.name)
-
-    def __init__(
-        self,
-        sysfs_root: Path = Path("/sys"),
-        proc_root: Path = Path("/proc"),
-        *,
-        fstat: Callable[[int], os.stat_result] = os.fstat,
-    ) -> None:
-        self._sysfs_root = sysfs_root
-        self._proc_root = proc_root
-        self._mounts = ProcMounts(proc_root, fstat=fstat)
 
     def prove(
         self,
@@ -145,13 +159,14 @@ class LinuxStorageProof:
         try:
             mount = self._mounts.observe_directory(directory_fd)
             sysfs = Sysfs(self._sysfs_root)
-            roots = [(source[0], source[1])]
-            if mount.row.dev[0] != 0:
-                roots.append(mount.row.dev)
+            backing = self._backing(mount.row, directory_fd, sysfs)
+            roots = [(source[0], source[1]), *backing.devices]
             hint = _mount_source_device(mount.row)
             if hint is not None:
                 roots.append(hint)
             graph, keys = sysfs.collect(roots)
+            if self._backing(mount.row, directory_fd, sysfs) != backing:
+                return unknown_proof(context, "filesystem_devices_changed")
         except (MountProofLost, TopologyError, *_FAILURES):
             return unknown_proof(context, "observation_failed")
         source_key = keys.get((source[0], source[1]))
@@ -160,9 +175,7 @@ class LinuxStorageProof:
         ):
             # The device seen now is not the incarnation that was opened.
             return unknown_proof(context, "source_incarnation_changed")
-        fs_node = filesystem_node(
-            mount.row, mount.namespace, keys, single_device=self._single_device(mount.row, sysfs)
-        )
+        fs_node = filesystem_node(mount.row, mount.namespace, keys, backing)
         try:
             full = Graph([*graph.nodes.values(), fs_node])
         except TopologyError:

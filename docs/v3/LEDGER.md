@@ -521,6 +521,22 @@ implemented, and completely?"). Gaps found and closed:
   devices, which also measures the writes reaching the snapshot's disk. A
   loop device is never a terminal, so DISJOINT itself is only synthetic.
 
+### Btrfs destinations (reference §15.3, P1) — DONE_LOCAL
+
+- Defect fixed: a Btrfs directory reports the anonymous number of its
+  subvolume, never the one of the mount table, so its observation always
+  failed. A Btrfs folder on the source disk only asked for a confirmation; it
+  is now refused.
+- `platforms/linux/btrfs.py`: filesystem identifier and device count from the
+  directory descriptor (`BTRFS_IOC_FS_INFO`, unprivileged), devices from
+  `/sys/fs/btrfs/<identifier>`. Complete only when the device count, the links
+  and the member entries agree, nothing is missing or being replaced and no
+  exclusive operation runs; read again after the device graph, any change is
+  UNKNOWN. Verified members are kept even when the list is incomplete.
+- Proof: synthetic (single, multi, missing, replaced, added during the proof,
+  refused request, count mismatch); native bench on two loop devices with a
+  subvolume; request code and structure size checked against the SDK.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |

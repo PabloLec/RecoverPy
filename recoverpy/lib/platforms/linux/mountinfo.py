@@ -142,6 +142,14 @@ class DirectoryMount:
     row: MountRow
 
 
+def _same_filesystem(row: MountRow, st_dev: int) -> bool:
+    """Btrfs gives each subvolume its own anonymous number, never the one of
+    the mount table: only the mount ID ties the directory to its mount."""
+    if row.fstype == b"btrfs":
+        return row.dev[0] == 0 == os.major(st_dev)
+    return row.dev == (os.major(st_dev), os.minor(st_dev))
+
+
 class ProcMounts:
     """Reads mount evidence from a procfs root (injectable for tests)."""
 
@@ -165,10 +173,7 @@ class ProcMounts:
         row = self.table().get(mount_id)
         if row is None:
             raise MountProofLost("mount absent (possibly detached)")
-        _need(
-            row.dev == (os.major(before.st_dev), os.minor(before.st_dev)),
-            "mount device mismatch",
-        )
+        _need(_same_filesystem(row, before.st_dev), "mount device mismatch")
         _need(namespace == self._namespace(), "mount namespace changed")
         after = self._fstat(fd)
         _need((before.st_dev, before.st_ino) == (after.st_dev, after.st_ino), "directory changed")

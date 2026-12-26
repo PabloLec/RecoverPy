@@ -1,8 +1,8 @@
-"""Real LVM and dm-crypt mappings over two loop devices of the bench.
+"""Real LVM, dm-crypt and Btrfs storage over two loop devices of the bench.
 
 A loop device is never a terminal for the product, so nothing here can be
-proven distinct. What is checked is the mapping layer itself: which mappings
-the product takes as complete, and that they really are.
+proven distinct. What is checked is each layer itself: which ones the product
+takes as complete, that they really are, and that shared storage is seen.
 """
 
 from __future__ import annotations
@@ -15,8 +15,10 @@ from pathlib import Path
 
 from scenarios import expect
 
+from recoverpy.lib.platforms.linux.btrfs import Members, read_members
+from recoverpy.lib.platforms.linux.proof import LinuxStorageProof
 from recoverpy.lib.platforms.linux.sysfs import Sysfs
-from recoverpy.lib.storage.topology import closure
+from recoverpy.lib.storage.topology import Relation, closure
 
 Tool = Callable[..., bytes]
 PASSPHRASE = b"synthetic fixture"
@@ -94,3 +96,26 @@ def check_mapped_volumes(tool: Tool, first: str, second: str) -> dict[str, objec
         expect(copied > 0, "the snapshot storage received the old data")
     return {"lvm": "complete", "luks_on_lvm": "complete", "snapshot_origin": "incomplete",
             "sectors_copied_to_the_snapshot_disk": copied}
+
+
+def check_btrfs(tool: Tool, first: str, second: str, mount: Path) -> dict[str, object]:
+    """A directory in a subvolume of a filesystem spanning both devices."""
+    tool("mkfs.btrfs", "--quiet", "--force", first, second)
+    tool("mount", "-t", "btrfs", first, mount)
+    try:
+        tool("btrfs", "subvolume", "create", mount / "volume")
+        out = mount / "volume" / "out"
+        out.mkdir()
+        fd = os.open(out, os.O_RDONLY)
+        try:
+            members = Members(tuple(sorted((_number(first), _number(second)))), frozenset())
+            expect(read_members(fd, Sysfs()) == members, "Btrfs members")
+            for device in (first, second):
+                source = (*_number(device), int((_sysfs(device) / "diskseq").read_text()))
+                proof = LinuxStorageProof().prove(source, fd, ("bench",))
+                expect(proof.relation is Relation.SHARED, f"Btrfs over its source: {proof}")
+        finally:
+            os.close(fd)
+    finally:
+        tool("umount", mount)
+    return {"members": 2, "each_member_as_source": "refused"}
