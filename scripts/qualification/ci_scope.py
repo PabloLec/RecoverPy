@@ -51,6 +51,7 @@ SYSTEM_TESTS = (
 # Files outside the product, by prefix; the first match wins.
 _COMMON = (
     ("docs/", NONE),
+    ("demo/", NONE),
     ("scripts/ui_preview.py", NONE),
     ("scripts/qualification/architecture_guard_v3.py", NONE),
     ("scripts/qualification/check_test_isolation.py", NONE),

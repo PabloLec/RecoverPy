@@ -21,8 +21,10 @@
 ## 🎬 Demo
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="RecoverPy Demo">
+  <img src="docs/assets/demo.gif" alt="RecoverPy finds a deleted text file in the image of a USB stick, by a few words that it contained, and saves it.">
 </p>
+
+<p align="center"><sub>A file really deleted from an ext4 filesystem, recorded by <a href="demo/demo.tape">a script</a>.</sub></p>
 
 ## 🔎 Overview
 
@@ -129,6 +131,7 @@ If you run into a bug or think something could be improved, feel free to open an
 * `recoverpy/lib/storage/`, `recoverpy/lib/export/` — sources, sessions, safe saves
 * `recoverpy/lib/platforms/` — Linux, Windows and macOS adapters
 * `tests/` — unit, contract and UI tests
+* `demo/` — the demo above: `demo/record.sh` records it again (needs Docker only)
 * `scripts/qualification/` — CI qualification: native raw bench, ABI check, package and terminal smoke tests, architecture guard
 
 ```bash

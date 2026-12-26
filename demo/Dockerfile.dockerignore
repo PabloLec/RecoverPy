@@ -1,0 +1,7 @@
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!recoverpy
+!demo
+**/__pycache__
