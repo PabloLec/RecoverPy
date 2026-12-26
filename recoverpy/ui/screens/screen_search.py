@@ -9,19 +9,22 @@ from typing import ClassVar, Final
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal
 from textual.screen import Screen
-from textual.widgets import Digits, Label, ListView, ProgressBar
+from textual.widgets import Label, ListView, ProgressBar
 
 from recoverpy.lib.application.models import ControllerSnapshot, SourcePhase
 from recoverpy.lib.search.models import MAX_PAGE_SIZE, Encoding, RunSnapshot, ScanState
 from recoverpy.lib.text.text_processing import TextForm
 from recoverpy.log.logger import log
+from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
 from recoverpy.ui.widgets.disk_map import DiskMap
+from recoverpy.ui.widgets.dots import DotCount
 from recoverpy.ui.widgets.live_label import LiveLabel
+from recoverpy.ui.widgets.rounded import Card
 from recoverpy.ui.widgets.search_result_list import SearchResultList
 from recoverpy.ui.widgets.search_status_pulse import SearchStatusPulse
 from recoverpy.ui.widgets.source_list import format_size
@@ -79,6 +82,7 @@ class SearchScreen(Screen[None]):
         self._started_at: float | None = None
         self._finished_at: float | None = None
         self._mapped = 0
+        self._progress = 0
 
     @property
     def _app(self) -> Host:
@@ -91,7 +95,7 @@ class SearchScreen(Screen[None]):
         self._progress_bar = ProgressBar(
             total=100, show_eta=False, show_percentage=False, id="search-progress-bar"
         )
-        self._count = Digits("0", id="search-count")
+        self._count = DotCount(id="search-count")
         self._count_noun = LiveLabel("results", id="search-count-noun")
         self._map = DiskMap(id="disk-map")
         self._read_label = LiveLabel("", classes="fact")
@@ -105,14 +109,14 @@ class SearchScreen(Screen[None]):
         self._no_match.display = False
         self._result_list = SearchResultList()
 
+        self._results_card = Card(title="Results", id="results-card")
+
         yield TopBar()
         with Horizontal(classes="page"):
-            with Vertical(id="results-card", classes="card") as self._results_card:
-                self._results_card.border_title = "Results"
+            with self._results_card:
                 yield self._no_match
                 yield self._result_list
-            with Vertical(id="scan-card", classes="card") as scan_card:
-                scan_card.border_title = "Scan"
+            with Card(title="Scan", id="scan-card"):
                 with Horizontal(id="search-state"):
                     yield self._status_pulse
                     yield self._status_label
@@ -142,6 +146,9 @@ class SearchScreen(Screen[None]):
             Action("back", "New search", "b"),
         )
         yield Keys()
+
+    def on_mount(self) -> None:
+        motion.rise_in(self.query(".card"))
 
     def on_screen_suspend(self) -> None:
         self._status_pulse.pause()
@@ -216,7 +223,7 @@ class SearchScreen(Screen[None]):
         title = f"page {self._page + 1}/{self._pages(run)}" if self._pages(run) > 1 else ""
         if run.counters.discarded:
             title = f"{run.counters.discarded:,} cleared  {title}".rstrip()
-        self._results_card.border_subtitle = title
+        self._results_card.note = title
         self._no_match.display = run.state in _WHOLE_SOURCE and run.counters.admitted == 0
 
     @staticmethod
@@ -228,13 +235,24 @@ class SearchScreen(Screen[None]):
         self._status_label.update(label)
         self._status_pulse.set_state(visual)
         self._progress_label.update(f"{run.progress}%")
-        self._progress_bar.update(progress=run.progress)
-        self._count.update(f"{run.counters.admitted}")
+        self._show_progress(run.progress)
+        self._count.show(run.counters.admitted)
         self._count_noun.update("result" if run.counters.admitted == 1 else "results")
         self._refresh_map(run)
         self._refresh_facts(run)
         self._explain(run)
         self._sync_bindings()
+
+    def _show_progress(self, progress: int) -> None:
+        if progress == self._progress:
+            return  # animating to the same value again would never end
+        forward, self._progress = progress > self._progress, progress
+        if forward:
+            self._progress_bar.animate(
+                "progress", float(progress), duration=motion.BASE, easing=motion.EASE_OUT
+            )
+        else:
+            self._progress_bar.update(progress=progress)
 
     def _refresh_map(self, run: RunSnapshot) -> None:
         """Place the new results; the many of a large page come over a few ticks."""
@@ -253,6 +271,7 @@ class SearchScreen(Screen[None]):
             size=run.size,
             found=found,
             unreadable=[(gap.start, gap.end) for gap in gaps],
+            reading=run.state is ScanState.RUNNING,
         )
 
     def _refresh_facts(self, run: RunSnapshot) -> None:

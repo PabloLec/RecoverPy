@@ -1,7 +1,7 @@
-"""Draw docs/assets/logo.svg from the letters of the application's logo.
+"""Draw docs/assets/logo.svg from the logo of the application.
 
 Usage: uv run python scripts/logo.py
-Everything is drawn as squares: the file needs no font.
+Everything is drawn as dots: the file needs no font.
 """
 
 from __future__ import annotations
@@ -12,74 +12,50 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from recoverpy.ui.dot_font import LOGO
 from recoverpy.ui.theme import APRICOT, INK, PAPER
-from recoverpy.ui.widgets.banner import ART, ART_WIDTH, noise
+from recoverpy.ui.widgets.banner import DEPTH, noise
+from recoverpy.ui.widgets.dots import shape_dots
 
-# 3 x 5 pixels per digit, one octal number per row.
-_DIGITS = {
-    "0": "75557", "1": "26227", "2": "71747", "3": "71717", "4": "55711", "5": "74717",
-    "6": "74757", "7": "71222", "8": "75757", "9": "75717", "a": "75755", "b": "65656",
-    "c": "74447", "d": "65556", "e": "74647", "f": "74644",
-}  # fmt: skip
-
-UNIT = 10  # a column of the letters; a line of text is two of them high
-WIDTH, HEIGHT = 1280, 380
-DIGIT = 4  # side of a pixel of the bytes
+WIDTH, HEIGHT = 1280, 360
+PITCH = 6
+GRAINS = 420
 
 
-def _rows(char: str) -> tuple[bool, bool]:
-    """Upper and lower halves of a character cell."""
-    return char in "█▀", char in "█▄"
-
-
-def _square(x: float, y: float, side: float) -> str:
-    return f"M{x:g} {y:g}h{side:g}v{side:g}h-{side:g}z"
-
-
-def letters(left: int, top: int) -> str:
+def circles(dots: set[tuple[int, int]], left: float, top: float) -> str:
+    """One path of round dots, as short as possible."""
+    radius = PITCH * 0.43
+    turn = f"a{radius:.2f} {radius:.2f} 0 1 0 "
     return "".join(
-        _square(left + x * UNIT, top + (2 * y + half) * UNIT, UNIT)
-        for y, line in enumerate(ART)
-        for x, char in enumerate(line)
-        for half, inked in enumerate(_rows(char))
-        if inked
-    )
-
-
-def byte_path(left: float, top: float, byte: str) -> str:
-    return "".join(
-        _square(left + (4 * place + x) * DIGIT, top + y * DIGIT, DIGIT)
-        for place, digit in enumerate(byte)
-        for y, row in enumerate(_DIGITS[digit])
-        for x in range(3)
-        if int(row) >> (2 - x) & 1
+        f"M{left + x * PITCH:g} {top + y * PITCH:g}{turn}{2 * radius:.2f} 0{turn}-{2 * radius:.2f} 0"
+        for x, y in sorted(dots)
     )
 
 
 def draw() -> str:
-    width, height = ART_WIDTH * UNIT, len(ART) * 2 * UNIT
-    left, top = (WIDTH - width) // 2, (HEIGHT - height) // 2
-    step_x, step_y = 44, 40
-    field: list[str] = []
-    for line in range(9):
-        for index in range(28):
-            x, y = 30 + index * step_x, 20 + line * step_y
-            if left - 30 < x < left + width and top - 50 < y < top + height + 30:
-                continue
-            byte = f"{int(noise(index, line) * 256):02x}"
-            opacity = 0.10 + 0.22 * noise(index, line + 90)
-            field.append(f'<path opacity="{opacity:.2f}" d="{byte_path(x, y, byte)}"/>')
+    letters = set(shape_dots(LOGO))
+    depth = {(x + step, y + step) for x, y in letters for step in range(1, DEPTH + 1)}
+    around = {(x + dx, y + dy) for x, y in letters for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    width, height = (len(LOGO[0]) + DEPTH) * PITCH, (len(LOGO) + DEPTH) * PITCH
+    left, top = (WIDTH - width) / 2, (HEIGHT - height) / 2
+    grains: list[str] = []
+    for index in range(GRAINS):
+        x, y = noise(index, 1) * WIDTH, noise(index, 2) * HEIGHT
+        if left - 20 < x < left + width + 14 and top - 20 < y < top + height + 14:
+            continue
+        opacity = 0.08 + 0.4 * noise(index, 3) ** 2
+        grains.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="2.6" opacity="{opacity:.2f}"/>')
     return "\n".join(
         (
-            (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" '
-            'role="img" shape-rendering="crispEdges">'),
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" role="img">',
             "<title>RecoverPy</title>",
-            (f'<rect width="{WIDTH}" height="{HEIGHT}" rx="28" fill="{INK}" '
-            'shape-rendering="auto"/>'),
-            f'<g fill="{PAPER}">',
-            *field,
-            "</g>",
-            f'<path fill="{APRICOT}" d="{letters(left, top)}"/>',
+            ('<defs><linearGradient id="light" x1="0" y1="0" x2="0" y2="1">'
+            f'<stop stop-color="#FFC79C"/><stop offset="1" stop-color="{APRICOT}"/>'
+            "</linearGradient></defs>"),
+            f'<rect width="{WIDTH}" height="{HEIGHT}" rx="36" fill="{INK}"/>',
+            f'<g fill="{PAPER}">{"".join(grains)}</g>',
+            f'<path fill="{APRICOT}" opacity="0.38" d="{circles(depth - around, left, top)}"/>',
+            f'<path fill="url(#light)" d="{circles(letters, left, top)}"/>',
             "</svg>",
             "",
         )

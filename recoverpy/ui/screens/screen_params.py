@@ -15,12 +15,14 @@ from textual.widgets import Button, Input, Select, TextArea
 from recoverpy.lib.application.models import ControllerSnapshot
 from recoverpy.lib.search.models import Encoding
 from recoverpy.lib.storage.models import SourceDescriptor
+from recoverpy.ui import motion
 from recoverpy.ui.host import host, sync_bindings
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
 from recoverpy.ui.widgets.banner import Banner
 from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.query_area import QueryArea
+from recoverpy.ui.widgets.rounded import Card, PillButton, RoundInput
 from recoverpy.ui.widgets.source_list import (
     ChoiceMark,
     SourceList,
@@ -82,28 +84,26 @@ class ParamsScreen(Screen[None]):
         self._columns = LiveLabel("", id="source-columns")
         self._no_source = LiveLabel("", id="no-source")
         self._image_mark = ChoiceMark(id="image-mark")
-        self._image_input = Input(
+        self._image_input = RoundInput(
             value=self._initial_image or "", placeholder="Disk image", id="image-path-input"
         )
         self._banner = Banner(id="banner")
 
         yield self._banner
         with Vertical(classes="page"):
-            with Horizontal(id="query-card", classes="card") as query_card:
-                query_card.border_title = "Search"
+            with Card(id="query-card"):
                 yield self._search_input
                 yield self._encoding_select
-            with Vertical(id="source-card", classes="card") as source_card:
-                source_card.border_title = "In"
-                source_card.border_subtitle = self._device_note
+                yield ActionBar(Action("start_search", "Search", "⏎", "primary"))
+            with Card(title="Search in", id="source-card", classes="-warning") as source_card:
+                source_card.note = self._device_note
                 yield self._columns
                 yield self._source_list
                 yield self._no_source
                 with Horizontal(id="image-row"):
                     yield self._image_mark
                     yield self._image_input
-                    yield Button("Browse", id="browse-image-button")
-        yield ActionBar(Action("start_search", "Search", "⏎", "primary"))
+                    yield PillButton("Browse", id="browse-image-button")
         yield Keys()
 
     def on_mount(self) -> None:
@@ -111,6 +111,7 @@ class ParamsScreen(Screen[None]):
         self._source_list.display = False
         self._columns.display = False
         self._refresh_choice()
+        motion.rise_in(self.query(".card"), delay=motion.BASE)
 
     def on_resize(self, event: events.Resize) -> None:
         self._banner.update_layout_for(event.size.width, event.size.height)

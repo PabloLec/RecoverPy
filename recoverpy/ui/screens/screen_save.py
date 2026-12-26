@@ -15,10 +15,12 @@ from recoverpy.lib.application.models import ControllerSnapshot, SaveStart
 from recoverpy.lib.export.models import ExportFormat, SaveKind, SaveOutcome
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.log.logger import log
+from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal, MessageModal
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
+from recoverpy.ui.widgets.rounded import Card, PillButton
 from recoverpy.ui.widgets.source_list import format_size
 from recoverpy.ui.widgets.top_bar import TopBar
 
@@ -69,25 +71,24 @@ class SaveScreen(Screen[None]):
         self._binary_choice = RadioButton("Exact bytes", id="format-binary")
         yield TopBar()
         with Vertical(classes="page"):
-            with Horizontal(id="folder-card", classes="card") as folder_card:
-                folder_card.border_title = "Folder"
+            with Card(title="Folder", id="folder-card"), Horizontal(id="folder-row"):
                 yield self._folder_label
-                yield Button("Browse  e", id="browse-folder-button")
-            with Horizontal(id="format-card", classes="card") as self._format_card:
-                self._format_card.border_title = "Save as"
+                yield PillButton("Browse  e", id="browse-folder-button")
+            with Card(title="Save as", id="format-card") as self._format_card:
                 yield RadioSet(self._text_choice, self._binary_choice, id="save-format")
         yield ActionBar(Action("save", "Save", "s", "primary"), Action("go_back", "Back", "b"))
         yield Keys()
 
     def on_mount(self) -> None:
         self.query_one("#browse-folder-button", Button).focus()
+        motion.rise_in(self.query(".card"))
 
     # ---------------------------------------------------------------- snapshot
     async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
         summary = snapshot.selection
         if summary.count:
             noun = "block" if summary.count == 1 else "blocks"
-            self._format_card.border_subtitle = (
+            self._format_card.note = (
                 f"{summary.count:,} {noun}, {format_size(summary.total_bytes)}"
             )
         self._contiguous = summary.contiguous

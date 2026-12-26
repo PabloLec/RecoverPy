@@ -29,6 +29,7 @@ from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.widgets.disk_map import DiskMap
+from recoverpy.ui.widgets.rounded import Card, _corner
 from recoverpy.ui.widgets.source_list import ChoiceMark, SourceList
 from recoverpy.ui.widgets.top_bar import TopBar
 from tests.ui.support import (
@@ -211,8 +212,8 @@ async def test_result_shows_offsets_and_a_block_can_be_removed(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await start_search(pilot)
         result = await open_first_result(pilot)
-        card = result.query_one("#block-card")
-        assert card.border_subtitle == f"offset {3 * BLOCK:,} (0x{3 * BLOCK:x})"
+        card = result.query_one("#block-card", Card)
+        assert card.note == f"offset {3 * BLOCK:,} (0x{3 * BLOCK:x})"
         found = [segment.text for line in result._content.lines for segment in line
                  if segment.style is not None and segment.style.bold]
         assert found == ["Lorem ipsum"]  # the searched text stands out
@@ -320,6 +321,7 @@ async def test_quit_during_a_scan_stops_it_and_waits_for_the_worker(tmp_path):
         handle.truncate(4 << 30)  # sparse: the scan outlives the key press
     before = image.stat()
     app = make_app(image)
+    app.animation_level = "none"  # a key press waits for the end of the animations
     async with app.run_test(size=(120, 40)) as pilot:
         app.screen.query_one("#search-input", TextArea).load_text("needle")
         await pilot.pause()
@@ -519,3 +521,23 @@ async def test_a_tiny_terminal_does_not_crash(size):
         await pilot.resize_terminal(120, 40)
         await pilot.resize_terminal(*size)
         assert app.screen.name == "params"
+
+
+@pytest.mark.asyncio
+async def test_leaving_a_screen_during_its_animations_is_safe(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        for _ in range(3):
+            screen = PathPickerScreen("directory", str(tmp_path))
+            app.push_screen(screen)
+            await pilot.pause(0.05)
+            screen.dismiss(None)
+            await pilot.pause(0.3)
+        assert app.screen.name == "params"
+
+
+def test_corners_are_round_and_symmetrical():
+    top = [_corner(column, 0, 3, 3, 0) for column in range(3)]
+    covers = [corner.ink + corner.paper for corner in top]
+    assert covers == sorted(covers)  # fuller away from the corner
+    assert _corner(2, 1, 3, 3, 0).char in "█ "  # the middle line is whole there

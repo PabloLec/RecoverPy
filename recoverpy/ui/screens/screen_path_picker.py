@@ -22,8 +22,10 @@ from textual.screen import Screen
 from textual.widgets import DirectoryTree, Input, Select
 
 from recoverpy.lib.text.text_processing import printable_label
+from recoverpy.ui import motion
 from recoverpy.ui.host import host
 from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
+from recoverpy.ui.widgets.rounded import Card, RoundInput
 from recoverpy.ui.widgets.top_bar import TopBar
 
 PickMode = Literal["file", "directory"]
@@ -64,15 +66,17 @@ class PathPickerScreen(Screen[str | None]):
 
     def compose(self) -> ComposeResult:
         directory = self._mode == "directory"
-        self._path_input = Input(value=self._start, id="path-input")
+        self._path_input = RoundInput(value=self._start, id="path-input")
         self._places = Select[str]([], prompt="Places", id="path-places", allow_blank=True)
         yield TopBar()
         with Vertical(classes="page"):
-            with Horizontal(id="path-card", classes="card") as path_card:
-                path_card.border_title = "Folder" if directory else "Disk image"
+            with (
+                Card(title="Folder" if directory else "Disk image", id="path-card"),
+                Horizontal(id="path-row"),
+            ):
                 yield self._path_input
                 yield self._places
-            with Vertical(id="tree-card", classes="card"):
+            with Card(id="tree-card"):
                 yield _Tree(self._start, folders_only=directory, id="path-tree")
         yield ActionBar(
             Action("confirm", "Use this folder", "^s", "primary"),
@@ -83,6 +87,7 @@ class PathPickerScreen(Screen[str | None]):
 
     async def on_mount(self) -> None:
         self.query_one(DirectoryTree).focus()
+        motion.rise_in(self.query(".card"))
         self.run_worker(self._load_places(), exclusive=True, group="places")
 
     async def _load_places(self) -> None:

@@ -6,11 +6,12 @@ from typing import Any
 
 from textual.content import Content
 from textual.message import Message
-from textual.widgets import Label, ListItem, ListView
+from textual.widgets import Label, ListView
 
 from recoverpy.lib.storage.models import AccessState, MountState, SourceDescriptor
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.ui.widgets.live_label import LiveLabel
+from recoverpy.ui.widgets.rounded import RoundRow
 
 _NAME_WIDTH_RANGE = (6, 24)
 _FS_WIDTH = 8
@@ -122,7 +123,7 @@ class SourceList(ListView):
         await self.clear()
         width = name_width(sources)
         await self.extend(
-            ListItem(ChoiceMark(), _row(source, width), id=f"source-{index}")
+            RoundRow(ChoiceMark(), _row(source, width), id=f"source-{index}")
             for index, source in enumerate(sources)
         )
 

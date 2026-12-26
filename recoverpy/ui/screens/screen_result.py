@@ -8,6 +8,7 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
+from textual.geometry import Offset
 from textual.screen import Screen
 from textual.widgets import Label, RichLog
 
@@ -20,6 +21,7 @@ from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
+from recoverpy.ui.widgets.rounded import Card
 from recoverpy.ui.widgets.top_bar import TopBar
 
 _UNPRINTABLE = r"·+"
@@ -43,6 +45,7 @@ class ResultScreen(Screen[None]):
         self._hit: Hit | None = None
         self._preview: Preview | None = None
         self._ticket: int | None = None
+        self._shown_index: int | None = None
         self._selected_count = 0
         self._offset = ""
 
@@ -53,7 +56,7 @@ class ResultScreen(Screen[None]):
     def compose(self) -> ComposeResult:
         # Recovered data is untrusted: markup stays disabled.
         self._content = RichLog(markup=False, wrap=True, id="block-content")
-        self._card = Vertical(self._content, id="block-card", classes="card")
+        self._card = Card(self._content, title="Block", id="block-card")
         self._changed = Label("Changed since the search", id="block-changed")
         yield TopBar()
         with Vertical(classes="page"):
@@ -72,6 +75,7 @@ class ResultScreen(Screen[None]):
     def on_mount(self) -> None:
         self._changed.display = False
         self.set_focus(self._content)
+        motion.rise_in([self._card])
 
     def open_hit(self, hit: Hit) -> None:
         self._hit = hit
@@ -82,8 +86,8 @@ class ResultScreen(Screen[None]):
         self._block_index = block_index
         self._preview = None
         self._ticket = self._app.controller.request_preview(block_index, hit)
-        self._card.border_title = f"Block {block_index}"
-        self._card.border_subtitle = ""
+        self._card.title = f"Block {block_index}"
+        self._card.note = ""
         self._refresh_actions()
 
     # ---------------------------------------------------------------- snapshot
@@ -109,7 +113,11 @@ class ResultScreen(Screen[None]):
         self._card.remove_class("-error")
         self._offset = f"offset {preview.offset:,} (0x{preview.offset:x})"
         self._changed.display = preview.changed_since_scan
-        motion.fade_in(self._content, duration=motion.FAST)
+        # The next block comes from the right, the previous one from the left.
+        step = preview.block_index - self._shown_index if self._shown_index is not None else 0
+        self._shown_index = preview.block_index
+        side = 6 if step > 0 else -6 if step < 0 else 0
+        motion.slide_in(self._content, Offset(side, 0), duration=motion.BASE)
 
     def _styled(self, block: str) -> Text:
         """The searched text stands out, what is not text fades."""
@@ -135,9 +143,11 @@ class ResultScreen(Screen[None]):
 
     def _refresh_actions(self) -> None:
         selected = self._is_selected()
+        if selected and not self._card.has_class("-selected"):
+            self._card.acknowledge()
         self._card.set_class(selected, "-selected")
         count = f"{self._selected_count:,} selected" if self._selected_count else ""
-        self._card.border_subtitle = "   ".join(part for part in (count, self._offset) if part)
+        self._card.note = "   ".join(part for part in (count, self._offset) if part)
         sync_bindings(
             self,
             self._block_index,

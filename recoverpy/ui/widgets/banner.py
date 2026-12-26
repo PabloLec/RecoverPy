@@ -1,8 +1,8 @@
 """Animated "RecoverPy" logo of the first screen.
 
-It shows what the application does: the name comes out of raw bytes when the
-screen opens. Then a light crosses it now and then, while a few bytes keep
-changing on both sides.
+It shows what the application does: grains scattered over the screen come
+together and form the name, which then gains its depth. A light crosses it now and then, while stray
+grains drift on both sides.
 """
 
 from __future__ import annotations
@@ -13,57 +13,64 @@ from typing import NamedTuple
 from rich.segment import Segment
 from rich.style import Style
 from textual.color import Color
-from textual.geometry import Region, Size
+from textual.geometry import Size
 from textual.reactive import reactive
 from textual.strip import Strip
 from textual.timer import Timer
 from textual.widget import Widget
 
+from recoverpy.ui.dot_font import LOGO
+from recoverpy.ui.widgets.dots import braille, dot_bit, shape_dots
 from recoverpy.ui.widgets.top_bar import NAME
 
-_GLYPHS: dict[str, tuple[str, ...]] = {
-    "R": ("██████▄", "██   ██", "██████▀", "██  ▀█▄", "██   ██"),
-    "E": ("███████", "██     ", "█████  ", "██     ", "███████"),
-    "C": ("▄██████", "██     ", "██     ", "██     ", "▀██████"),
-    "O": ("▄█████▄", "██   ██", "██   ██", "██   ██", "▀█████▀"),
-    "V": ("██   ██", "██   ██", "██   ██", "▀█▄ ▄█▀", "  ▀█▀  "),
-    "P": ("██████▄", "██   ██", "██████▀", "██     ", "██     "),
-    "Y": ("██   ██", "▀█▄ ▄█▀", "  ███  ", "  ███  ", "  ███  "),
-}
-
-# The letters, with a margin that keeps the bytes away.
-ART: tuple[str, ...] = tuple(
-    f"   {' '.join(_GLYPHS[letter][row] for letter in 'RECOVERPY')}   "
-    for row in range(5)
-)
-ART_WIDTH = len(ART[0])
+_DOTS = shape_dots(LOGO)
+DEPTH = 4  # dots, towards the bottom right
+LOGO_COLUMNS = (len(LOGO[0]) + DEPTH + 1) // 2
+LOGO_LINES = (len(LOGO) + DEPTH + 3) // 4
 
 # Below these terminal dimensions the big logo is replaced by the name on one line.
-MIN_ART_WIDTH = 90
-MIN_ART_HEIGHT = 32
+MIN_WIDTH = 92
+MIN_HEIGHT = 32
 
-_FPS = 20
-_DRAW_FRAMES = 20  # the name comes out of the bytes, left to right
-_GLINT_EVERY = 120  # frames
-_GLINT_FRAMES = 24
-_GLINT_WIDTH = 9.0
-_BYTES_EVERY = 4  # frames; one line of bytes changes each time
-_BYTES_ALPHA = 0.30
-_BYTES_FADE = 12  # columns, at both ends of the screen
+_FPS = 24
+_GATHER_FRAMES = 26  # flight of one grain
+_GATHER_SPREAD = 14  # the last letters start later
+_GATHERED = _GATHER_FRAMES + _GATHER_SPREAD
+_RAISED = _GATHERED + 3 * DEPTH  # the depth grows behind the letters
+_GLINT_EVERY = 150  # frames
+_GLINT_FRAMES = 30
+_GLINT_WIDTH = 10.0
+_DRIFT_EVERY = 4  # frames
+_GRAIN_SPACE = 26  # dots of the sides for one stray grain
+_GRAIN_ALPHA = 0.42
 _WHITE = Color(255, 255, 255)
 
 
 def noise(x: int, y: int) -> float:
-    """Deterministic pseudo-random value in [0, 1) for a cell."""
+    """Deterministic pseudo-random value in [0, 1)."""
     seed = (x * 374761393 + y * 668265263) & 0xFFFFFFFF
     seed = ((seed ^ (seed >> 13)) * 1274126177) & 0xFFFFFFFF
-    return (seed & 0xFFFF) / 0x10000
+    return ((seed ^ (seed >> 16)) & 0xFFFF) / 0x10000
 
 
 class _Look(NamedTuple):
-    lettered: bool = False
+    lettered: float = 0.0  # from a stray grain to a part of the name
+    tone: float = 0.0  # from the light top of the letters to their darker bottom
     alpha: float = 0.0
     light: float = 0.0  # share of white
+    bold: bool = False
+
+
+_FREE = (0, _Look())
+_SHADOW = _Look(1.0, 1.0, alpha=0.38)
+_Cells = dict[tuple[int, int], tuple[int, _Look]]
+
+
+def _put(cells: _Cells, x: int, y: int, look: _Look) -> None:
+    """Add a dot; a cell has one colour, that of its most visible dot."""
+    place = (x // 2, y // 4)
+    bits, shown = cells.get(place, (0, look))
+    cells[place] = (bits | dot_bit(x, y), max(shown, look))
 
 
 class Banner(Widget):
@@ -77,12 +84,15 @@ class Banner(Widget):
         super().__init__(id=id)
         self._timer: Timer | None = None
         self._frame = 0
-        self._ages = [0] * len(ART)  # how many times the bytes of a line changed
+        self._cells: _Cells = {}
+        self._still: _Cells = {}  # the finished name, and the width it was drawn for
+        self._still_width = -1
+        self._drawn: tuple[int, int] | None = None  # (frame, width) of the cells
 
     # ---------------------------------------------------------------- animation
     def on_mount(self) -> None:
         if self.app.animation_level == "none":
-            self._frame = _DRAW_FRAMES + 1  # the drawn logo at once
+            self._frame = _RAISED  # the whole name at once
         self._timer = self.set_interval(1 / _FPS, self._advance, pause=True)
         self.resume_animation()
 
@@ -100,31 +110,21 @@ class Banner(Widget):
             self._timer.pause()
 
     def _advance(self) -> None:
-        """Repaint only the lines that change: the logo is still most of the time."""
-        was_moving = self._name_moves()
         self._frame += 1
-        if was_moving or self._name_moves():
+        moving = self._frame <= _RAISED or self._glint_center() is not None
+        if moving or self._frame % _DRIFT_EVERY == 0:
             self.refresh()
-        elif self._frame % _BYTES_EVERY == 0:
-            line = self._frame // _BYTES_EVERY * 2 % len(ART)
-            self._ages[line] += 1
-            self.refresh(Region(0, line, self.size.width, 1))
-
-    def _name_moves(self) -> bool:
-        return self._frame <= _DRAW_FRAMES or self._glint_center() is not None
 
     def _glint_center(self) -> float | None:
         """Column of the light for this frame, if there is one."""
-        cycle = (self._frame - _DRAW_FRAMES) % _GLINT_EVERY - (
-            _GLINT_EVERY - _GLINT_FRAMES
-        )
-        if self._frame < _DRAW_FRAMES or cycle < 0:
+        cycle = (self._frame - _RAISED) % _GLINT_EVERY - (_GLINT_EVERY - _GLINT_FRAMES)
+        if self._frame < _RAISED or cycle < 0:
             return None
-        return -_GLINT_WIDTH + (ART_WIDTH + 3 * _GLINT_WIDTH) * cycle / _GLINT_FRAMES
+        return -_GLINT_WIDTH + (LOGO_COLUMNS + 3 * _GLINT_WIDTH) * cycle / _GLINT_FRAMES
 
     # ---------------------------------------------------------------- sizing
     def update_layout_for(self, width: int, height: int) -> None:
-        self.compact = width < MIN_ART_WIDTH or height < MIN_ART_HEIGHT
+        self.compact = width < MIN_WIDTH or height < MIN_HEIGHT
 
     def watch_compact(self, compact: bool) -> None:
         if compact:
@@ -133,61 +133,110 @@ class Banner(Widget):
             self.resume_animation()
 
     def get_content_height(self, container: Size, viewport: Size, width: int) -> int:
-        return 1 if self.compact else len(ART)
+        return 1 if self.compact else LOGO_LINES
 
-    # ---------------------------------------------------------------- rendering
-    def _byte_cell(self, x: int, y: int, width: int) -> tuple[str, _Look]:
-        index, within = divmod(x, 3)
-        if within == 2:
-            return " ", _Look()
-        # About one byte in five changes when its line does.
-        age = (self._ages[y] + int(noise(index, y + 50) * 5)) // 5
-        byte = f"{int(noise(index + age * 131, y) * 256):02x}"
-        edge = min(1.0, (min(x, width - 1 - x) + 1) / _BYTES_FADE)
-        depth = 0.5 + 0.5 * noise(index, y + 90)
-        return byte[within], _Look(alpha=round(_BYTES_ALPHA * edge * depth, 2))
+    # ---------------------------------------------------------------- drawing
+    def _draw(self, width: int) -> _Cells:
+        left = max(0, width - LOGO_COLUMNS) // 2
+        cells: _Cells = {}
+        self._put_grains(cells, width, left)
+        if self._frame < _RAISED:
+            self._put_letters(cells, width, left)
+            self._put_depth(cells, left)
+            return cells
+        # From now on the letters stay where they are: they are drawn once.
+        if self._still_width != width:
+            self._still, self._still_width = {}, width
+            self._put_letters(self._still, width, left)
+            self._put_depth(self._still, left)
+        cells.update(self._still)
+        glint = self._glint_center()
+        if glint is not None:
+            for (x, y), (bits, look) in self._still.items():
+                light = round(
+                    0.7 * (1.0 - abs(2 * y + x - left - glint) / _GLINT_WIDTH), 1
+                )
+                if light > 0 and look is not _SHADOW:
+                    cells[x, y] = (bits, look._replace(light=light))
+        return cells
 
-    def _cells(self, y: int, width: int) -> list[tuple[str, _Look]]:
+    def _put_letters(self, cells: _Cells, width: int, left: int) -> None:
+        """The grains of the letters, on their way or arrived."""
+        for index, (x, y) in enumerate(_DOTS):
+            tone = round(y // 4 * 4 / len(LOGO), 2)
+            start = _GATHER_SPREAD * x / len(LOGO[0])
+            progress = min(1.0, max(0.0, (self._frame - start) / _GATHER_FRAMES))
+            rest = (1.0 - progress) ** 3
+            from_x, from_y = (
+                noise(index, 1) * width * 2,
+                noise(index, 2) * LOGO_LINES * 4,
+            )
+            at_x = 2 * left + x + (from_x - 2 * left - x) * rest
+            at_y = y + (from_y - y) * rest
+            near = round(1.0 - rest, 1) if rest else 1.0
+            _put(cells, int(at_x), int(at_y), _Look(near, tone, 0.25 + 0.75 * near))
+
+    def _put_depth(self, cells: _Cells, left: int) -> None:
+        """A cell has one colour: the depth only takes those free of letters."""
+        behind: dict[tuple[int, int], int] = {}
+        for step in range(1, min(DEPTH, (self._frame - _GATHERED) // 3) + 1):
+            for x, y in _DOTS:
+                place = (left + (x + step) // 2, (y + step) // 4)
+                if cells.get(place, _FREE)[1].lettered < 1.0:
+                    behind[place] = behind.get(place, 0) | dot_bit(x + step, y + step)
+        cells.update({place: (bits, _SHADOW) for place, bits in behind.items()})
+
+    def _put_grains(self, cells: _Cells, width: int, left: int) -> None:
+        """Stray grains: slow, fewer and fainter near the edges of the screen."""
+        side = 2 * (left - 2)
+        if side <= 0:
+            return
+        appear = min(1.0, self._frame / _GATHERED)
+        for index in range(2 * side * LOGO_LINES * 4 // _GRAIN_SPACE):
+            speed = 0.15 + 0.5 * noise(index, 5)
+            at = (noise(index, 3) * side + self._frame // _DRIFT_EVERY * speed) % side
+            edge = min(at, side - at) / side * 2
+            alpha = round(
+                _GRAIN_ALPHA * edge * appear * (0.4 + 0.6 * noise(index, 6)), 1
+            )
+            if alpha > 0:
+                x = int(at) if index % 2 else 2 * width - 1 - int(at)
+                _put(
+                    cells, x, int(noise(index, 4) * LOGO_LINES * 4), _Look(alpha=alpha)
+                )
+
+    def _line(self, y: int, width: int) -> list[tuple[str, _Look]]:
         if self.compact:
             left = max(0, width - len(NAME)) // 2
-            return [(" ", _Look())] * left + [(char, _Look(True, 1.0)) for char in NAME]
-        left = max(0, width - ART_WIDTH) // 2
-        drawn = ART_WIDTH * min(1.0, self._frame / _DRAW_FRAMES)
-        glint = self._glint_center()
-        cells: list[tuple[str, _Look]] = []
-        for x in range(width):
-            column = x - left
-            # The edge is ragged: the bytes do not give way all together.
-            if not 0 <= column < min(ART_WIDTH, drawn * (1 + 0.25 * noise(x // 3, y))):
-                cells.append(self._byte_cell(x, y, width))
-                continue
-            light = (
-                0.0
-                if glint is None
-                else 1.0 - abs(column + y * 1.5 - glint) / _GLINT_WIDTH
-            )
-            cells.append(
-                (ART[y][column], _Look(True, 1.0, round(max(0.0, light) * 0.7, 2)))
-            )
-        return cells
+            name = _Look(1.0, alpha=1.0, bold=True)
+            return [(" ", _Look())] * left + [(char, name) for char in NAME]
+        if self._drawn != (self._frame, width):
+            self._cells, self._drawn = self._draw(width), (self._frame, width)
+        found = (self._cells.get((x, y), _FREE) for x in range(width))
+        return [(braille(bits), look) for bits, look in found]
 
     def render_line(self, y: int) -> Strip:
         width = self.size.width
         colors = self.app.theme_variables
         behind = self.background_colors[1]
-        letters, bytes_ = (
+        letters, grains = (
             Color.parse(colors["mark-line"]),
             Color.parse(colors["foreground"]),
         )
 
         def style(look: _Look) -> Style:
-            color = letters.blend(_WHITE, look.light) if look.lettered else bytes_
+            # The brand colour, a little lighter at the top and deeper at the bottom.
+            toned = letters.blend(_WHITE, 0.4 * max(0.0, 0.6 - look.tone)).darken(
+                0.1 * look.tone
+            )
+            color = grains.blend(toned, look.lettered).blend(_WHITE, look.light)
             shown = behind.blend(color, look.alpha)
-            bold = look.lettered and self.compact
-            return Style(color=shown.rich_color, bgcolor=behind.rich_color, bold=bold)
+            return Style(
+                color=shown.rich_color, bgcolor=behind.rich_color, bold=look.bold
+            )
 
         segments = [
             Segment("".join(char for char, _ in group), style(look))
-            for look, group in groupby(self._cells(y, width), key=lambda cell: cell[1])
+            for look, group in groupby(self._line(y, width), key=lambda cell: cell[1])
         ]
         return Strip(segments).adjust_cell_length(width, style(_Look()))

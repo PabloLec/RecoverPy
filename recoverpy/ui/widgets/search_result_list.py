@@ -12,6 +12,7 @@ from textual.widgets import Label, ListItem, ListView
 from recoverpy.lib.search.models import Hit
 from recoverpy.lib.text.text_processing import UTF8, TextForm, printable_line
 from recoverpy.ui import motion
+from recoverpy.ui.widgets.rounded import RoundRow
 
 # Cells reserved around the preview text besides the block digits: row accent
 # bar (1), row padding (2), gap after the block column (2) and scrollbar (1).
@@ -70,7 +71,7 @@ def _build_row(hit: Hit, key: str, form: TextForm) -> _ResultRow:
     line = printable_line(hit.preview, form.aligned_to(hit.offset), hit.preview_offset)
     block_label = Label(str(hit.block_index), markup=False, classes="search-block")
     label = Label(line, markup=False, classes="search-line")
-    list_item = ListItem(
+    list_item = RoundRow(
         block_label,
         label,
         id=f"result-{key}-{hit.block_index}",

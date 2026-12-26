@@ -33,8 +33,8 @@ Sleep 700ms
 Type "recoverpy --source usb-stick.img" Sleep 500ms Enter
 
 # 2. Search a few words that it contained.
-Wait+Screen /usb-stick.img/
-Sleep 1200ms
+Wait+Screen /UTF-8/
+Sleep 3s
 Type "the night we met"
 Sleep 800ms
 Enter
@@ -70,7 +70,7 @@ Sleep 600ms
 Down
 Sleep 400ms
 Enter
-Wait+Screen /│ .*sam\/recovered/
+Wait+Screen /sam\/recovered/
 Sleep 700ms
 Ctrl+S
 Wait+Screen /Exact bytes/

@@ -17,6 +17,8 @@ from textual.screen import Screen
 from textual.widgets import Button, Footer
 from textual.widgets._footer import FooterKey
 
+from recoverpy.ui.widgets.rounded import PillButton
+
 
 class Action(NamedTuple):
     name: str
@@ -29,7 +31,7 @@ def _has_buttons(screen: Screen[object]) -> bool:
     return not (screen.has_class("-narrow") or screen.has_class("-short"))
 
 
-class ActionButton(Button):
+class ActionButton(PillButton):
     def __init__(self, action: Action) -> None:
         super().__init__(
             Content.assemble(action.label, ("  " + action.key, "not bold dim")),

@@ -7,12 +7,13 @@ from typing import ClassVar, Literal
 
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, HorizontalGroup, Vertical
+from textual.containers import Horizontal, HorizontalGroup
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Button, Label
 
 from recoverpy.ui import motion
+from recoverpy.ui.widgets.rounded import Card, PillButton
 
 # Messages may embed paths or device names: markup is never interpreted.
 
@@ -37,15 +38,15 @@ class MessageModal(ModalScreen[None]):
         yield Label(self._message, id="modal-message", markup=False)
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="modal"):
+        with Card(id="modal"):
             yield Label(self._title, id="modal-title", markup=False)
             yield from self.body()
             with Horizontal(id="modal-buttons"):
-                yield Button("OK", id="ok-button", variant="primary")
+                yield PillButton("OK", id="ok-button", variant="primary")
 
     def on_mount(self) -> None:
         self.query_one("#ok-button", Button).focus()
-        motion.fade_in(self.query_one("#modal"), duration=motion.FAST)
+        motion.rise_in([self.query_one("#modal")])
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
@@ -83,16 +84,16 @@ class ConfirmModal(ModalScreen[bool]):
         self._confirm_label = confirm_label
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="modal"):
+        with Card(id="modal"):
             yield Label(self._title, id="modal-title", markup=False)
             yield Label(self._message, id="modal-message", markup=False)
             with Horizontal(id="modal-buttons"):
-                yield Button("Cancel", id="cancel-button")
-                yield Button(self._confirm_label, id="confirm-button", variant="warning")
+                yield PillButton("Cancel", id="cancel-button")
+                yield PillButton(self._confirm_label, id="confirm-button", variant="warning")
 
     def on_mount(self) -> None:
         self.query_one("#cancel-button", Button).focus()
-        motion.fade_in(self.query_one("#modal"), duration=motion.FAST)
+        motion.rise_in([self.query_one("#modal")])
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()

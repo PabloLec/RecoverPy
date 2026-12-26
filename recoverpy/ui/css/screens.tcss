@@ -4,7 +4,11 @@
 #banner { margin: 1 0 1 0; }
 .-short #banner { margin: 0; }
 
-#query-card { padding: 1 2; }
+#query-card { layout: horizontal; padding: 1 2 1 4; }
+#search-input, #encoding-select { margin-top: 1; } /* level with the button */
+.-short #query-card { padding: 1 2; }
+.-narrow #search-input, .-short #search-input,
+.-narrow #encoding-select, .-short #encoding-select { margin-top: 0; }
 #search-input {
     min-width: 12; /* Textual cannot wrap the placeholder in no width */
     height: auto;
@@ -14,14 +18,9 @@
 #encoding-select { width: 17; }
 .-narrow #encoding-select { width: 14; }
 
-#source-card {
-    height: 1fr;
-    margin-top: 1;
-    padding: 1 2;
-    border-subtitle-color: $warning;
-}
+#source-card { height: 1fr; margin-top: 1; }
 
-.-short #query-card, .-short #source-card { padding: 0 1; margin: 0; }
+.-short #source-card { margin: 0; }
 .-short #source-columns { display: none; }
 
 #source-columns { height: 1; padding: 0 3; color: $foreground-muted; }
@@ -31,8 +30,11 @@ SourceList > ListItem { layout: horizontal; }
 .choice-mark.-chosen { color: $mark-line; }
 .source-row { width: 1fr; }
 
-#image-row { height: 1; margin-top: 1; padding-left: 1; }
-.-short #image-row { margin-top: 0; }
+#image-row { height: 3; margin-top: 1; padding-left: 1; }
+#image-mark { margin-top: 1; }
+#image-row > Button { margin-left: 1; }
+.-short #image-row { height: 1; margin-top: 0; }
+.-short #image-mark { margin-top: 0; }
 
 #no-source, #no-match {
     width: 1fr;
@@ -43,11 +45,8 @@ SourceList > ListItem { layout: horizontal; }
 
 /* ---------- Results and scan ---------- */
 #results-card { width: 1fr; height: 1fr; }
-#results-card, #scan-card { padding: 1 2; }
 #scan-card { width: 42; height: 1fr; margin-left: 1; overflow-y: auto; }
 
-.-narrow #results-card, .-short #results-card,
-.-narrow #scan-card, .-short #scan-card { padding: 0 1; }
 .-narrow #scan-card { width: 22; margin-left: 0; }
 .-short #disk-map { display: none; }
 
@@ -91,17 +90,12 @@ SearchResultList > ListItem { layout: horizontal; }
 /* ---------- Block ---------- */
 #block-changed { padding: 0 2; color: $warning; }
 
-#block-card { height: 1fr; padding: 1 2; }
-.-short #block-card { padding: 0 1; }
-#block-card.-selected {
-    border: round $mark-line;
-    border-title-color: $mark-line;
-    border-subtitle-color: $foreground;
-}
-#block-card.-error { border: round $error; color: $error; }
+#block-card { height: 1fr; }
+#block-card.-error { color: $error; }
 
 #block-content {
     height: 1fr;
+    margin: 0 1;
     background: transparent;
     overflow-y: auto;
     scrollbar-size-vertical: 1;
@@ -110,10 +104,12 @@ SearchResultList > ListItem { layout: horizontal; }
 #block-content:focus { background-tint: transparent; }
 
 /* ---------- Save ---------- */
-#folder-card, #format-card { padding: 1 2; }
+#folder-row { height: 3; }
+.-short #folder-row { height: 1; }
 #format-card { margin-top: 1; }
-.-short #folder-card, .-short #format-card { padding: 0 1; margin: 0; }
-#save-folder { width: 1fr; height: 1; padding: 0 1; background: $panel; }
+.-short #format-card { margin-top: 0; }
+#save-folder { width: 1fr; height: 1; margin: 1 0 0 1; }
+.-short #save-folder { margin: 0 0 0 1; }
 
 RadioSet, RadioSet:focus {
     width: 1fr;
@@ -137,9 +133,10 @@ RadioSet:blur > RadioButton.-selected > .toggle--label {
 RadioSet:focus > RadioButton.-selected > .toggle--label { background: transparent; text-style: underline; color: $foreground; }
 
 /* ---------- Path picker ---------- */
-#path-card { padding: 1 2; }
-.-short #path-card { padding: 0 1; }
-#path-places { width: 26; }
+#path-row { height: 3; }
+.-short #path-row { height: 1; }
+#path-places { width: 26; margin: 1 0 0 2; }
+.-short #path-places { margin: 0 0 0 2; }
 .-narrow #path-places { display: none; }
 #tree-card { height: 1fr; margin-top: 1; }
 .-short #tree-card { margin-top: 0; }
@@ -161,9 +158,8 @@ ModalScreen { align: center middle; background: $background 75%; }
     max-width: 94%;
     height: auto;
     max-height: 94%;
-    padding: 1 3 0 3;
-    border: round $foreground 75%;
-    background: $background;
+    padding: 1 4;
+    background: $panel;
     overflow-y: auto;
 }
 

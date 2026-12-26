@@ -13,6 +13,7 @@ from recoverpy.ui.app import NO_RAW_DEVICES_NOTE, RecoverpyApp
 from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
+from recoverpy.ui.widgets.rounded import Card
 from tests.ui.support import (
     NEEDLE,
     add_shown_block,
@@ -153,7 +154,7 @@ async def test_environment_advice_is_a_note_never_a_blocking_modal(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         assert app.screen.name == "params"
-        assert app.screen.query_one("#source-card").border_subtitle == NO_RAW_DEVICES_NOTE
+        assert app.screen.query_one("#source-card", Card).note == NO_RAW_DEVICES_NOTE
         assert not app._notifications
 
 

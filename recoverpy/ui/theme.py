@@ -23,8 +23,8 @@ RECOVERPY_DARK = Theme(
     success=APRICOT,
     foreground=PAPER,
     background=INK,
-    surface="#1D1916",
-    panel="#2C2622",
+    surface="#221D1A",
+    panel="#352D28",
     dark=True,
     variables={
         "border": "#524840",
