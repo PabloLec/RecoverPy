@@ -177,6 +177,7 @@ async def test_device_names_get_opaque_ids_and_are_rendered_literally():
         ids = [item.id for item in listed.children]
         assert len(set(ids)) == len(labels)
         assert all(item_id and item_id.isascii() for item_id in ids)
+        await until(pilot, lambda: all(item.query(Label) for item in listed.children))
         rows = [str(row.render()) for row in listed.query(Label)]
         assert any("[bold]x[/]" in row for row in rows)
         assert any("/mnt/[/]\\x1b[2J" in row for row in rows)
@@ -566,6 +567,7 @@ async def test_choosing_a_device_replaces_the_disk_image():
         def chosen() -> list[bool]:
             return [mark.has_class("-chosen") for mark in app.screen.query(ChoiceMark)]
 
+        await until(pilot, lambda: len(chosen()) == 3)  # the rows are built after the list
         assert chosen() == [False, False, True]  # the image, below the devices
         listed.focus()
         await pilot.press("down")
