@@ -17,6 +17,7 @@ from recoverpy.lib.search.models import (
     RunSnapshot,
     ScanState,
     SearchTerms,
+    ViewPage,
 )
 from recoverpy.lib.text.text_processing import TextForm
 from recoverpy.log.logger import log
@@ -25,6 +26,7 @@ from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.screens.page import PageScreen
 from recoverpy.ui.widgets.actions import Action
 from recoverpy.ui.widgets.live_label import LiveLabel
+from recoverpy.ui.widgets.result_filter import ResultFilter
 from recoverpy.ui.widgets.rounded import Card
 from recoverpy.ui.widgets.scan_card import ScanCard
 from recoverpy.ui.widgets.search_result_list import SearchResultList
@@ -41,6 +43,9 @@ class SearchScreen(PageScreen[None]):
         Binding("p", "pause", "Pause"),
         Binding("p", "resume", "Resume"),
         Binding("x", "stop", "Stop"),
+        Binding("f", "filter", "Filter"),
+        Binding("g", "group", "Group copies"),
+        Binding("g", "ungroup", "Ungroup copies"),
         Binding("l", "release_lot", "Clear and continue"),
         Binding("u", "skip_unreadable", "Skip unreadable parts"),
         Binding("left_square_bracket", "previous_page", "Previous page", key_display="["),
@@ -63,6 +68,8 @@ class SearchScreen(PageScreen[None]):
         self._pending = False  # the search waits for the source
         self._skip_unreadable = False
         self._run: RunSnapshot | None = None
+        self._view: ViewPage | None = None
+        self._grouped = False
         self._page = 0
         self._epoch = 0
         self._started = False
@@ -73,9 +80,11 @@ class SearchScreen(PageScreen[None]):
         self._results_card = Card(title="Results", id="results-card")
         self._no_match = LiveLabel("No match", id="no-match", classes="empty")
         self._no_match.display = False
+        self._filter = ResultFilter(id="results-filter")
         self._result_list = SearchResultList()
         with Horizontal(id="search-columns"):
             with self._results_card:
+                yield self._filter
                 yield self._no_match
                 yield self._result_list
             yield self._scan_card
@@ -93,6 +102,9 @@ class SearchScreen(PageScreen[None]):
         self._pending = True
         self._skip_unreadable = skip_unreadable
         self._run = None
+        self._view = None
+        self._grouped = False
+        self._filter.close()
         self._page = 0
         self._epoch = 0
         self._started = False
@@ -145,19 +157,28 @@ class SearchScreen(PageScreen[None]):
             self._epoch = run.retention_epoch
             self._page = 0
             self._mapped = 0
-        self._page = min(self._page, self._pages(run) - 1)
-        page = self._app.controller.page(self._page)
-        if page is not None:
-            await self._result_list.show_page((run.run_id, page.retention_epoch, self._page), page.rows)
-        title = f"page {self._page + 1}/{self._pages(run)}" if self._pages(run) > 1 else ""
-        if run.counters.discarded:
-            title = f"{run.counters.discarded:,} cleared  {title}".rstrip()
-        self._results_card.note = title
-        self._no_match.display = run.state in _WHOLE_SOURCE and run.counters.admitted == 0
+        view = self._app.controller.results(self._page)
+        if view is None:
+            return
+        self._view = view
+        await self._result_list.show_page((run.run_id, view.version, view.number), view.rows)
+        self._results_card.note = self._describe_view(run, view)
+        nothing_found = run.state in _WHOLE_SOURCE and run.counters.admitted == 0
+        all_filtered_out = 0 < run.counters.retained == view.examined and view.total == 0
+        self._no_match.display = nothing_found or all_filtered_out
 
-    @staticmethod
-    def _pages(run: RunSnapshot) -> int:
-        return max(1, ceil(run.counters.retained / MAX_PAGE_SIZE))
+    def _describe_view(self, run: RunSnapshot, view: ViewPage) -> str:
+        parts = []
+        if run.counters.discarded:
+            parts.append(f"{run.counters.discarded:,} cleared")
+        if self._filter.value.strip() or self._grouped:
+            parts.append(f"{view.total:,} of {run.counters.retained:,}")
+        if self._pages() > 1:
+            parts.append(f"page {view.number + 1}/{self._pages()}")
+        return "   ".join(parts)
+
+    def _pages(self) -> int:
+        return max(1, ceil(self._view.total / MAX_PAGE_SIZE)) if self._view is not None else 1
 
     def _refresh_state(self, run: RunSnapshot) -> None:
         self._scan_card.show(run, self._new_offsets())
@@ -190,8 +211,10 @@ class SearchScreen(PageScreen[None]):
             self,
             self._result_list.selected_hit() is not None,
             run.state if run is not None else None,
-            self._pages(run) if run is not None else 0,
+            run is not None and run.counters.retained > 0,
+            self._pages(),
             self._page,
+            self._grouped,
         )
 
     @on(ListView.Selected)
@@ -250,9 +273,35 @@ class SearchScreen(PageScreen[None]):
         )
 
     async def _show_page(self, page: int) -> None:
-        if self._run is not None and 0 <= page < self._pages(self._run):
+        if self._run is not None and 0 <= page < self._pages():
             self._page = page
             await self._refresh_results(self._run)
+
+    async def _change_view(self) -> None:
+        self._app.controller.show_results(self._filter.value, grouped=self._grouped)
+        self._page = 0
+        if self._run is not None:
+            await self._refresh_results(self._run)
+        self._sync_bindings()
+
+    def action_filter(self) -> None:
+        self._filter.open()
+
+    @on(ResultFilter.Changed)
+    async def _filter_changed(self) -> None:
+        await self._change_view()
+
+    @on(ResultFilter.Left)
+    def _filter_left(self) -> None:
+        self.set_focus(self._result_list)
+
+    async def action_group(self) -> None:
+        self._grouped = True
+        await self._change_view()
+
+    async def action_ungroup(self) -> None:
+        self._grouped = False
+        await self._change_view()
 
     async def action_next_page(self) -> None:
         await self._show_page(self._page + 1)
@@ -286,5 +335,9 @@ class SearchScreen(PageScreen[None]):
         if action == "previous_page":
             return self._page > 0
         if action == "next_page":
-            return run is not None and self._page + 1 < self._pages(run)
+            return self._page + 1 < self._pages()
+        if action in ("filter", "group", "ungroup"):
+            if run is None or not run.counters.retained:
+                return False
+            return action == "filter" or self._grouped is (action == "ungroup")
         return True

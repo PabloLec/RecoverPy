@@ -8,3 +8,7 @@
 }
 
 .search-line { width: 1fr; }
+.search-copies { width: auto; color: $mark-line; }
+
+#results-filter { margin-bottom: $gap; }
+.-short #results-filter { margin-bottom: 0; }

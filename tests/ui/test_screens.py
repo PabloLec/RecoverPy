@@ -26,6 +26,7 @@ from recoverpy.lib.storage.service import StorageService
 from recoverpy.ui.app import RecoverpyApp
 from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
+from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.widgets.actions import ActionButton
@@ -38,6 +39,7 @@ from tests.ui.support import (
     NEEDLE,
     add_shown_block,
     choose_folder,
+    in_place,
     make_app,
     make_image,
     open_first_result,
@@ -252,6 +254,40 @@ async def test_a_whole_file_is_selected_with_one_key_and_saved(tmp_path):
         await until(pilot, lambda: app.screen.name == "save-modal")
     (saved,) = out.iterdir()
     assert saved.read_bytes() == text
+
+
+@pytest.mark.asyncio
+async def test_results_are_filtered_and_copies_counted_once(tmp_path):
+    lines = [b"key = first", b"key = other", b"key = first", b"key = first"]
+    image = tmp_path / "disk.img"
+    image.write_bytes(b"".join(line.ljust(BLOCK, b"\0") for line in lines))
+    app = make_app(image)
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = await start_search(pilot, "key")
+        card = screen.query_one("#results-card", Card)
+
+        def blocks() -> list[int]:
+            return [hit.block_index for hit in screen._result_list.hits]
+
+        await until(pilot, lambda: blocks() == [0, 1, 2, 3])
+        await pilot.press("g")
+        await until(pilot, lambda: blocks() == [0, 1])
+        assert card.note == "2 of 4"
+        copies = [str(label.content) for label in screen.query(".search-copies") if label.display]
+        assert copies == ["  ×3"]
+        await pilot.press("f", *"OTHER")
+        await until(pilot, lambda: blocks() == [1])
+        await pilot.press("x")  # typed in the field, not the key of an action
+        await until(pilot, lambda: screen.query_one("#no-match").display)
+        await pilot.press("backspace", "enter", "enter")
+        await until(pilot, lambda: isinstance(app.screen, ResultScreen))
+        assert app.screen._block_index == 1
+        await pilot.press("b")
+        await until(pilot, lambda: app.screen is screen)
+        await pilot.press("f", "escape")  # clears the filter, stays on the screen
+        await pilot.press("g")
+        await until(pilot, lambda: blocks() == [0, 1, 2, 3])
+        assert app.screen is screen and card.note == ""
 
 
 @pytest.mark.asyncio
@@ -624,25 +660,25 @@ async def test_every_screen_keeps_the_same_edges_and_rhythm(tmp_path, size) -> N
                 "going back is on the left, the main action on the right"
             )
 
-        await pilot.pause(0.5)
+        await in_place(pilot)
         check_page()
         await start_search(pilot)
-        await pilot.pause(0.5)
+        await in_place(pilot)
         check_page()
         await open_first_result(pilot)
-        await pilot.pause(0.5)
+        await in_place(pilot)
         check_page()
         await add_shown_block(pilot)
         check_page()
         await pilot.press("s")
         await until(pilot, lambda: isinstance(app.screen, SaveScreen))
-        await pilot.pause(0.5)
+        await in_place(pilot)
         check_page()
         card = app.screen.query_one("#save-card").region
         assert abs(card.x - (size[0] - card.right)) <= 1
         await pilot.press("e")
         await until(pilot, lambda: isinstance(app.screen, PathPickerScreen))
-        await pilot.pause(0.5)
+        await in_place(pilot)
         check_page()
 
 

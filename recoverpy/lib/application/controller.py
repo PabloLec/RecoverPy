@@ -26,6 +26,7 @@ from recoverpy.lib.application.models import (
     SourcePhase,
     Surroundings,
 )
+from recoverpy.lib.application.result_view import ResultView
 from recoverpy.lib.application.surroundings import BlockReader, find_surroundings
 from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
 from recoverpy.lib.export.contracts import no_guard
@@ -49,6 +50,7 @@ from recoverpy.lib.search.models import (
     RunSnapshot,
     ScanSettings,
     ScanState,
+    ViewPage,
 )
 from recoverpy.lib.search.query import QueryError, SearchQuery, parse_query
 from recoverpy.lib.storage.contracts import TopologyProbe
@@ -228,6 +230,7 @@ class Controller:
         self._handoff: OpenHandoff[OpenedSource] | None = None
         self._source: OpenedSource | None = None
         self._run: ScanRun | None = None
+        self._view: ResultView | None = None
         self._run_snapshot: RunSnapshot | None = None
         self._text_form = UTF8
         self._preview_worker: LatestWorker[_Request, _Answer] | None = None
@@ -506,6 +509,9 @@ class Controller:
         )
         self._run_snapshot = None
         self._text_form = TextForm(encoding.codec, encoding.unit)
+        self._view = ResultView(
+            self._run.pipe, self._text_form, source.info.display_block_size
+        )
         self._run.start()
         return True
 
@@ -540,6 +546,15 @@ class Controller:
         if self._run is None:
             return False
         return self._run.pipe.discard_lot(retention_epoch, confirmed=True)
+
+    def show_results(self, words: str, *, grouped: bool) -> None:
+        """Keep the results that hold these words; count identical ones once."""
+        if self._view is not None:
+            self._view.show(words, grouped=grouped)
+
+    def results(self, number: int) -> ViewPage | None:
+        """A page of the results to show; `page` has them all."""
+        return None if self._view is None else self._view.page(number)
 
     def page(self, number: int, page_size: int = 200) -> ResultPage | None:
         return None if self._run is None else self._run.pipe.page(number, page_size)
@@ -673,6 +688,8 @@ class Controller:
             if health is not None and health is not HealthState.VALID:
                 self._run.stop()
             self._run_snapshot = self._run.poll()
+        if self._view is not None:
+            self._view.advance()
         if health is not None and health is not HealthState.VALID:
             # Health is published before (and regardless of) preview freshness.
             if self._preview_worker is not None:
@@ -736,6 +753,7 @@ class Controller:
         if self._run_snapshot is not None and not self._run_snapshot.state.terminal:
             self._run_snapshot = self._run.poll() if self._run is not None else None
         self._run = None
+        self._view = None
 
     def _poll_preview(self) -> None:
         worker = self._preview_worker

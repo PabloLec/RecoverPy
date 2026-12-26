@@ -223,6 +223,12 @@ class ResultPipe:
         with self._cv:
             return ResultPage(self._epoch, number, tuple(self._rows[start : start + page_size]))
 
+    def since(self, epoch: int, start: int, limit: int) -> tuple[int, tuple[Hit, ...]]:
+        """The current epoch and, if it is `epoch`, the results kept from `start`."""
+        with self._cv:
+            rows = self._rows[start : start + limit] if epoch == self._epoch else ()
+            return self._epoch, tuple(rows)
+
     def retained(self, index: int) -> Hit | None:
         with self._cv:
             return self._rows[index] if 0 <= index < len(self._rows) else None

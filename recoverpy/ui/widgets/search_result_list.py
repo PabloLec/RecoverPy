@@ -10,7 +10,7 @@ from textual.binding import Binding, BindingType
 from textual.content import Content
 from textual.widgets import Label, ListItem, ListView
 
-from recoverpy.lib.search.models import Hit
+from recoverpy.lib.search.models import Hit, ResultRow
 from recoverpy.lib.text.text_processing import UTF8, TextForm, printable_line
 from recoverpy.ui import motion
 from recoverpy.ui.widgets.rounded import RoundRow
@@ -56,26 +56,42 @@ def render_preview(line: str, max_width: int, highlight: re.Pattern[str] | None 
 
 @dataclass(slots=True)
 class _ResultRow:
-    """Widgets displaying one hit (created on the UI thread)."""
+    """Widgets displaying one result (created on the UI thread)."""
 
     hit: Hit
+    copies: int
     line: str
     list_item: ListItem
     block_label: Label
     label: Label
+    copies_label: Label
+
+    def count(self, copies: int) -> None:
+        self.copies = copies
+        self.copies_label.update(_times(copies))
+        self.copies_label.display = copies > 1
 
 
-def _build_row(hit: Hit, key: str, form: TextForm) -> _ResultRow:
+def _times(copies: int) -> str:
+    return f"  ×{copies:,}" if copies > 1 else ""
+
+
+def _build_row(row: ResultRow, key: str, form: TextForm) -> _ResultRow:
+    hit = row.hit
     # Recovered data is untrusted: markup stays disabled on every label.
     line = printable_line(hit.preview, form.aligned_to(hit.offset), hit.preview_offset)
     block_label = Label(str(hit.block_index), markup=False, classes="search-block")
     label = Label(line, markup=False, classes="search-line")
+    copies_label = Label("", markup=False, classes="search-copies")
     list_item = RoundRow(
         block_label,
         label,
+        copies_label,
         id=f"result-{key}-{hit.block_index}",
     )
-    return _ResultRow(hit, line, list_item, block_label, label)
+    built = _ResultRow(hit, row.copies, line, list_item, block_label, label, copies_label)
+    built.count(row.copies)
+    return built
 
 
 class SearchResultList(ListView):
@@ -98,19 +114,24 @@ class SearchResultList(ListView):
     def hits(self) -> tuple[Hit, ...]:
         return tuple(row.hit for row in self._rows)
 
-    async def show_page(self, key: tuple[int, int, int], hits: tuple[Hit, ...]) -> None:
-        """Display `hits` for page `key` = (run id, retention epoch, page).
+    async def show_page(self, key: tuple[int, int, int], rows: tuple[ResultRow, ...]) -> None:
+        """Display `rows` for page `key` = (run id, version of the view, page).
 
-        Same key: append the new rows only. New key: rebuild (bounded page).
+        Same key: append the new rows only, and update the number of copies.
+        New key: rebuild (bounded page).
         """
         if key != self._page_key:
             self._page_key = key
             self._rows.clear()
             await self.clear()
-        elif len(hits) == len(self._rows):
+        for index, (shown, row) in enumerate(zip(self._rows, rows, strict=False)):
+            if shown.copies != row.copies:
+                shown.count(row.copies)
+                self._resize_item(index)
+        if len(rows) == len(self._rows):
             return
         tag = "-".join(str(part) for part in key)
-        new_rows = [_build_row(hit, tag, self.form) for hit in hits[len(self._rows) :]]
+        new_rows = [_build_row(row, tag, self.form) for row in rows[len(self._rows) :]]
         if not new_rows:
             return
         first_new = len(self._rows)
@@ -154,5 +175,7 @@ class SearchResultList(ListView):
         row = self._rows[index]
         row.block_label.styles.width = self._block_digits + _BLOCK_GAP
         row.label.update(
-            render_preview(row.line, self._preview_width(), self.highlight)
+            render_preview(
+                row.line, max(1, self._preview_width() - len(_times(row.copies))), self.highlight
+            )
         )

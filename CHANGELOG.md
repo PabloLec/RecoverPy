@@ -34,6 +34,7 @@ README for what is qualified.
   text is followed in both directions until an empty block, binary data or
   the end of a file. It is a proposal: files that touch look like one, and
   a fragmented file is found piece by piece.
+- Results can be filtered with other words, and identical ones grouped.
 - Pause, resume and stop a scan; results are paged and kept in a bounded
   memory budget.
 - After a read error, the search can be run again skipping the unreadable

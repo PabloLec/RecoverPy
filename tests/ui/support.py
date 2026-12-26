@@ -41,6 +41,17 @@ async def until(pilot, condition: Callable[[], bool], timeout: float = 10.0) -> 
         await pilot.pause(0.05)
 
 
+async def in_place(pilot) -> None:
+    """Wait for the end of the entrance of the screen, however slow the machine."""
+    screen = pilot.app.screen
+    await until(
+        pilot,
+        lambda: screen.settled
+        and not any(card.styles.offset for card in screen.query(".card")),
+    )
+    await pilot.pause()
+
+
 def make_app(image: Path | None = None) -> RecoverpyApp:
     return RecoverpyApp(build_controller(), initial_image=str(image) if image else None)
 

@@ -157,6 +157,26 @@ class ResultPage:
 
 
 @dataclass(frozen=True, slots=True)
+class ResultRow:
+    """A result, and how many identical ones it stands for (itself included)."""
+
+    hit: Hit
+    copies: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class ViewPage:
+    """One page of what the user chose to see. Within a version, rows are only
+    added at the end, and copies only increase."""
+
+    version: int
+    number: int
+    rows: tuple[ResultRow, ...]
+    total: int  # rows of all the pages
+    examined: int  # retained results already sorted out
+
+
+@dataclass(frozen=True, slots=True)
 class RunSnapshot:
     run_id: int
     session_id: int
