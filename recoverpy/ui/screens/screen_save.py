@@ -2,27 +2,25 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
-from textual.screen import Screen
+from textual.containers import Horizontal
 from textual.widgets import Button, Label, RadioButton, RadioSet
 
 from recoverpy.lib.application.models import ControllerSnapshot, SaveStart
 from recoverpy.lib.export.models import ExportFormat, SaveKind, SaveOutcome
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.log.logger import log
-from recoverpy.ui import motion
-from recoverpy.ui.host import Host, host, sync_bindings
+from recoverpy.ui.formatting import format_size, plural
+from recoverpy.ui.host import sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal, MessageModal
+from recoverpy.ui.screens.page import PageScreen
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
-from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
-from recoverpy.ui.widgets.rounded import Card, PillButton
-from recoverpy.ui.widgets.source_list import format_size
-from recoverpy.ui.widgets.top_bar import TopBar
+from recoverpy.ui.widgets.actions import Action, ActionBar
+from recoverpy.ui.widgets.rounded import Card, RoundLabel
 
 
 def describe_outcome(outcome: SaveOutcome) -> str:
@@ -45,15 +43,20 @@ def describe_outcome(outcome: SaveOutcome) -> str:
     )
 
 
-class SaveScreen(Screen[None]):
+class SaveScreen(PageScreen[None]):
+    LAYOUT = "-form"
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("e", "choose_folder", "Browse"),
         Binding("s", "save", "Save"),
         Binding("b,escape", "go_back", "Back", key_display="b"),
     ]
+    ACTIONS = (
+        Action("go_back", "Back", "b", back=True),
+        Action("save", "Save", "s", "primary"),
+    )
 
-    def __init__(self, **kwargs: object) -> None:
-        super().__init__(**kwargs)  # type: ignore[arg-type]
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
         self._directory: str | None = None
         self._format = ExportFormat.TEXT
         self._seen_outcome: SaveOutcome | None = None
@@ -61,36 +64,28 @@ class SaveScreen(Screen[None]):
         self._has_blocks = False
         self._contiguous = True
 
-    @property
-    def _app(self) -> Host:
-        return host(self)
-
-    def compose(self) -> ComposeResult:
-        self._folder_label = Label("—", id="save-folder", markup=False)
+    def compose_body(self) -> ComposeResult:
+        self._folder = RoundLabel("No folder", id="save-folder", classes="-empty", markup=False)
         self._text_choice = RadioButton("Text", value=True, id="format-text")
         self._binary_choice = RadioButton("Exact bytes", id="format-binary")
-        yield TopBar()
-        with Vertical(classes="page"):
-            with Card(title="Folder", id="folder-card"), Horizontal(id="folder-row"):
-                yield self._folder_label
-                yield PillButton("Browse  e", id="browse-folder-button")
-            with Card(title="Save as", id="format-card") as self._format_card:
+        self._card = Card(title="Save", id="save-card", classes="-form")
+        with self._card:
+            with Horizontal(classes="form-row"):
+                yield Label("Folder", classes="form-label")
+                yield self._folder
+                yield ActionBar(Action("choose_folder", "Browse", "e"))
+            with Horizontal(classes="form-row"):
+                yield Label("Format", classes="form-label")
                 yield RadioSet(self._text_choice, self._binary_choice, id="save-format")
-        yield ActionBar(Action("save", "Save", "s", "primary"), Action("go_back", "Back", "b"))
-        yield Keys()
 
     def on_mount(self) -> None:
-        self.query_one("#browse-folder-button", Button).focus()
-        motion.rise_in(self.query(".card"))
+        self.query_one("#choose-folder-button", Button).focus()
 
     # ---------------------------------------------------------------- snapshot
     async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
         summary = snapshot.selection
         if summary.count:
-            noun = "block" if summary.count == 1 else "blocks"
-            self._format_card.note = (
-                f"{summary.count:,} {noun}, {format_size(summary.total_bytes)}"
-            )
+            self._card.note = f"{plural(summary.count, 'block')}, {format_size(summary.total_bytes)}"
         self._contiguous = summary.contiguous
         self._binary_choice.disabled = not summary.contiguous
         if not summary.contiguous and self._format is ExportFormat.BINARY:
@@ -126,12 +121,13 @@ class SaveScreen(Screen[None]):
     def _can_save(self) -> bool:
         return self._has_blocks and self._directory is not None and not self._saving
 
-    @on(Button.Pressed, "#browse-folder-button")
+    @on(events.Click, "#save-folder")
     async def action_choose_folder(self) -> None:
         def chosen(path: str | None) -> None:
             if path is not None:
                 self._directory = path
-                self._folder_label.update(printable_label(path))
+                self._folder.update(printable_label(path))
+                self._folder.remove_class("-empty")
                 sync_bindings(self, self._can_save())
                 self.call_after_refresh(self._focus_save)
 

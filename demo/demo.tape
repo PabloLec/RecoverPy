@@ -76,6 +76,7 @@ Ctrl+S
 Wait+Screen /Exact bytes/
 Sleep 500ms
 Shift+Tab
+Shift+Tab
 Right
 Sleep 300ms
 Space

@@ -1,0 +1,83 @@
+/* Everything that holds a value is a pill as high as a button. */
+
+Input, TextArea { width: 1fr; height: 1; padding: 0; border: none; background: transparent; }
+
+RoundInput, RoundLabel {
+    width: 1fr;
+    height: $control;
+    padding: 1 $inset-x;
+    background: $panel;
+}
+
+RoundLabel { text-wrap: nowrap; text-overflow: ellipsis; }
+RoundLabel.-empty { color: $foreground-muted; }
+RoundLabel:hover, RoundInput:focus { background: $panel-lighten-1; }
+
+Input:focus, TextArea:focus { border: none; background-tint: transparent; }
+
+Input > .input--cursor, TextArea .text-area--cursor {
+    background: $mark-line;
+    color: $background;
+    text-style: none;
+}
+
+Input > .input--placeholder, TextArea .text-area--placeholder { color: $foreground-muted; }
+
+/* ---------- Drop-down list ---------- */
+Select { height: $control; margin-left: $gap-x; }
+
+Select > SelectCurrent, Select:focus > SelectCurrent {
+    height: $control;
+    padding: 1 $inset-x;
+    border: none;
+    background: $panel;
+    background-tint: transparent;
+}
+
+Select > SelectCurrent:hover, Select:focus > SelectCurrent { background: $panel-lighten-1; }
+
+Select > SelectOverlay, Select > SelectOverlay:focus {
+    padding: 0 1;
+    border: round $border;
+    background: $background;
+    background-tint: transparent;
+}
+
+/* ---------- Choice ---------- */
+RadioSet, RadioSet:focus {
+    width: 1fr;
+    height: 1;
+    layout: horizontal;
+    padding: 0;
+    border: none;
+    background: transparent;
+    background-tint: transparent;
+}
+
+RadioSet > RadioButton { width: auto; margin-right: 4; }
+RadioSet > RadioButton > .toggle--button { background: transparent; color: $border; }
+RadioSet > RadioButton.-on > .toggle--button { background: transparent; color: $mark-line; }
+
+RadioSet > RadioButton.-selected > .toggle--label,
+RadioSet:blur > RadioButton.-selected > .toggle--label {
+    background: transparent;
+    color: $foreground;
+    text-style: none;
+}
+
+RadioSet:focus > RadioButton.-selected > .toggle--label {
+    background: transparent;
+    color: $foreground;
+    text-style: underline;
+}
+
+/* ---------- Form: a label, then its field ---------- */
+.form-row { height: $control; margin-bottom: $gap; padding: 0 0 0 1; } /* level with the title */
+.form-row:last-child { margin-bottom: 0; }
+.form-label { width: 10; margin-top: 1; color: $foreground-muted; }
+
+/* ---------- Small terminal: fields are one line high ---------- */
+.-short RoundInput, .-short RoundLabel { height: 1; padding: 0 1; }
+.-short Select, .-short Select > SelectCurrent { height: 1; padding: 0 1; }
+.-short .form-row { height: 1; margin-bottom: 0; }
+.-short .form-label { margin-top: 0; }

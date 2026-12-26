@@ -27,7 +27,7 @@ from recoverpy.ui.screens.screen_params import ParamsScreen
 from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
-from recoverpy.ui.theme import DEFAULT_THEME, THEMES
+from recoverpy.ui.theme import DEFAULT_THEME, LAYOUT, THEMES
 
 POLL_INTERVAL = 0.05
 FATAL_ERROR_MESSAGE = (
@@ -46,8 +46,8 @@ NO_RAW_DEVICES_NOTE = "not available on this system"
 class RecoverpyApp(App[None]):
     TITLE = "RecoverPy"
     CSS_PATH = get_css()  # type: ignore[assignment]
-    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (80, "-wide")]  # noqa: RUF012
-    VERTICAL_BREAKPOINTS = [(0, "-short"), (24, "-tall")]  # noqa: RUF012
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (80, "-compact"), (100, "-wide")]  # noqa: RUF012
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (24, "-low"), (34, "-tall")]  # noqa: RUF012
     BINDINGS: ClassVar[list[BindingType]] = [
         # "?" stays typable in text fields (it may be searched); F1 works everywhere.
         Binding("question_mark", "show_keyboard_help", "Help", key_display="?"),
@@ -76,6 +76,9 @@ class RecoverpyApp(App[None]):
         self._polling = False
         self.trail: tuple[str, ...] = ()
         self.searched_line = ""
+
+    def get_theme_variable_defaults(self) -> dict[str, str]:
+        return LAYOUT
 
     async def on_mount(self) -> None:
         await self.push_screen(

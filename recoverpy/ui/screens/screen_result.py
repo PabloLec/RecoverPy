@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical
 from textual.geometry import Offset
-from textual.screen import Screen
 from textual.widgets import Label, RichLog
 
 from recoverpy.lib.application.models import ControllerSnapshot, Preview, SourcePhase
@@ -18,16 +16,18 @@ from recoverpy.lib.search.models import Hit
 from recoverpy.lib.storage.models import HealthState
 from recoverpy.lib.text.text_processing import printable_block
 from recoverpy.ui import motion
-from recoverpy.ui.host import Host, host, sync_bindings
+from recoverpy.ui.formatting import plural
+from recoverpy.ui.host import sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal
-from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
+from recoverpy.ui.screens.page import PageScreen
+from recoverpy.ui.widgets.actions import Action
 from recoverpy.ui.widgets.rounded import Card
-from recoverpy.ui.widgets.top_bar import TopBar
 
 _UNPRINTABLE = r"·+"
 
 
-class ResultScreen(Screen[None]):
+class ResultScreen(PageScreen[None]):
+    LAYOUT = "-workspace"
     BINDINGS: ClassVar[list[BindingType]] = [
         # Priority: the focusable RichLog would otherwise swallow left/right.
         Binding("left", "previous", "Previous", priority=True),
@@ -35,11 +35,19 @@ class ResultScreen(Screen[None]):
         Binding("a", "select_block", "Select"),
         Binding("a", "unselect_block", "Unselect"),
         Binding("s", "save", "Save"),
-        Binding("b,escape", "go_back", "Results", key_display="b"),
+        Binding("b,escape", "go_back", "Back", key_display="b"),
     ]
+    ACTIONS = (
+        Action("go_back", "Back", "b", back=True),
+        Action("previous", "Previous", "←"),
+        Action("next", "Next", "→"),
+        Action("select_block", "Select", "a"),
+        Action("unselect_block", "Unselect", "a"),
+        Action("save", "Save", "s", "primary"),
+    )
 
-    def __init__(self, **kwargs: object) -> None:
-        super().__init__(**kwargs)  # type: ignore[arg-type]
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
         self._block_index = 0
         self._block_count = 0
         self._hit: Hit | None = None
@@ -49,33 +57,17 @@ class ResultScreen(Screen[None]):
         self._selected_count = 0
         self._offset = ""
 
-    @property
-    def _app(self) -> Host:
-        return host(self)
-
-    def compose(self) -> ComposeResult:
+    def compose_body(self) -> ComposeResult:
         # Recovered data is untrusted: markup stays disabled.
-        self._content = RichLog(markup=False, wrap=True, id="block-content")
+        self._content = RichLog(markup=False, wrap=True, min_width=1, id="block-content")
         self._card = Card(self._content, title="Block", id="block-card")
         self._changed = Label("Changed since the search", id="block-changed")
-        yield TopBar()
-        with Vertical(classes="page"):
-            yield self._changed
-            yield self._card
-        yield ActionBar(
-            Action("previous", "Previous", "←"),
-            Action("next", "Next", "→"),
-            Action("select_block", "Select", "a", "primary"),
-            Action("unselect_block", "Unselect", "a"),
-            Action("save", "Save", "s", "primary"),
-            Action("go_back", "Results", "b"),
-        )
-        yield Keys()
+        yield self._changed
+        yield self._card
 
     def on_mount(self) -> None:
         self._changed.display = False
         self.set_focus(self._content)
-        motion.rise_in([self._card])
 
     def open_hit(self, hit: Hit) -> None:
         self._hit = hit
@@ -148,6 +140,8 @@ class ResultScreen(Screen[None]):
         self._card.set_class(selected, "-selected")
         count = f"{self._selected_count:,} selected" if self._selected_count else ""
         self._card.note = "   ".join(part for part in (count, self._offset) if part)
+        # One main action at a time: select a block, then save the selection.
+        self._actions_bar.emphasize("save" if self._selected_count else "select_block")
         sync_bindings(
             self,
             self._block_index,
@@ -196,7 +190,6 @@ class ResultScreen(Screen[None]):
 
     def _confirm_new_selection(self) -> None:
         count = self._app.controller.selection.summary().count
-        noun = "block" if count == 1 else "blocks"
 
         def answered(confirmed: bool | None) -> None:
             controller = self._app.controller
@@ -207,7 +200,7 @@ class ResultScreen(Screen[None]):
         self.app.push_screen(
             ConfirmModal(
                 "Start a new selection?",
-                f"{count} {noun} of a previous search will be discarded without being saved.",
+                f"{plural(count, 'block')} of a previous search will be discarded without being saved.",
                 "Discard",
             ),
             answered,

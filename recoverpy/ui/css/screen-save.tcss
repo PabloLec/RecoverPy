@@ -1,0 +1,2 @@
+#save-format { margin-top: 1; }
+.-short #save-format { margin-top: 0; }

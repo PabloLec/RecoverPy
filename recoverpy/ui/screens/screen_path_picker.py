@@ -17,16 +17,13 @@ from typing import ClassVar, Literal
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
-from textual.screen import Screen
+from textual.containers import Horizontal
 from textual.widgets import DirectoryTree, Input, Select
 
 from recoverpy.lib.text.text_processing import printable_label
-from recoverpy.ui import motion
-from recoverpy.ui.host import host
-from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
-from recoverpy.ui.widgets.rounded import Card, RoundInput
-from recoverpy.ui.widgets.top_bar import TopBar
+from recoverpy.ui.screens.page import PageScreen
+from recoverpy.ui.widgets.actions import Action
+from recoverpy.ui.widgets.rounded import Card, RoundInput, RoundSelect
 
 PickMode = Literal["file", "directory"]
 
@@ -50,12 +47,18 @@ class _Tree(DirectoryTree):
         ]
 
 
-class PathPickerScreen(Screen[str | None]):
+class PathPickerScreen(PageScreen[str | None]):
+    LAYOUT = "-workspace"
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+s", "confirm", "Use this folder", priority=True),
         Binding("backspace", "up", "Parent folder"),
         Binding("escape", "cancel", "Cancel", priority=True),
     ]
+    ACTIONS = (
+        Action("cancel", "Cancel", "esc", back=True),
+        Action("up", "Parent folder", "⌫"),
+        Action("confirm", "Use this folder", "^s", "primary"),
+    )
 
     def __init__(self, mode: PickMode, start: str | None = None) -> None:
         super().__init__(name=f"pick-{mode}")
@@ -64,34 +67,22 @@ class PathPickerScreen(Screen[str | None]):
         # The folder shown is the one chosen, until another one is.
         self._selected = self._start
 
-    def compose(self) -> ComposeResult:
+    def compose_body(self) -> ComposeResult:
         directory = self._mode == "directory"
         self._path_input = RoundInput(value=self._start, id="path-input")
-        self._places = Select[str]([], prompt="Places", id="path-places", allow_blank=True)
-        yield TopBar()
-        with Vertical(classes="page"):
-            with (
-                Card(title="Folder" if directory else "Disk image", id="path-card"),
-                Horizontal(id="path-row"),
-            ):
+        self._places = RoundSelect[str]([], prompt="Places", id="path-places", allow_blank=True)
+        with Card(title="Folder" if directory else "Disk image", id="picker-card"):
+            with Horizontal(id="path-row"):
                 yield self._path_input
                 yield self._places
-            with Card(id="tree-card"):
-                yield _Tree(self._start, folders_only=directory, id="path-tree")
-        yield ActionBar(
-            Action("confirm", "Use this folder", "^s", "primary"),
-            Action("up", "Parent folder", "⌫"),
-            Action("cancel", "Cancel", "esc"),
-        )
-        yield Keys()
+            yield _Tree(self._start, folders_only=directory, id="path-tree")
 
-    async def on_mount(self) -> None:
+    def on_mount(self) -> None:
         self.query_one(DirectoryTree).focus()
-        motion.rise_in(self.query(".card"))
         self.run_worker(self._load_places(), exclusive=True, group="places")
 
     async def _load_places(self) -> None:
-        folders = await asyncio.to_thread(host(self).places)
+        folders = await asyncio.to_thread(self._app.places)
         self._places.set_options((printable_label(folder), folder) for folder in folders)
 
     def _select(self, path: str) -> None:

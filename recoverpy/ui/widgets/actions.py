@@ -3,6 +3,8 @@
 The main ones are buttons that carry their key, the others are in the footer.
 A small terminal has no room for buttons: everything is then in the footer.
 Whether an action is possible comes from `check_action` of the screen only.
+
+Going back is on the left, going forward on the right, the main action last.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.content import Content
 from textual.screen import Screen
-from textual.widgets import Button, Footer
+from textual.widgets import Button, Footer, Static
 from textual.widgets._footer import FooterKey
 
 from recoverpy.ui.widgets.rounded import PillButton
@@ -25,6 +27,7 @@ class Action(NamedTuple):
     label: str
     key: str
     variant: Literal["default", "primary"] = "default"
+    back: bool = False  # leaves the screen
 
 
 def _has_buttons(screen: Screen[object]) -> bool:
@@ -38,17 +41,17 @@ class ActionButton(PillButton):
             id=f"{action.name.replace('_', '-')}-button",
             variant=action.variant,
         )
-        self._action = action.name
+        self.action_name = action.name
 
     def refresh_state(self) -> None:
         """Greyed out if the action is not possible now, absent if it does not apply."""
-        state = self.screen.check_action(self._action, ())
+        state = self.screen.check_action(self.action_name, ())
         self.display = state is not False
         self.disabled = not state
 
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
-        await self.screen.run_action(self._action)
+        await self.screen.run_action(self.action_name)
 
 
 class ActionBar(Horizontal):
@@ -61,8 +64,14 @@ class ActionBar(Horizontal):
         return frozenset(action.name for action in self._actions)
 
     def compose(self) -> ComposeResult:
-        for action in self._actions:
+        leaving = [action for action in self._actions if action.back]
+        for action in leaving:
             yield ActionButton(action)
+        if leaving:
+            yield Static(classes="spacer")
+        for action in self._actions:
+            if not action.back:
+                yield ActionButton(action)
 
     def on_mount(self) -> None:
         self.screen.bindings_updated_signal.subscribe(self, self._bindings_updated)
@@ -70,6 +79,15 @@ class ActionBar(Horizontal):
 
     def _bindings_updated(self, screen: Screen[object]) -> None:
         self.refresh_state()
+
+    def emphasize(self, name: str) -> None:
+        """Make this action the main one, also before the bar is shown."""
+        self._actions = tuple(
+            action._replace(variant="primary" if action.name == name else "default")
+            for action in self._actions
+        )
+        for button in self.query(ActionButton):
+            button.variant = "primary" if button.action_name == name else "default"
 
     def refresh_state(self) -> None:
         for button in self.query(ActionButton):

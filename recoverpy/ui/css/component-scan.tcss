@@ -1,0 +1,31 @@
+#scan-card { width: 42; height: 1fr; margin-left: $gap-x; overflow-y: auto; }
+
+#search-state { height: 1; }
+#search-pulse { width: 2; color: $foreground; }
+#search-pulse.-paused { color: $warning; }
+#search-pulse.-completed { color: $success; }
+#search-pulse.-failed { color: $error; }
+#search-progress { width: 1fr; text-align: right; text-style: bold; }
+
+#search-progress-bar { width: 1fr; height: 1; }
+#search-progress-bar > Bar { width: 1fr; }
+#search-progress-bar > Bar > .bar--bar,
+#search-progress-bar > Bar > .bar--complete { color: $foreground; background: $panel; }
+
+#search-notice { width: 1fr; margin-top: $gap; color: $warning; }
+#search-notice.-error { color: $error; }
+
+#search-count-row { height: 3; margin: $gap 0; }
+#search-count { width: auto; color: $mark-line; text-style: bold; }
+#search-count-noun { height: 3; margin-left: 1; content-align: left bottom; color: $foreground-muted; }
+
+#disk-map { height: 1fr; min-height: 3; max-height: 20; margin-bottom: $gap; }
+
+Fact { height: 1; }
+.fact-name { width: 9; color: $foreground-muted; }
+.fact-value { width: 1fr; text-align: right; }
+
+.-compact #scan-card { width: 36; }
+.-narrow #scan-card { width: 22; margin-left: 0; }
+.-low #disk-map, .-short #disk-map { display: none; }
+.-short #search-count-row { margin: 0; }

@@ -12,8 +12,8 @@ from recoverpy.ui import motion
 _GLYPHS: Final[dict[str, str]] = {
     "searching": "●",
     "paused": "■",
-    "completed": "✔",
-    "failed": "✖",
+    "completed": "●",
+    "failed": "●",
     "waiting": "○",
 }
 # Braille spinner: compact, smooth and universally available in terminal fonts.

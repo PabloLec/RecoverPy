@@ -1,0 +1,13 @@
+#block-changed { padding: 0 1; color: $warning; }
+
+#block-card { height: 1fr; }
+#block-card.-error { color: $error; }
+
+#block-content {
+    height: 1fr;
+    margin: 0 1;
+    background: transparent;
+    overflow-y: auto;
+}
+
+#block-content:focus { background-tint: transparent; }

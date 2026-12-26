@@ -5,7 +5,22 @@ or chosen, and for the action that leads to it. Problems are yellow or pink,
 always with words.
 """
 
+from typing import Final
+
 from textual.theme import Theme
+
+# The scale of the interface, as style sheet variables ($gutter...). A cell is
+# twice as high as wide: a gap of 1 line looks like a gap of 2 columns.
+LAYOUT: Final[dict[str, str]] = {
+    "frame-width": "140",  # beyond, lines are too long and buttons too far
+    "home-width": "112",
+    "form-width": "92",
+    "gutter": "2",  # beside the page
+    "gap": "1",  # between two parts, in lines
+    "gap-x": "2",  # between two parts, in columns
+    "inset-x": "3",  # inside a card, beside its content
+    "control": "3",  # height of a button or a field
+}
 
 APRICOT = "#F79A5E"
 INK = "#151210"

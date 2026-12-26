@@ -10,6 +10,7 @@ from textual.widgets import Label, ListView
 
 from recoverpy.lib.storage.models import AccessState, MountState, SourceDescriptor
 from recoverpy.lib.text.text_processing import printable_label
+from recoverpy.ui.formatting import format_size
 from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.rounded import RoundRow
 
@@ -17,19 +18,6 @@ _NAME_WIDTH_RANGE = (6, 24)
 _FS_WIDTH = 8
 _SIZE_WIDTH = 9
 _KIND_WIDTH = 9
-_SIZE_UNITS = ("B", "KiB", "MiB", "GiB", "TiB", "PiB")
-
-
-def format_size(size_bytes: int | None) -> str:
-    """Human readable binary size, or an em dash when unknown."""
-    if size_bytes is None or size_bytes <= 0:
-        return "—"
-    size = float(size_bytes)
-    for unit in _SIZE_UNITS:
-        if size < 1024 or unit == _SIZE_UNITS[-1]:
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024
-    return "—"  # pragma: no cover - loop always returns
 
 
 def _fit(text: str, width: int) -> str:

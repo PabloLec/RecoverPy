@@ -9,23 +9,27 @@ from __future__ import annotations
 
 from functools import lru_cache
 from math import ceil, hypot
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 from rich.segment import Segment
 from rich.style import Style
+from textual.app import ComposeResult
 from textual.color import Color
 from textual.containers import Vertical
 from textual.content import Content
 from textual.geometry import Region
 from textual.strip import Strip
 from textual.widget import Widget
-from textual.widgets import Button, Input, ListItem
+from textual.widgets import Button, Input, Label, ListItem, Select
+from textual.widgets._select import SelectCurrent
 
 from recoverpy.ui import motion
 
 # By quarters filled: 1 top left, 2 top right, 4 bottom left, 8 bottom right.
 _QUARTERS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
 _SAMPLES = 8
+
+SelectType = TypeVar("SelectType")
 
 
 class _Corner(NamedTuple):
@@ -146,6 +150,24 @@ class PillButton(Button):
 class RoundInput(Input):
     def render_lines(self, crop: Region) -> list[Strip]:
         return _round_control(self, super().render_lines(crop), crop)
+
+
+class RoundLabel(Label):
+    """A value shown as in a field, that another screen changes."""
+
+    def render_lines(self, crop: Region) -> list[Strip]:
+        return _round_control(self, super().render_lines(crop), crop)
+
+
+class _RoundCurrent(SelectCurrent):
+    def render_lines(self, crop: Region) -> list[Strip]:
+        return _round_control(self, super().render_lines(crop), crop)
+
+
+class RoundSelect(Select[SelectType]):
+    def compose(self) -> ComposeResult:
+        for widget in super().compose():
+            yield _RoundCurrent(self.prompt) if type(widget) is SelectCurrent else widget
 
 
 class RoundRow(ListItem):

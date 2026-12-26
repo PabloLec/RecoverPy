@@ -1,0 +1,11 @@
+/* Filled section with rounded corners (widgets/rounded.py). Half a line of its
+   first and last lines is outside the shape: two cards need no margin. */
+
+.card { height: auto; padding: 1 $inset-x; background: $surface; }
+.card.-titled { padding: 3 $inset-x 1 $inset-x; } /* the title is on the second line */
+.card.-selected { background: $primary 12%; }
+
+.card.-form { padding: 3 $inset-x 2 $inset-x; } /* its last line is a field, not text */
+
+.-short .card.-titled { padding: 2 $inset-x 1 $inset-x; }
+.-narrow .card.-titled { padding: 2 2 1 2; }

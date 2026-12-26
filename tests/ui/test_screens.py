@@ -28,6 +28,7 @@ from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
+from recoverpy.ui.widgets.actions import ActionButton
 from recoverpy.ui.widgets.disk_map import DiskMap
 from recoverpy.ui.widgets.rounded import Card, _corner
 from recoverpy.ui.widgets.source_list import ChoiceMark, SourceList
@@ -386,7 +387,7 @@ async def test_a_read_error_can_be_skipped_after_explicit_confirmation(tmp_path)
         assert screen._run.counters.admitted == 1
         assert not screen.check_action("skip_unreadable", ())
         await until(pilot, lambda: "512 bytes could not be read, in 1 place"
-                    in str(screen._notice.render()))
+                    in str(screen._scan_card._notice.render()))
 
 
 @pytest.mark.asyncio
@@ -541,3 +542,47 @@ def test_corners_are_round_and_symmetrical():
     covers = [corner.ink + corner.paper for corner in top]
     assert covers == sorted(covers)  # fuller away from the corner
     assert _corner(2, 1, 3, 3, 0).char in "█ "  # the middle line is whole there
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(200, 60), (120, 36), (100, 30), (80, 24)])
+async def test_every_screen_keeps_the_same_edges_and_rhythm(tmp_path, size) -> None:
+    """One centred column: the cards, the buttons and the keys share its edges."""
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=size) as pilot:
+
+        def check_page() -> None:
+            screen = app.screen
+            frame = screen.query_one("#frame").region
+            assert abs(frame.x - (size[0] - frame.right)) <= 1, "centred"
+            page = screen.query_one("#page").content_region
+            for widget in [*screen.query(".card"), *screen.query(ActionButton)]:
+                if widget.display and widget.region.area:
+                    assert page.contains_region(widget.region), f"{widget} is cut"
+            primary = [b for b in screen.query(ActionButton) if b.variant == "primary" and b.display]
+            assert len(primary) == 1, "one main action"
+            first = primary[0].parent.query(ActionButton).first()
+            assert first is primary[0] or first.region.right < primary[0].region.x, (
+                "going back is on the left, the main action on the right"
+            )
+
+        await pilot.pause(0.5)
+        check_page()
+        await start_search(pilot)
+        await pilot.pause(0.5)
+        check_page()
+        await open_first_result(pilot)
+        await pilot.pause(0.5)
+        check_page()
+        await add_shown_block(pilot)
+        check_page()
+        await pilot.press("s")
+        await until(pilot, lambda: isinstance(app.screen, SaveScreen))
+        await pilot.pause(0.5)
+        check_page()
+        card = app.screen.query_one("#save-card").region
+        assert abs(card.x - (size[0] - card.right)) <= 1
+        await pilot.press("e")
+        await until(pilot, lambda: isinstance(app.screen, PathPickerScreen))
+        await pilot.pause(0.5)
+        check_page()

@@ -1,0 +1,29 @@
+#banner { margin-bottom: $gap; }
+
+#query-card { layout: horizontal; padding: 1 2 1 4; }
+
+#search-input {
+    min-width: 12; /* Textual cannot wrap the placeholder in no width */
+    height: auto;
+    max-height: 5;
+    margin-top: 1; /* level with the button */
+}
+
+#encoding-select { width: 20; }
+#query-card ActionBar { margin-left: 1; }
+
+#source-card { height: 1fr; }
+#source-columns { height: 1; padding: 0 3; color: $foreground-muted; }
+.source-row { width: 1fr; }
+
+#image-row { height: $control; margin-top: $gap; padding-left: 1; }
+#image-mark { margin-top: 1; }
+
+.-low #banner { margin-top: 1; }
+.-short #banner { margin: 0; }
+.-short #search-input { margin-top: 0; }
+.-short #source-columns { display: none; }
+.-short #image-row { height: 1; margin-top: 0; }
+.-short #image-mark { margin-top: 0; }
+.-short #query-card, .-narrow #query-card { padding: 1 2; }
+.-narrow #encoding-select { width: 18; }

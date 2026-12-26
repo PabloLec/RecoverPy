@@ -2,27 +2,27 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal
 from textual.message import Message
-from textual.screen import Screen
-from textual.widgets import Button, Input, Select, TextArea
+from textual.widgets import Input, Select, TextArea
 
 from recoverpy.lib.application.models import ControllerSnapshot
 from recoverpy.lib.search.models import Encoding
 from recoverpy.lib.storage.models import SourceDescriptor
 from recoverpy.ui import motion
-from recoverpy.ui.host import host, sync_bindings
+from recoverpy.ui.host import sync_bindings
+from recoverpy.ui.screens.page import PageScreen
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
-from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
+from recoverpy.ui.widgets.actions import Action, ActionBar
 from recoverpy.ui.widgets.banner import Banner
 from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.query_area import QueryArea
-from recoverpy.ui.widgets.rounded import Card, PillButton, RoundInput
+from recoverpy.ui.widgets.rounded import Card, RoundInput, RoundSelect
 from recoverpy.ui.widgets.source_list import (
     ChoiceMark,
     SourceList,
@@ -31,7 +31,9 @@ from recoverpy.ui.widgets.source_list import (
 )
 
 
-class ParamsScreen(Screen[None]):
+class ParamsScreen(PageScreen[None]):
+    LAYOUT = "-home"
+    ENTRANCE_DELAY = motion.BASE
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+s", "start_search", "Search", priority=True),
         Binding("ctrl+o", "browse_image", "Open image", priority=True),
@@ -56,16 +58,19 @@ class ParamsScreen(Screen[None]):
             self.descriptor = descriptor
 
     def __init__(
-        self, *, initial_image: str | None = None, device_note: str = "", **kwargs: object
+        self, *, initial_image: str | None = None, device_note: str = "", **kwargs: Any
     ) -> None:
-        super().__init__(**kwargs)  # type: ignore[arg-type]
+        super().__init__(**kwargs)
         self._initial_image = initial_image
         self._device_note = device_note
         self._discovered: tuple[SourceDescriptor, ...] = ()
         self._show_technical = False
         self._use_image = bool(initial_image)
 
-    def compose(self) -> ComposeResult:
+    def compose_header(self) -> ComposeResult:
+        return iter(())  # the logo is part of the page
+
+    def compose_body(self) -> ComposeResult:
         self._search_input = QueryArea(
             id="search-input",
             soft_wrap=True,
@@ -74,7 +79,7 @@ class ParamsScreen(Screen[None]):
             highlight_cursor_line=False,
             placeholder="Text to find",
         )
-        self._encoding_select: Select[Encoding] = Select(
+        self._encoding_select: Select[Encoding] = RoundSelect(
             [(encoding.value, encoding) for encoding in Encoding],
             value=Encoding.UTF8,
             allow_blank=False,
@@ -82,39 +87,51 @@ class ParamsScreen(Screen[None]):
         )
         self._source_list = SourceList()
         self._columns = LiveLabel("", id="source-columns")
-        self._no_source = LiveLabel("", id="no-source")
+        self._no_source = LiveLabel("", id="no-source", classes="empty")
         self._image_mark = ChoiceMark(id="image-mark")
         self._image_input = RoundInput(
             value=self._initial_image or "", placeholder="Disk image", id="image-path-input"
         )
         self._banner = Banner(id="banner")
 
+        self._source_card = Card(title="Search in", id="source-card", classes="-form -warning")
+        self._source_card.note = self._device_note
+
         yield self._banner
-        with Vertical(classes="page"):
-            with Card(id="query-card"):
-                yield self._search_input
-                yield self._encoding_select
-                yield ActionBar(Action("start_search", "Search", "⏎", "primary"))
-            with Card(title="Search in", id="source-card", classes="-warning") as source_card:
-                source_card.note = self._device_note
-                yield self._columns
-                yield self._source_list
-                yield self._no_source
-                with Horizontal(id="image-row"):
-                    yield self._image_mark
-                    yield self._image_input
-                    yield PillButton("Browse", id="browse-image-button")
-        yield Keys()
+        with Card(id="query-card"):
+            yield self._search_input
+            yield self._encoding_select
+            yield ActionBar(Action("start_search", "Search", "⏎", "primary"))
+        with self._source_card:
+            yield self._columns
+            yield self._source_list
+            yield self._no_source
+            with Horizontal(id="image-row"):
+                yield self._image_mark
+                yield self._image_input
+                yield ActionBar(Action("browse_image", "Browse", "^o"))
 
     def on_mount(self) -> None:
         self.set_focus(self._search_input)
         self._source_list.display = False
         self._columns.display = False
         self._refresh_choice()
-        motion.rise_in(self.query(".card"), delay=motion.BASE)
 
     def on_resize(self, event: events.Resize) -> None:
         self._banner.update_layout_for(event.size.width, event.size.height)
+        self.call_after_refresh(self._fit_source_card)
+
+    def _fit_source_card(self) -> None:
+        """The card is as tall as its devices; a long list scrolls inside."""
+        others = [
+            child
+            for child in self._source_card.displayed_children
+            if child is not self._source_list
+        ]
+        height = self._source_card.gutter.height + sum(
+            child.outer_size.height + child.styles.margin.height for child in others
+        )
+        self._source_card.styles.max_height = height + len(self._source_list.sources)
 
     def on_screen_suspend(self) -> None:
         self._banner.pause_animation()
@@ -142,9 +159,9 @@ class ParamsScreen(Screen[None]):
         await self._source_list.show(sources)
         self._columns.update(columns_header(name_width(sources)))
         self._columns.display = self._source_list.display = bool(sources)
-        self._source_list.styles.max_height = len(sources)  # the image follows it
         self._no_source.display = not sources
         self._refresh_choice()
+        self.call_after_refresh(self._fit_source_card)
 
     # --------------------------------------------------------------- behaviour
     def _image_path(self) -> str | None:
@@ -207,7 +224,7 @@ class ParamsScreen(Screen[None]):
         chosen = self._encoding_select.value
         encoding = chosen if isinstance(chosen, Encoding) else Encoding.UTF8
         text = self._search_input.text
-        problem = host(self).controller.query_problem(text, encoding)
+        problem = self._app.controller.query_problem(text, encoding)
         if problem is not None:
             self.notify(problem, severity="warning")
             return
@@ -215,7 +232,6 @@ class ParamsScreen(Screen[None]):
             self.StartRequested(text, self._chosen_image(), self._chosen_device(), encoding)
         )
 
-    @on(Button.Pressed, "#browse-image-button")
     def action_browse_image(self) -> None:
         def chosen(path: str | None) -> None:
             if path is not None:
@@ -224,7 +240,7 @@ class ParamsScreen(Screen[None]):
         self.app.push_screen(PathPickerScreen("file"), chosen)
 
     def action_refresh_sources(self) -> None:
-        host(self).controller.refresh_sources()
+        self._app.controller.refresh_sources()
 
     async def action_toggle_technical(self) -> None:
         """Show or hide loop devices, RAM disks and other technical sources."""

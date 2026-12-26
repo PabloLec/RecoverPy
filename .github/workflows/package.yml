@@ -72,7 +72,8 @@ jobs:
           meta = zipfile.ZipFile(wheel).read(f"recoverpy-{version}.dist-info/METADATA").decode()
           assert f"\nVersion: {version}\n" in meta, "METADATA version"
           assert not [n for n in names if n.split("/")[0] not in ("recoverpy", f"recoverpy-{version}.dist-info")]
-          assert sum(n.startswith("recoverpy/ui/css/") and n.endswith("css") for n in names) >= 7
+          sheets = {p.as_posix() for p in Path("recoverpy/ui/css").glob("*.tcss")}
+          assert sheets and sheets <= set(names), "style sheets"
           assert f"recoverpy-{version}/pyproject.toml" in tarfile.open(sdist).getnames()
           Path("dist/VERSION").write_text(version)
           print(version, len(names), "wheel entries")

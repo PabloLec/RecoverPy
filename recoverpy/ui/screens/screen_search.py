@@ -3,61 +3,34 @@
 from __future__ import annotations
 
 from math import ceil
-from time import monotonic
-from typing import ClassVar, Final
+from typing import Any, ClassVar, Final
 
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal
-from textual.screen import Screen
-from textual.widgets import Label, ListView, ProgressBar
+from textual.widgets import ListView
 
 from recoverpy.lib.application.models import ControllerSnapshot, SourcePhase
 from recoverpy.lib.search.models import MAX_PAGE_SIZE, Encoding, RunSnapshot, ScanState
 from recoverpy.lib.text.text_processing import TextForm
 from recoverpy.log.logger import log
-from recoverpy.ui import motion
-from recoverpy.ui.host import Host, host, sync_bindings
+from recoverpy.ui.host import sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal
-from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
-from recoverpy.ui.widgets.disk_map import DiskMap
-from recoverpy.ui.widgets.dots import DotCount
+from recoverpy.ui.screens.page import PageScreen
+from recoverpy.ui.widgets.actions import Action
 from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.rounded import Card
+from recoverpy.ui.widgets.scan_card import ScanCard
 from recoverpy.ui.widgets.search_result_list import SearchResultList
-from recoverpy.ui.widgets.search_status_pulse import SearchStatusPulse
-from recoverpy.ui.widgets.source_list import format_size
-from recoverpy.ui.widgets.top_bar import TopBar
 
-# Scan state -> (label, visual state).
-_STATUS: Final[dict[ScanState, tuple[str, str]]] = {
-    ScanState.RUNNING: ("Searching", "searching"),
-    ScanState.PAUSING: ("Pausing", "paused"),
-    ScanState.PAUSED: ("Paused", "paused"),
-    ScanState.PAUSED_LIMIT: ("Paused", "paused"),
-    ScanState.CANCELLING: ("Stopping", "paused"),
-    ScanState.COMPLETED: ("Completed", "completed"),
-    ScanState.COMPLETED_WITH_GAPS: ("Completed with gaps", "paused"),
-    ScanState.CANCELLED: ("Stopped", "paused"),
-    ScanState.FAILED: ("Failed", "failed"),
-}
 _WHOLE_SOURCE: Final = (ScanState.COMPLETED, ScanState.COMPLETED_WITH_GAPS)
 _MAP_PAGES_PER_TICK: Final = 5
 _PAUSED: Final = (ScanState.PAUSED, ScanState.PAUSING)
 
 
-def _format_elapsed(seconds: float) -> str:
-    minutes, secs = divmod(int(seconds), 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
-
-
-def _plural(count: int, noun: str) -> str:
-    return f"{count:,} {noun}{'' if count == 1 else 's'}"
-
-
-class SearchScreen(Screen[None]):
+class SearchScreen(PageScreen[None]):
+    LAYOUT = "-workspace"
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("enter", "open_result", "Open", show=False),
         Binding("p", "pause", "Pause"),
@@ -69,9 +42,18 @@ class SearchScreen(Screen[None]):
         Binding("right_square_bracket", "next_page", "Next page", key_display="]"),
         Binding("b,escape", "back", "New search", key_display="b"),
     ]
+    ACTIONS = (
+        Action("back", "New search", "b", back=True),
+        Action("pause", "Pause", "p"),
+        Action("resume", "Resume", "p"),
+        Action("stop", "Stop", "x"),
+        Action("release_lot", "Clear and continue", "l"),
+        Action("skip_unreadable", "Skip unreadable parts", "u"),
+        Action("open_result", "Open", "⏎", "primary"),
+    )
 
-    def __init__(self, **kwargs: object) -> None:
-        super().__init__(**kwargs)  # type: ignore[arg-type]
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
         self._pending_query: str | None = None
         self._pending_skip = False
         self._encoding = Encoding.UTF8
@@ -79,82 +61,26 @@ class SearchScreen(Screen[None]):
         self._run: RunSnapshot | None = None
         self._page = 0
         self._epoch = 0
-        self._started_at: float | None = None
-        self._finished_at: float | None = None
+        self._started = False
         self._mapped = 0
-        self._progress = 0
 
-    @property
-    def _app(self) -> Host:
-        return host(self)
-
-    def compose(self) -> ComposeResult:
-        self._status_pulse = SearchStatusPulse(id="search-pulse")
-        self._status_label = LiveLabel("Opening", id="search-status", markup=False)
-        self._progress_label = LiveLabel("0%", id="search-progress")
-        self._progress_bar = ProgressBar(
-            total=100, show_eta=False, show_percentage=False, id="search-progress-bar"
-        )
-        self._count = DotCount(id="search-count")
-        self._count_noun = LiveLabel("results", id="search-count-noun")
-        self._map = DiskMap(id="disk-map")
-        self._read_label = LiveLabel("", classes="fact")
-        self._speed_label = LiveLabel("", classes="fact")
-        self._elapsed_label = LiveLabel("", classes="fact")
-        self._left_label = LiveLabel("", classes="fact")
-        # What the user must know about the scan; it stays on the screen.
-        self._notice = LiveLabel("", id="search-notice", markup=False)
-        self._notice.display = False
-        self._no_match = LiveLabel("No match", id="no-match")
+    def compose_body(self) -> ComposeResult:
+        self._scan_card = ScanCard()
+        self._results_card = Card(title="Results", id="results-card")
+        self._no_match = LiveLabel("No match", id="no-match", classes="empty")
         self._no_match.display = False
         self._result_list = SearchResultList()
-
-        self._results_card = Card(title="Results", id="results-card")
-
-        yield TopBar()
-        with Horizontal(classes="page"):
+        with Horizontal(id="search-columns"):
             with self._results_card:
                 yield self._no_match
                 yield self._result_list
-            with Card(title="Scan", id="scan-card"):
-                with Horizontal(id="search-state"):
-                    yield self._status_pulse
-                    yield self._status_label
-                    yield self._progress_label
-                yield self._progress_bar
-                yield self._notice
-                with Horizontal(id="search-count-row"):
-                    yield self._count
-                    yield self._count_noun
-                yield self._map
-                for name, value in (
-                    ("Read", self._read_label),
-                    ("Speed", self._speed_label),
-                    ("Elapsed", self._elapsed_label),
-                    ("Left", self._left_label),
-                ):
-                    with Horizontal(classes="fact-row"):
-                        yield Label(name, classes="fact-name")
-                        yield value
-        yield ActionBar(
-            Action("open_result", "Open", "⏎", "primary"),
-            Action("pause", "Pause", "p"),
-            Action("resume", "Resume", "p"),
-            Action("stop", "Stop", "x"),
-            Action("release_lot", "Clear and continue", "l"),
-            Action("skip_unreadable", "Skip unreadable parts", "u"),
-            Action("back", "New search", "b"),
-        )
-        yield Keys()
-
-    def on_mount(self) -> None:
-        motion.rise_in(self.query(".card"))
+            yield self._scan_card
 
     def on_screen_suspend(self) -> None:
-        self._status_pulse.pause()
+        self._scan_card.pause_animation()
 
     def on_screen_resume(self) -> None:
-        self._status_pulse.resume()
+        self._scan_card.resume_animation()
 
     # ------------------------------------------------------------------- start
     def begin(
@@ -168,16 +94,12 @@ class SearchScreen(Screen[None]):
         self._run = None
         self._page = 0
         self._epoch = 0
-        self._started_at = None
-        self._finished_at = None
+        self._started = False
         self._mapped = 0
-        self._map.clear()
+        self._scan_card.reset()
         self._result_list.form = TextForm(encoding.codec, encoding.unit)
         self._result_list.highlight = self._app.searched_line
-        self._show_notice("")
         self._no_match.display = False
-        self._status_label.update("Opening")
-        self._status_pulse.set_state("waiting")
 
     # ---------------------------------------------------------------- snapshot
     async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
@@ -197,19 +119,20 @@ class SearchScreen(Screen[None]):
             if controller.start_search(
                 text, encoding=self._encoding, skip_unreadable=self._pending_skip
             ):
-                self._started_at = monotonic()
+                self._started = True
+                self._scan_card.start()
                 self.set_focus(self._result_list)
                 # This snapshot predates the new run: show it from the next one.
                 return
             self.notify("The search could not start.", severity="error")
         run = snapshot.run
-        if run is None or self._started_at is None:
+        if run is None or not self._started:
             return
         self._run = run
         await self._refresh_results(run)
         self._refresh_state(run)
         if snapshot.health is not None and snapshot.health.name != "VALID":
-            self._show_notice("The source changed or was removed.", "-error")
+            self._scan_card.show_notice("The source changed or was removed.", error=True)
 
     async def _refresh_results(self, run: RunSnapshot) -> None:
         if run.retention_epoch != self._epoch:
@@ -231,31 +154,11 @@ class SearchScreen(Screen[None]):
         return max(1, ceil(run.counters.retained / MAX_PAGE_SIZE))
 
     def _refresh_state(self, run: RunSnapshot) -> None:
-        label, visual = _STATUS[run.state]
-        self._status_label.update(label)
-        self._status_pulse.set_state(visual)
-        self._progress_label.update(f"{run.progress}%")
-        self._show_progress(run.progress)
-        self._count.show(run.counters.admitted)
-        self._count_noun.update("result" if run.counters.admitted == 1 else "results")
-        self._refresh_map(run)
-        self._refresh_facts(run)
-        self._explain(run)
+        self._scan_card.show(run, self._new_offsets())
         self._sync_bindings()
 
-    def _show_progress(self, progress: int) -> None:
-        if progress == self._progress:
-            return  # animating to the same value again would never end
-        forward, self._progress = progress > self._progress, progress
-        if forward:
-            self._progress_bar.animate(
-                "progress", float(progress), duration=motion.BASE, easing=motion.EASE_OUT
-            )
-        else:
-            self._progress_bar.update(progress=progress)
-
-    def _refresh_map(self, run: RunSnapshot) -> None:
-        """Place the new results; the many of a large page come over a few ticks."""
+    def _new_offsets(self) -> list[int]:
+        """Where the new results are; the many of a large page come over a few ticks."""
         found: list[int] = []
         for _ in range(_MAP_PAGES_PER_TICK):
             number, start = divmod(self._mapped, MAX_PAGE_SIZE)
@@ -265,49 +168,11 @@ class SearchScreen(Screen[None]):
             self._mapped += len(rows)
             if start + len(rows) < MAX_PAGE_SIZE:
                 break
-        gaps = run.unreadable.gaps if run.unreadable is not None else ()
-        self._map.show(
-            read=run.frontier,
-            size=run.size,
-            found=found,
-            unreadable=[(gap.start, gap.end) for gap in gaps],
-            reading=run.state is ScanState.RUNNING,
-        )
-
-    def _refresh_facts(self, run: RunSnapshot) -> None:
-        if self._started_at is None:
-            return
-        if run.state.terminal and self._finished_at is None:
-            self._finished_at = monotonic()
-        elapsed = (self._finished_at or monotonic()) - self._started_at
-        speed = run.frontier / elapsed if elapsed > 0 else 0.0
-        self._read_label.update(f"{format_size(run.frontier)} of {format_size(run.size)}")
-        self._speed_label.update(f"{format_size(int(speed))}/s")
-        self._elapsed_label.update(_format_elapsed(elapsed))
-        left = (run.size - run.frontier) / speed if speed and not run.state.terminal else 0.0
-        self._left_label.update("—" if run.state.terminal else _format_elapsed(left))
-
-    def _explain(self, run: RunSnapshot) -> None:
-        if run.state is ScanState.FAILED:
-            self._show_notice(run.error.user_message if run.error else "The scan failed.", "-error")
-        elif run.state is ScanState.PAUSED_LIMIT:
-            self._show_notice("Too many results to keep more.")
-        elif run.unreadable is not None and run.unreadable.gaps:
-            self._show_notice(
-                f"{run.unreadable.unreadable_bytes:,} bytes could not be read, "
-                f"in {_plural(len(run.unreadable.gaps), 'place')}."
-            )
-        else:
-            self._show_notice("")
-
-    def _show_notice(self, text: str, kind: str = "") -> None:
-        self._notice.update(text)
-        self._notice.display = bool(text)
-        self._notice.set_class(kind == "-error", "-error")
+        return found
 
     @property
     def status_text(self) -> str:
-        return str(self._status_label.render())
+        return self._scan_card.status
 
     # ----------------------------------------------------------------- actions
     def on_list_view_highlighted(self) -> None:

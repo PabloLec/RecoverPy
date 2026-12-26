@@ -41,7 +41,7 @@ def installed(expected: str, checkout: Path | None) -> None:
     check(metadata.version("recoverpy") == expected, f"metadata version {expected}")
     css = resources.files("recoverpy.ui.css")
     names = sorted(p.name for p in css.iterdir() if p.name.endswith((".css", ".tcss")))
-    check("screen-search.css" in names and len(names) >= 7, f"{len(names)} CSS files")
+    check({"base.tcss", "screen-search.tcss"} <= set(names), f"{len(names)} style sheets")
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:

@@ -1,0 +1,33 @@
+/* Rows to choose from: lists and the tree of folders. */
+
+ListView { height: 1fr; background: transparent; }
+
+ListView > ListItem {
+    layout: horizontal;
+    height: 1;
+    padding: 0 1;
+    background: transparent;
+    color: $foreground;
+    text-style: none;
+}
+
+ListView > ListItem:hover { background: $foreground 6%; }
+ListView > ListItem.-highlight { background: $foreground 9%; color: $foreground; text-style: none; }
+ListView:focus > ListItem.-highlight { background: $foreground 16%; color: $foreground; text-style: none; }
+
+ListItem Label { background: transparent; text-wrap: nowrap; text-overflow: ellipsis; }
+ListView > ListItem.-highlight Label { text-style: none; }
+
+.choice-mark { width: 2; color: $foreground-muted; }
+.choice-mark.-chosen { color: $mark-line; }
+
+DirectoryTree { height: 1fr; padding: 0 1; background: transparent; }
+DirectoryTree:focus { background-tint: transparent; }
+
+DirectoryTree > .tree--guides,
+DirectoryTree > .tree--guides-hover,
+DirectoryTree > .tree--guides-selected { color: $border; }
+DirectoryTree > .tree--cursor { background: $foreground 9%; color: $foreground; text-style: none; }
+DirectoryTree:focus > .tree--cursor { background: $foreground 20%; text-style: bold; }
+DirectoryTree > .tree--highlight-line { background: transparent; }
+DirectoryTree > .directory-tree--folder { color: $foreground; text-style: none; }
