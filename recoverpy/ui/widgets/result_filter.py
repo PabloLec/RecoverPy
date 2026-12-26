@@ -23,14 +23,18 @@ class ResultFilter(RoundInput):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(placeholder="Filter", **kwargs)
-        self.display = False
+        self._show(False)
+
+    def _show(self, shown: bool) -> None:
+        self.display = shown
+        self.can_focus = shown  # a new screen gives the focus to its first field
 
     def open(self) -> None:
-        self.display = True
+        self._show(True)
         self.focus()
 
     def close(self) -> None:
-        self.display = False
+        self._show(False)
         self.value = ""
 
     def action_close(self) -> None:

@@ -291,6 +291,18 @@ async def test_results_are_filtered_and_copies_counted_once(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_the_hidden_filter_never_has_the_focus(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = SearchScreen(name="search")
+        await app.push_screen(screen)  # its source is not open yet
+        await pilot.pause()
+        assert app.focused is not screen._filter
+        await pilot.press("escape")
+        await until(pilot, lambda: app.screen is not screen)
+
+
+@pytest.mark.asyncio
 async def test_a_new_search_can_discard_the_unsaved_selection_after_confirming(tmp_path):
     app = make_app(make_image(tmp_path))
     async with app.run_test(size=(120, 40)) as pilot:
