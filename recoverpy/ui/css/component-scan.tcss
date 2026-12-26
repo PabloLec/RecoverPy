@@ -5,7 +5,8 @@
 #search-pulse.-paused { color: $warning; }
 #search-pulse.-completed { color: $success; }
 #search-pulse.-failed { color: $error; }
-#search-progress { width: 1fr; text-align: right; text-style: bold; }
+#search-status { width: 1fr; } /* does not wait for a layout to show another word */
+#search-progress { width: 5; text-align: right; text-style: bold; }
 
 #search-progress-bar { width: 1fr; height: 1; }
 #search-progress-bar > Bar { width: 1fr; }

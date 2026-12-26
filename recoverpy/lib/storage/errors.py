@@ -61,7 +61,10 @@ class Domain(Enum):
 
 
 _USER_MESSAGES: dict[ErrorKind, str] = {
-    ErrorKind.ACCESS_DENIED: "Access denied. This source may require elevated privileges.",
+    ErrorKind.ACCESS_DENIED: (
+        "Access denied. Reading a disk needs administrator rights: start RecoverPy "
+        "with sudo, or as administrator on Windows."
+    ),
     ErrorKind.NOT_FOUND: "The source does not exist (anymore).",
     ErrorKind.NO_MEDIA: "No media is present in this device.",
     ErrorKind.DEVICE_CHANGED: "The device changed or was disconnected.",

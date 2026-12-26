@@ -104,7 +104,7 @@ class ScanCard(Card):
     def show(self, run: RunSnapshot, found: list[int]) -> None:
         """Show the scan; `found` holds the offsets of the new results."""
         label, visual = _STATUS[run.state]
-        self._status.update(label)
+        self._status.update(label, layout=False)
         self._pulse.set_state(visual)
         self._percent.update(f"{run.progress}%", layout=False)
         self._show_progress(run.progress)
