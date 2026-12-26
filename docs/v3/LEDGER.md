@@ -358,7 +358,8 @@ Gap classes: `BLOCKING_CODE`, `BLOCKING_RELEASE`, `DEFERRED`, `DONE`.
 
 ## R09 — Native qualification in CI and gate closure — DONE (CI)
 
-Every proof below runs on each push to `v3` (`pytest.yml`, `package.yml`);
+Every proof below ran on each push to `v3` (`pytest.yml`, `package.yml`; see
+"Cheaper CI" for the current rule);
 nothing is manual. Record and decision: `docs/v3/QUALIFICATION.md`.
 
 - Runners: ubuntu-24.04 (x86-64, arm64), windows-2025 (x64),
@@ -537,6 +538,17 @@ implemented, and completely?"). Gaps found and closed:
   refused request, count mismatch); native bench on two loop devices with a
   subvolume; request code and structure size checked against the SDK.
 
+### Cheaper CI — DONE_LOCAL (new workflows not run yet)
+
+- One job per machine (`platform.yml`: tests, SDK layouts, native bench)
+  instead of four; static checks, then Linux, then Windows and macOS.
+- `ci_scope.py` picks the systems from the files changed since the last
+  successful run: a Linux-only change uses no macOS or Windows machine,
+  shared or unknown files use all three. Documentation alone runs nothing.
+- Every Python version and both architectures: manual run, or `[full ci]` in
+  the pushed commit message; required before a merge or a release.
+- Mutation testing no longer runs on a push: weekly on `main`, or locally.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |
@@ -545,7 +557,7 @@ implemented, and completely?"). Gaps found and closed:
 | §32.2 `platforms/<os>/backend.py` + `bindings.py` | `device.py` (backend), `win32.py`/`api.py` and `iokit.py`/`api.py` (ctypes), `wire.py` (pure reply parsers), `sysfs.py`/`mountinfo.py`, `proof.py`, `inventory.py` | the pure parsers are tested without ctypes on every OS; each file has one responsibility |
 | §32.2 `application/events.py` | `application/models.py` (snapshots and results) | the controller is polled, it emits no events |
 | §32.2 `tests/conftest.py` | none; `tests/unit/<domain>`, `tests/contract`, `tests/ui`, `tests/architecture`, helpers imported explicitly | no global fixture or autouse patch; isolation checked by `check_test_isolation.py` |
-| §32.2 `native_storage.yml`, `workflow_dispatch` approved | job `native-raw` of `pytest.yml` on every push | maintainer's decision: qualification is automatic; it only touches fixtures the job creates and attests |
+| §32.2 `native_storage.yml`, `workflow_dispatch` approved | native steps of `platform.yml`, on each push that concerns the system | maintainer's decision: qualification is automatic; it only touches fixtures the job creates and attests |
 | §15 / §20 scan chunk 8 MiB | 1 MiB | finer stop/pause checkpoints; measured faster than v2 with 8 MiB on every set (`perf_bench.py`) |
 | §24.4 isolation budget exhausted → PARTIAL with an unknown suffix | FAILED with `READ_ERROR_LIMIT` ("too many unreadable ranges"), frontier kept | the user sees a stop with its reason and advice (image the disk); results so far stay available, the frontier shows how far the search went |
 | §24.4 a short transfer is never a candidate for isolation | a positive short raw transfer is a `READ_ERROR` at the first missing byte | Linux returns the bytes read before a failed sector instead of EIO; without this, a bad sector inside a window could never be isolated. No stitching: the halves are new requests |

@@ -2,12 +2,32 @@ name: Package smoke
 
 # Build the wheel and sdist once, then install those exact files on every OS
 # outside the checkout and run the artifact smoke (reference §20.8, gate G7).
-# No secret, no publication: this workflow only proves the artifacts.
+# No secret, no publication: this workflow only proves the artifacts. It runs
+# when what is packaged, started or displayed changes, on the machines chosen
+# by scripts/qualification/ci_scope.py; "[full ci]" works as in pytest.yml.
 
 on:
   push:
     branches: [ main, v3 ]
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - README.md
+      - recoverpy/*
+      - recoverpy/ui/**
+      - recoverpy/lib/platforms/**
+      - scripts/qualification/*
+      - .github/workflows/package.yml
   pull_request:
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - README.md
+      - recoverpy/*
+      - recoverpy/ui/**
+      - recoverpy/lib/platforms/**
+      - scripts/qualification/*
+      - .github/workflows/package.yml
   workflow_dispatch:
 
 permissions: {}
@@ -22,11 +42,15 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read  # last successful run
+    outputs:
+      all: ${{ steps.scope.outputs.all }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -63,6 +87,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # Compared with the last commit proven by this workflow, so that the
+      # changes of a failed or cancelled run stay in scope.
+      - name: Choose the machines
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          full=""
+          case "$EVENT" in
+            workflow_dispatch) full="--full" ;;
+            pull_request) base=$PULL_REQUEST_BASE ;;
+            push)
+              if git log -1 --format=%B | grep -qF '[full ci]'; then full="--full"; fi
+              base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/package.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' || true)
+              ;;
+          esac
+          python3 scripts/qualification/ci_scope.py package --base "${base:-}" $full | tee -a "$GITHUB_OUTPUT"
+
   smoke:
     needs: build
     runs-on: ${{ matrix.os }}
@@ -72,19 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, python-version: "3.11", artifact: wheel }
-          - { os: ubuntu-24.04, python-version: "3.14", artifact: wheel }
-          - { os: ubuntu-24.04, python-version: "3.12", artifact: sdist }
-          - { os: windows-2025, python-version: "3.11", artifact: wheel }
-          - { os: windows-2025, python-version: "3.14", artifact: wheel }
-          - { os: windows-2025, python-version: "3.12", artifact: sdist }
-          - { os: macos-15, python-version: "3.11", artifact: wheel }
-          - { os: macos-15, python-version: "3.14", artifact: wheel }
-          - { os: macos-15, python-version: "3.12", artifact: sdist }
-          - { os: ubuntu-24.04-arm, python-version: "3.13", artifact: wheel }
-          - { os: windows-11-arm, python-version: "3.13", artifact: wheel }
-          - { os: macos-15-intel, python-version: "3.13", artifact: wheel }
+        include: ${{ fromJSON(needs.build.outputs.all) }}
     defaults:
       run:
         shell: bash

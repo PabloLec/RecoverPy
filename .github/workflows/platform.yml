@@ -1,0 +1,143 @@
+name: Platform qualification
+
+# Everything one machine has to prove, in one job per machine: a job is billed
+# by the started minute, and its setup is paid once. A failed check does not
+# hide the following ones. Called by pytest.yml with the entries chosen by
+# scripts/qualification/ci_scope.py.
+
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        description: JSON list of {os, python-version, native, performance}
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  qualify:
+    name: ${{ matrix.os }}, ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.matrix) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The measures compare with the v2 base, extracted with git archive.
+          fetch-depth: ${{ matrix.performance && '0' || '1' }}
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          # Only trusted runs on main may write the cache (prevents cache poisoning from PRs).
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Install dependencies
+        id: install
+        run: uv sync --locked --no-build
+
+      - name: Record runtime environment
+        run: uv run --no-sync python -c "import platform, struct, sys; print(sys.version); print(platform.platform(), platform.machine(), struct.calcsize('P') * 8, 'bit')"
+
+      - name: Run tests
+        run: uv run --no-sync pytest
+
+      # The native constants and layouts used by the Python adapters, asserted
+      # against the real SDK headers at compile time (no disk access).
+      - name: Generate the product header
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native }}
+        run: uv run --no-project python scripts/qualification/native/product_abi.py scripts/qualification/native
+
+      - name: Linux SDK (gcc)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os == 'Linux' }}
+        run: gcc -std=c11 -Wall -Werror -Iscripts/qualification/native -o abi scripts/qualification/native/abi_check.c && ./abi
+
+      - name: macOS SDK (native run, both architectures compiled, symbol check)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os == 'macOS' }}
+        run: |
+          clang -std=c11 -Wall -Iscripts/qualification/native -framework IOKit -framework CoreFoundation -o abi scripts/qualification/native/abi_check.c && ./abi
+          for arch in arm64 x86_64; do
+            clang -std=c11 -arch $arch -Iscripts/qualification/native -c -o abi-$arch.o scripts/qualification/native/abi_check.c
+          done
+          clang -arch arm64 -c -o sym-arm64.o scripts/qualification/native/inode64_symbols.c
+          clang -arch x86_64 -c -o sym-x86_64.o scripts/qualification/native/inode64_symbols.c
+          nm -u sym-arm64.o | tee /dev/stderr | grep -qx '_fstatfs'
+          nm -u sym-arm64.o | grep -qx '_getfsstat'
+          nm -u sym-x86_64.o | tee /dev/stderr | grep -qx '_fstatfs\$INODE64'
+          nm -u sym-x86_64.o | grep -qx '_getfsstat\$INODE64'
+
+      - name: Windows SDK (MSVC native run, other architecture compiled)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os == 'Windows' }}
+        shell: cmd
+        run: |
+          if "%PROCESSOR_ARCHITECTURE%"=="ARM64" (set NATIVE=arm64& set CROSS=arm64_amd64) else (set NATIVE=x64& set CROSS=x64_arm64)
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" %NATIVE% || exit /b 1
+          cl /nologo /std:c++17 /TP /W3 /WX /Iscripts\qualification\native scripts\qualification\native\abi_check.c /Fe:abi.exe || exit /b 1
+          abi.exe || exit /b 1
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" %CROSS% || exit /b 1
+          cl /nologo /std:c++17 /TP /W3 /c /Iscripts\qualification\native scripts\qualification\native\abi_check.c /Fo:abi-cross.obj || exit /b 1
+
+      # Real raw reads on fixtures the job creates and attaches read-only
+      # (losetup, hdiutil, VHD). The attached device is attested to be that file
+      # before any open, and no other device of the runner is ever opened.
+      - name: Install the LVM, LUKS and Btrfs tools of the fixtures
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os == 'Linux' }}
+        run: |
+          if ! sudo -n sh -c 'command -v lvcreate && command -v cryptsetup && command -v mkfs.btrfs'; then
+            sudo -n apt-get update -q
+            sudo -n apt-get install -q -y --no-install-recommends lvm2 cryptsetup-bin btrfs-progs
+          fi
+
+      - name: Qualify raw reads on an attested fixture (POSIX, as root)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os != 'Windows' }}
+        run: sudo -n env GITHUB_ACTIONS=true RUNNER_TEMP="$RUNNER_TEMP" "$PWD/.venv/bin/python" scripts/qualification/native/bench.py qualify
+
+      - name: Create a disposable standard (non-administrator) account
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $password = "Rp-" + [guid]::NewGuid().ToString("N") + "-a1!"
+          Write-Output "::add-mask::$password"
+          New-LocalUser -Name rpstandard -Password (ConvertTo-SecureString $password -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+          Start-Service seclogon
+          $base = ((Get-Content .venv\pyvenv.cfg | Select-String '^home').ToString().Split('=', 2)[1]).Trim()
+          foreach ($path in @($env:GITHUB_WORKSPACE, (Split-Path $base -Parent))) {
+            icacls $path /grant "rpstandard:(OI)(CI)RX" /T /Q | Out-Null
+          }
+          "RECOVERPY_STANDARD_USER=rpstandard" >> $env:GITHUB_ENV
+          "RECOVERPY_STANDARD_PASSWORD=$password" >> $env:GITHUB_ENV
+
+      - name: Qualify raw reads on an attested fixture (Windows, elevated)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os == 'Windows' }}
+        run: .venv\Scripts\python.exe scripts\qualification\native\bench.py qualify
+
+      - name: Keep the qualification report
+        if: ${{ always() && matrix.native }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-raw-${{ matrix.os }}
+          path: ${{ runner.temp }}/recoverpy-native-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Diagnostic only (reference §11.5): timings never gate, a crash or a
+      # wrong state does.
+      - name: Measure the search
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.performance }}
+        run: uv run --no-sync python scripts/qualification/perf_bench.py --mib 256 --repeat 3 --markdown "${{ runner.temp }}/perf.md"
+        shell: bash
+
+      - name: Publish the measures
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.performance }}
+        run: cat "${{ runner.temp }}/perf.md" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash

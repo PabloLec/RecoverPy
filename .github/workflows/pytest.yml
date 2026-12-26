@@ -1,8 +1,14 @@
 name: Run tests
 
+# Cheapest first: static checks, then Linux, then the macOS and Windows machines
+# the change concerns (see scripts/qualification/ci_scope.py). Every Python
+# version and architecture: run it by hand, or push a commit whose message
+# contains "[full ci]". That full run is required before a merge or a release.
+
 on:
   push:
     branches: [ main, v3 ]
+    paths-ignore: [ "docs/**", "*.md" ]
   pull_request:
   workflow_dispatch:
 
@@ -13,50 +19,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Non end-of-life Python versions supported by Textual.
-          - { os: ubuntu-24.04, python-version: "3.11" }
-          - { os: ubuntu-24.04, python-version: "3.12" }
-          - { os: ubuntu-24.04, python-version: "3.13" }
-          - { os: ubuntu-24.04, python-version: "3.14" }
-          - { os: windows-2025, python-version: "3.11" }
-          - { os: windows-2025, python-version: "3.14" }
-          - { os: macos-15, python-version: "3.11" }
-          - { os: macos-15, python-version: "3.14" }
-          # The other architecture of each OS (x86_64 / arm64).
-          - { os: ubuntu-24.04-arm, python-version: "3.13" }
-          - { os: windows-11-arm, python-version: "3.13" }
-          - { os: macos-15-intel, python-version: "3.13" }
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: ${{ matrix.python-version }}
-          # Only trusted runs on main may write the cache (prevents cache poisoning from PRs).
-          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-
-      - name: Install dependencies
-        run: uv sync --locked --no-build
-
-      - name: Record runtime environment
-        run: uv run --no-sync python -c "import platform, struct, sys; print(sys.version); print(platform.platform(), platform.machine(), struct.calcsize('P') * 8, 'bit')"
-
-      - name: Run tests
-        run: uv run --no-sync pytest
-
   # Ruff, and pyright strict on the product and the qualification scripts,
   # once per target platform (the POSIX adapters are not Windows code).
   lint:
@@ -64,11 +26,16 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read  # last successful run
+    outputs:
+      linux: ${{ steps.scope.outputs.linux }}
+      others: ${{ steps.scope.outputs.others }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Install uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -93,174 +60,51 @@ jobs:
           uv run --no-sync pyright --pythonplatform Windows $(git ls-files 'recoverpy/*.py' 'scripts/*.py' \
             | grep -v -e /platforms/linux/ -e /platforms/darwin/ -e /platforms/posix.py -e /posix_pty.py)
 
-  # The native constants and layouts used by the Python adapters, asserted
-  # against the real SDK headers at compile time (no disk access).
-  abi:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+      # Compared with the last commit proven by this workflow, so that the
+      # changes of a failed or cancelled run stay in scope.
+      - name: Choose the machines
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          full=""
+          case "$EVENT" in
+            workflow_dispatch) full="--full" ;;
+            pull_request) base=$PULL_REQUEST_BASE ;;
+            push)
+              if git log -1 --format=%B | grep -qF '[full ci]'; then full="--full"; fi
+              base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pytest.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' || true)
+              ;;
+          esac
+          python3 scripts/qualification/ci_scope.py qualify --base "${base:-}" $full | tee -a "$GITHUB_OUTPUT"
+
+  linux:
+    needs: lint
+    uses: ./.github/workflows/platform.yml
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-15, macos-15-intel ]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    with:
+      matrix: ${{ needs.lint.outputs.linux }}
 
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.12"
-          save-cache: false
-
-      - name: Generate the product header
-        run: uv run --no-project python scripts/qualification/native/product_abi.py scripts/qualification/native
-
-      - name: Linux SDK (gcc)
-        if: runner.os == 'Linux'
-        run: gcc -std=c11 -Wall -Werror -Iscripts/qualification/native -o abi scripts/qualification/native/abi_check.c && ./abi
-
-      - name: macOS SDK (native run, both architectures compiled, symbol check)
-        if: runner.os == 'macOS'
-        run: |
-          clang -std=c11 -Wall -Iscripts/qualification/native -framework IOKit -framework CoreFoundation -o abi scripts/qualification/native/abi_check.c && ./abi
-          for arch in arm64 x86_64; do
-            clang -std=c11 -arch $arch -Iscripts/qualification/native -c -o abi-$arch.o scripts/qualification/native/abi_check.c
-          done
-          clang -arch arm64 -c -o sym-arm64.o scripts/qualification/native/inode64_symbols.c
-          clang -arch x86_64 -c -o sym-x86_64.o scripts/qualification/native/inode64_symbols.c
-          nm -u sym-arm64.o | tee /dev/stderr | grep -qx '_fstatfs'
-          nm -u sym-arm64.o | grep -qx '_getfsstat'
-          nm -u sym-x86_64.o | tee /dev/stderr | grep -qx '_fstatfs\$INODE64'
-          nm -u sym-x86_64.o | grep -qx '_getfsstat\$INODE64'
-
-      - name: Windows SDK (MSVC native run, other architecture compiled)
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          if "%PROCESSOR_ARCHITECTURE%"=="ARM64" (set NATIVE=arm64& set CROSS=arm64_amd64) else (set NATIVE=x64& set CROSS=x64_arm64)
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VS=%%i
-          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" %NATIVE% || exit /b 1
-          cl /nologo /std:c++17 /TP /W3 /WX /Iscripts\qualification\native scripts\qualification\native\abi_check.c /Fe:abi.exe || exit /b 1
-          abi.exe || exit /b 1
-          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" %CROSS% || exit /b 1
-          cl /nologo /std:c++17 /TP /W3 /c /Iscripts\qualification\native scripts\qualification\native\abi_check.c /Fo:abi-cross.obj || exit /b 1
-
-  # Real raw reads on fixtures the job creates and attaches read-only (losetup,
-  # hdiutil, VHD): a 64 MiB GPT disk and a sparse disk of more than 8 GiB. The
-  # attached device is attested to be that file before any open, and no other
-  # device of the runner is ever opened (gates G3-G5).
-  # Diagnostic only (reference §11.5): time, CPU, peak RSS, read syscalls and
-  # preview latency of v3, and of the v2 baseline on Linux, on the same
-  # synthetic images. Timings never gate; a crash or a wrong state does.
-  performance:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  others:
+    needs: [ lint, linux ]
+    if: needs.lint.outputs.others != '[]'
+    uses: ./.github/workflows/platform.yml
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-24.04, windows-2025, macos-15 ]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0  # the v2 base is extracted with git archive
-
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.13"
-          save-cache: false
-
-      - name: Install dependencies
-        run: uv sync --locked --no-build
-
-      - name: Measure the search
-        run: uv run --no-sync python scripts/qualification/perf_bench.py --mib 256 --repeat 3 --markdown "${{ runner.temp }}/perf.md"
-        shell: bash
-
-      - name: Publish the table
-        if: always()
-        run: cat "${{ runner.temp }}/perf.md" >> "$GITHUB_STEP_SUMMARY" || true
-        shell: bash
-
-  native-raw:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-15, macos-15-intel ]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.12"
-          save-cache: false
-
-      - name: Install dependencies
-        run: uv sync --locked --no-build
-
-      - name: Install the LVM, LUKS and Btrfs tools of the fixtures
-        if: runner.os == 'Linux'
-        run: |
-          if ! sudo -n sh -c 'command -v lvcreate && command -v cryptsetup && command -v mkfs.btrfs'; then
-            sudo -n apt-get update -q
-            sudo -n apt-get install -q -y --no-install-recommends lvm2 cryptsetup-bin btrfs-progs
-          fi
-
-      - name: Qualify raw reads on an attested fixture (POSIX, as root)
-        if: runner.os != 'Windows'
-        run: sudo -n env GITHUB_ACTIONS=true RUNNER_TEMP="$RUNNER_TEMP" "$PWD/.venv/bin/python" scripts/qualification/native/bench.py qualify
-
-      - name: Create a disposable standard (non-administrator) account
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $password = "Rp-" + [guid]::NewGuid().ToString("N") + "-a1!"
-          Write-Output "::add-mask::$password"
-          New-LocalUser -Name rpstandard -Password (ConvertTo-SecureString $password -AsPlainText -Force) -PasswordNeverExpires | Out-Null
-          Start-Service seclogon
-          $base = ((Get-Content .venv\pyvenv.cfg | Select-String '^home').ToString().Split('=', 2)[1]).Trim()
-          foreach ($path in @($env:GITHUB_WORKSPACE, (Split-Path $base -Parent))) {
-            icacls $path /grant "rpstandard:(OI)(CI)RX" /T /Q | Out-Null
-          }
-          "RECOVERPY_STANDARD_USER=rpstandard" >> $env:GITHUB_ENV
-          "RECOVERPY_STANDARD_PASSWORD=$password" >> $env:GITHUB_ENV
-
-      - name: Qualify raw reads on an attested fixture (Windows, elevated)
-        if: runner.os == 'Windows'
-        run: .venv\Scripts\python.exe scripts\qualification\native\bench.py qualify
-
-      - name: Keep the qualification report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-raw-${{ matrix.os }}
-          path: ${{ runner.temp }}/recoverpy-native-report.json
-          if-no-files-found: warn
-          retention-days: 30
+    with:
+      matrix: ${{ needs.lint.outputs.others }}
 
   # Runs without checking out or executing any PR code; the token is only used to call the GitHub API.
   automerge-dependabot:
     runs-on: ubuntu-latest
-    needs: [ test, lint, native-raw, abi ]
+    needs: [ lint, linux, others ]
     permissions: {}
     if: >-
-      github.event_name == 'pull_request'
+      !failure() && !cancelled()
+      && github.event_name == 'pull_request'
       && github.event.pull_request.user.login == 'dependabot[bot]'
       && github.event.pull_request.head.repo.full_name == github.repository
     steps:
