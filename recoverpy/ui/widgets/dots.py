@@ -47,7 +47,7 @@ class DotCount(Widget):
 
     DEFAULT_CSS = "DotCount { width: auto; height: 3; }"
 
-    shown: reactive[float] = reactive(0.0, layout=True)
+    shown: reactive[float] = reactive(0.0, repaint=False)
 
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id)
@@ -64,6 +64,12 @@ class DotCount(Widget):
             )
         else:
             self.shown = float(value)
+
+    def watch_shown(self, before: float, shown: float) -> None:
+        """Most steps of the animation show the same number: nothing to draw."""
+        old, new = str(round(before)), str(round(shown))
+        if new != old:
+            self.refresh(layout=len(new) != len(old))
 
     def _text(self) -> str:
         return str(round(self.shown))

@@ -8,7 +8,6 @@ from typing import Any, ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.geometry import Offset
 from textual.widgets import Label, RichLog
 
 from recoverpy.lib.application.models import (
@@ -61,7 +60,6 @@ class ResultScreen(PageScreen[None]):
         self._hit: Hit | None = None
         self._preview: Preview | None = None
         self._ticket: int | None = None
-        self._shown_index: int | None = None
         self._finding_file = False
         self._selected_count = 0
         self._offset = ""
@@ -118,11 +116,7 @@ class ResultScreen(PageScreen[None]):
         self._card.remove_class("-error")
         self._offset = f"offset {preview.offset:,} (0x{preview.offset:x})"
         self._changed.display = preview.changed_since_scan
-        # The next block comes from the right, the previous one from the left.
-        step = preview.block_index - self._shown_index if self._shown_index is not None else 0
-        self._shown_index = preview.block_index
-        side = 6 if step > 0 else -6 if step < 0 else 0
-        motion.slide_in(self._content, Offset(side, 0), duration=motion.BASE)
+        motion.fade_in(self._content)
 
     def _styled(self, block: str) -> Text:
         """The searched text stands out, what is not text fades."""

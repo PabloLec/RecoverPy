@@ -43,7 +43,7 @@ class _Dialog(ModalScreen[ResultT]):
 
     def on_mount(self) -> None:
         self.query(Button).first().focus()
-        motion.rise_in([self.query_one("#modal")])
+        motion.bring_in([self.query_one("#modal")])
 
 
 class MessageModal(_Dialog[None]):

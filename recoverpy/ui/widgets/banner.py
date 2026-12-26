@@ -48,7 +48,7 @@ _RAISED = _GATHERED + 3 * DEPTH  # the depth grows behind the letters
 _GLINT_EVERY = 150  # frames
 _GLINT_FRAMES = 30
 _GLINT_WIDTH = 10.0
-_DRIFT_EVERY = 4  # frames
+_DRIFT_EVERY = 2  # frames: each grain moves in its turn, not all together
 _GRAIN_SPACE = 26  # dots of the sides for one stray grain
 _GRAIN_ALPHA = 0.42
 _WHITE = Color(255, 255, 255)
@@ -245,8 +245,8 @@ class Banner(Widget):
             return
         appear = min(1.0, self._frame / _GATHERED)
         for index in range(2 * side * LOGO_LINES * 4 // _GRAIN_SPACE):
-            speed = 0.15 + 0.5 * noise(index, 5)
-            at = (noise(index, 3) * side + self._frame // _DRIFT_EVERY * speed) % side
+            speed = 0.04 + 0.12 * noise(index, 5)  # dots per frame
+            at = (noise(index, 3) * side + self._frame * speed) % side
             edge = min(at, side - at) / side * 2
             alpha = round(
                 _GRAIN_ALPHA * edge * appear * (0.4 + 0.6 * noise(index, 6)), 1

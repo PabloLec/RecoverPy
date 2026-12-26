@@ -103,12 +103,32 @@ class Keys(Footer):
 
     def __init__(self) -> None:
         super().__init__(show_command_palette=False)
+        self._shown: tuple[object, ...] = ()
+
+    def _with_button(self) -> set[str]:
+        if not _has_buttons(self.screen):
+            return set()
+        return {name for bar in self.screen.query(ActionBar) for name in bar.names}
+
+    def _to_show(self) -> tuple[object, ...]:
+        with_button = self._with_button()
+        return tuple(
+            (binding.key, binding.description, enabled)
+            for _, binding, enabled, _ in self.screen.active_bindings.values()
+            if binding.show and binding.action.removeprefix("screen.") not in with_button
+        )
+
+    def bindings_changed(self, screen: Screen[object]) -> None:
+        """Textual builds every key again, at each call: once is enough, when
+        what is shown changes."""
+        to_show = self._to_show()
+        if not self._bindings_ready or to_show != self._shown:
+            super().bindings_changed(screen)
+            if screen.app.app_focus:  # else Textual leaves the keys as they are
+                self._shown = to_show
 
     def compose(self) -> Iterable[FooterKey]:  # type: ignore[override]
-        with_button: set[str] = set()
-        if _has_buttons(self.screen):
-            for bar in self.screen.query(ActionBar):
-                with_button |= bar.names
+        with_button = self._with_button()
         for widget in super().compose():
             if not (
                 isinstance(widget, FooterKey)
@@ -117,4 +137,6 @@ class Keys(Footer):
                 yield widget  # type: ignore[misc]
 
     def on_resize(self) -> None:
-        self.refresh(recompose=True)
+        """The actions go from the buttons to the footer in a small terminal."""
+        if self._bindings_ready:
+            self.bindings_changed(self.screen)

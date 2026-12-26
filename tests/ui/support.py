@@ -47,7 +47,7 @@ async def in_place(pilot) -> None:
     await until(
         pilot,
         lambda: screen.settled
-        and not any(card.styles.offset for card in screen.query(".card")),
+        and all(card.styles.opacity == 1 for card in screen.query(".card")),
     )
     await pilot.pause()
 

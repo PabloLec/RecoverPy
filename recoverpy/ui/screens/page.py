@@ -8,6 +8,7 @@ workspace fills the terminal.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from typing import Any, ClassVar, Literal, TypeVar
 
 from textual.app import ComposeResult
@@ -32,6 +33,7 @@ class PageScreen(Screen[ResultT]):
         self.add_class(self.LAYOUT)
         self._actions_bar = ActionBar(*self.ACTIONS)
         self._entered = False
+        self._building = ExitStack()  # holds the images back
         self.settled = False  # is the content in place?
 
     @property
@@ -55,7 +57,8 @@ class PageScreen(Screen[ResultT]):
 
     def on_mount(self) -> None:
         # Textual also calls the `on_mount` of the screen itself.
-        motion.hide(self.query(".card"))
+        self._hold_images()
+        motion.dim(self.query(".card"))
 
     def on_screen_resume(self) -> None:
         if not self._entered:
@@ -64,14 +67,32 @@ class PageScreen(Screen[ResultT]):
             # be over before the first image.
             self.call_after_refresh(self._enter)
 
+    def _hold_images(self) -> None:
+        """Show the screen once it is whole: drawing its parts one by one takes
+        longer, and flickers."""
+        self._building.enter_context(self.app.batch_update())
+
+    def _show_images(self) -> None:
+        self._building.close()
+        self.refresh(layout=True)
+
+    def on_unmount(self) -> None:
+        self._show_images()
+
     def _enter(self) -> None:
+        self._show_images()
         cards = self.query(".card")
-        motion.rise_in(cards, delay=self.ENTRANCE_DELAY)
+        motion.bring_in(cards, delay=self.ENTRANCE_DELAY)
         if motion.enabled(self):
             lasts = self.ENTRANCE_DELAY + len(cards) * motion.STAGGER + motion.BASE
             self.set_timer(lasts, self._settle)
         else:
             self._settle()
+
+    def _on_timer_update(self) -> None:
+        """Textual lays out and draws an image of the screen."""
+        with self._app.controller.priority.drawing():
+            super()._on_timer_update()
 
     def _settle(self) -> None:
         self.settled = True

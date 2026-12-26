@@ -87,7 +87,7 @@ class ChoiceMark(LiveLabel):
         super().__init__("○", id=id, classes="choice-mark", markup=False)
 
     def set_chosen(self, chosen: bool) -> None:
-        self.update("●" if chosen else "○")
+        self.update("●" if chosen else "○", layout=False)
         self.set_class(chosen, "-chosen")
 
 
