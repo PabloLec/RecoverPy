@@ -90,6 +90,7 @@ async def test_the_count_only_draws_another_number(tmp_path, monkeypatch):
         screen = await start_search(pilot)
         await in_place(pilot)
         count = screen.query_one(DotCount)
+        await until(pilot, lambda: count.shown == count.value == 1)  # it has rolled
         drawn = []
         monkeypatch.setattr(count, "refresh", lambda *_, layout=False, **__: drawn.append(layout))
         for shown in (1.1, 1.4, 1.6, 2.2, 9.4, 9.7):
