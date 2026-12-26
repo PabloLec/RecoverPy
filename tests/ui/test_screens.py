@@ -586,3 +586,16 @@ async def test_every_screen_keeps_the_same_edges_and_rhythm(tmp_path, size) -> N
         await until(pilot, lambda: isinstance(app.screen, PathPickerScreen))
         await pilot.pause(0.5)
         check_page()
+
+
+@pytest.mark.asyncio
+async def test_clicking_an_action_leaves_the_focus_on_the_content(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        await open_first_result(pilot)
+        content = app.screen.query_one("#block-content")
+        assert app.focused is content
+        await pilot.click("#select-block-button")
+        await until(pilot, lambda: app.controller.selection.summary().count == 1)
+        assert app.focused is content

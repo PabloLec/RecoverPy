@@ -35,6 +35,10 @@ def _has_buttons(screen: Screen[object]) -> bool:
 
 
 class ActionButton(PillButton):
+    # A click acts, it does not move the focus: the arrow keys stay on the
+    # content, and no other button lights up when this one disappears.
+    FOCUS_ON_CLICK = False
+
     def __init__(self, action: Action) -> None:
         super().__init__(
             Content.assemble(action.label, ("  " + action.key, "not bold dim")),

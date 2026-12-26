@@ -30,6 +30,7 @@ from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.theme import DEFAULT_THEME, LAYOUT, THEMES
 
 POLL_INTERVAL = 0.05
+_SLOW_QUIT_SECONDS = 1.0  # a normal exit is faster and needs no message
 FATAL_ERROR_MESSAGE = (
     "RecoverPy stopped after an unexpected internal error. "
     "No details are printed to protect the data being recovered."
@@ -192,6 +193,9 @@ class RecoverpyApp(App[None]):
     def _begin_quit(self) -> None:
         self._quitting = True
         self.controller.shutdown()
+        self.set_timer(_SLOW_QUIT_SECONDS, self._explain_slow_quit)
+
+    def _explain_slow_quit(self) -> None:
         if not self.controller.idle:
             self.notify("Finishing the current read…", timeout=30)
 
