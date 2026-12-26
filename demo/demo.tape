@@ -27,26 +27,35 @@ Type "source /demo/prompt.sh" Enter
 Wait+Line /❯/
 Show
 
-# 1. The file is gone.
-Type@30ms "# I deleted wedding-speech.txt from my hard disk..." Enter
+# 1. The file is there, then it is not.
+Sleep 300ms
+Type "cat .env" Sleep 200ms Enter
+Wait+Screen /DARK_MODE/
+Sleep 1800ms
+Type "rm .env" Sleep 300ms Enter
+Wait+Line /❯/
+Sleep 400ms
+Type "cat .env" Sleep 200ms Enter
+Wait+Screen /No such file/
 Sleep 700ms
-Type "recoverpy" Sleep 500ms Enter
+Type@90ms "# oh no" Sleep 900ms Enter
+Type "recoverpy" Sleep 300ms Enter
 
 # 2. Search a few words that it contained, on this disk.
 Wait+Screen /sdb1/
 Sleep 600ms
-Type "the night we met"
+Type "DATABASE_URL"
 Sleep 300ms
 Type@1ms "«sda1»"
 Sleep 900ms
 Type@1ms "«Search  »"
-Wait+Screen@30s /remember/
+Wait+Screen@30s /postgres/
 Sleep 2s
 
-# 3. Look at the result that is the speech, not its draft. No need to wait for
+# 3. Look at the result that is the file, not its example. No need to wait for
 # the end of the search: it goes on.
-Type@1ms "«remember»"
-Wait+Screen /WEDDING SPEECH/
+Type@1ms "«postgres»"
+Wait+Screen /Production settings/
 Sleep 1500ms
 
 # 4. Keep it: this block and the next one.
@@ -54,7 +63,7 @@ Type@1ms "«Select  »"
 Wait+Screen /1 selected/
 Sleep 500ms
 Type@1ms "«Next  »"
-Wait+Screen /raise your glasses/
+Wait+Screen /NEW_CHECKOUT/
 Sleep 900ms
 Type@1ms "«Select  »"
 Wait+Screen /2 selected/
@@ -84,7 +93,9 @@ Sleep 900ms
 Ctrl+Q
 Wait+Line /❯/
 
-# 6. The speech is back.
-Type "cat recovered/*" Sleep 400ms Enter
-Wait+Screen /umbrella still to come/
+# 6. The file is back.
+Ctrl+L
+Sleep 200ms
+Type "cat ~/recovered/*" Sleep 400ms Enter
+Wait+Screen /DARK_MODE/
 Sleep 4s

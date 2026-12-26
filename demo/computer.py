@@ -49,7 +49,7 @@ DISKS = (
     Disk("nvme0n1p1", SourceKind.PARTITION, GIB, "vfat", "/boot/efi"),
     Disk(SYSTEM, SourceKind.PARTITION, 476 * GIB, "ext4", "/"),
     Disk("sda", SourceKind.PHYSICAL_DISK, 1863 * GIB),
-    Disk(SEARCHED, SourceKind.PARTITION, 1863 * GIB, "ext4"),
+    Disk(SEARCHED, SourceKind.PARTITION, 1863 * GIB, "ext4", "/data"),
     Disk("sdb", SourceKind.PHYSICAL_DISK, 58 * GIB),
     Disk("sdb1", SourceKind.PARTITION, 58 * GIB, "exfat"),
 )

@@ -21,7 +21,7 @@
 ## 🎬 Demo
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="RecoverPy lists the disks of a computer, finds a deleted text file on one of them by a few words that it contained, and saves it on another.">
+  <img src="docs/assets/demo.gif" alt="RecoverPy lists the disks of a computer, finds on one of them the .env file that was just deleted, by the name of a variable, and saves it on another.">
 </p>
 
 <p align="center"><sub>A file really deleted from an ext4 filesystem, on a demonstration computer, recorded by <a href="demo/demo.tape">a script</a>.</sub></p>

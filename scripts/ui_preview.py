@@ -28,7 +28,7 @@ from recoverpy.lib.platforms.image import ImageBackend
 from recoverpy.lib.storage.models import AccessState
 from recoverpy.lib.storage.service import StorageService
 
-QUERY = "the night we met"
+QUERY = "DATABASE_URL"
 # The disks of the demo, one of them mounted and one refused to show these states.
 DISKS = tuple(
     disk._replace(access=AccessState.DENIED) if disk.label == "sdb1" else disk for disk in DEMO_DISKS
@@ -38,8 +38,8 @@ DISKS = tuple(
 def _sample_image(directory: Path) -> Path:
     """A disk image holding the files of the README demo (never a device)."""
     data = bytearray(1 << 20)
-    for block, name in ((896, "speech-draft.txt"), (1999, "wedding-speech.txt")):
-        content = (ROOT / "demo" / "files" / name).read_bytes()
+    for block, name in ((896, ".env.example"), (1999, ".env")):
+        content = (ROOT / "demo" / "files" / "shop" / name).read_bytes()
         data[block * 512 : block * 512 + len(content)] = content
     path = directory / "usb-stick.img"
     path.write_bytes(bytes(data))
