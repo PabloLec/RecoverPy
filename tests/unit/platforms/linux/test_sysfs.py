@@ -7,7 +7,7 @@ import pytest
 from recoverpy.lib.platforms.linux.sysfs import Sysfs
 from recoverpy.lib.storage.topology import Relation, prove
 
-from .fakes import sysfs
+from .fakes import mapping, sysfs
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="sysfs symlink layout")
 
@@ -64,3 +64,59 @@ def test_inventory_lists_devices_with_sizes_and_mapper_labels(tree):
     assert by_name["sda"].size_bytes == 8 << 20 and not by_name["sda"].partition
     assert by_name["sda1"].partition and by_name["sda1"].seq == 101  # inherits the disk
     assert by_name["dm-0"].virtual and by_name["dm-0"].label == "mapper/vault"
+
+
+@pytest.mark.parametrize(
+    ("uuid", "relation"),
+    [
+        ("LVM-vgidlvid", Relation.DISJOINT),
+        ("CRYPT-LUKS2-0a-luks", Relation.DISJOINT),
+        ("mpath-3600", Relation.UNKNOWN),
+        ("part1-LVM-x", Relation.UNKNOWN),
+        ("", Relation.UNKNOWN),
+    ],
+)
+def test_only_lvm_and_dm_crypt_mappings_are_complete(tree, uuid, relation):
+    root, nodes = tree
+    mapping(root, 1, uuid, nodes["sdb"])
+    s = Sysfs(root)
+    assert _relation(s, (253, 1), (8, 1)) is relation
+    assert _relation(s, (253, 1), (8, 16)) is Relation.SHARED
+
+
+def test_mapping_stack_is_as_complete_as_its_weakest_layer(tree):
+    root, nodes = tree
+    crypt = mapping(root, 1, "CRYPT-LUKS2-0a-luks", nodes["sdb"])
+    mapping(root, 2, "LVM-vgidlvid", crypt)
+    mapping(root, 3, "LVM-vgidother", mapping(root, 4, "mpath-3600", nodes["sdb"]))
+    mapping(root, 5, "LVM-vgidloop", nodes["loop"])
+    mapping(root, 6, "LVM-vgidspan", nodes["sdb"], nodes["sda2"])
+    s = Sysfs(root)
+    assert _relation(s, (253, 2), (8, 1)) is Relation.DISJOINT
+    assert _relation(s, (253, 3), (8, 1)) is Relation.UNKNOWN
+    assert _relation(s, (253, 5), (8, 1)) is Relation.UNKNOWN
+    assert _relation(s, (253, 6), (8, 1)) is Relation.SHARED  # one volume, two disks
+
+
+def test_volume_with_a_classic_snapshot_is_never_complete(tree):
+    """Writing to it also writes to the snapshot's storage, here on sda."""
+    root, nodes = tree
+    real = mapping(root, 1, "LVM-vgidlvid-real", nodes["sdb"])
+    origin = mapping(root, 2, "LVM-vgidlvid", real)
+    cow = mapping(root, 3, "LVM-vgidsnap-cow", nodes["sda2"])
+    mapping(root, 4, "LVM-vgidsnap", real, cow)
+    mapping(root, 5, "CRYPT-LUKS2-0a-luks", origin)
+    s = Sysfs(root)
+    for minor in (2, 5):
+        graph, keys = s.collect([(253, minor), (8, 1)])
+        proof = prove(graph, keys[253, minor], keys[8, 1], ("fixture",))
+        assert proof.relation is Relation.UNKNOWN
+        assert "snapshot_storage_unverified" in proof.reasons
+    assert _relation(s, (253, 4), (8, 1)) is Relation.SHARED
+
+
+def test_unverified_backing_of_a_complete_mapping_is_not_disjoint(tree):
+    root, nodes = tree
+    volume = mapping(root, 1, "LVM-vgidlvid", nodes["sdb"])
+    (volume / "slaves" / "broken").symlink_to(root / "missing")
+    assert _relation(Sysfs(root), (253, 1), (8, 1)) is Relation.UNKNOWN

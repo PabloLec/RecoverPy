@@ -9,7 +9,7 @@ import pytest
 
 from recoverpy.lib.storage.topology import Relation
 
-from .fakes import mount_line, procfs, sysfs
+from .fakes import mapping, mount_line, procfs, sysfs
 
 pytestmark = pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="Linux device numbers (dev_t layout)"
@@ -150,3 +150,13 @@ def test_ext2_never_proves_a_single_device(tmp_path, directory):
     proof = _probe(tmp_path, directory, (8, 16), b"ext2", jbd2=("sdb-8",)).prove(SDA1, directory, CTX)
     assert proof.relation is Relation.UNKNOWN
     assert "auxiliary_devices_unverified" in proof.reasons
+
+
+def test_ext4_on_an_encrypted_volume_of_another_disk_is_disjoint(tmp_path, directory):
+    sys_root = tmp_path / "sys"
+    sys_root.mkdir()
+    crypt = mapping(sys_root, 1, "CRYPT-LUKS2-0a-luks", sysfs(sys_root)["sdb"])
+    mapping(sys_root, 2, "LVM-vgidlvid", crypt)
+    probe = _probe(tmp_path, directory, (253, 2), b"ext4", jbd2=("dm-2-8",))
+    assert probe.prove(SDA1, directory, CTX).relation is Relation.DISJOINT
+    assert probe.prove((8, 16, 102), directory, CTX).relation is Relation.SHARED

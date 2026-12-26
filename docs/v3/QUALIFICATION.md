@@ -85,6 +85,10 @@ a runner is ever opened.
    name and UUID, checked in sysfs before use): reads before and after
    the bad range are exact, every read touching it fails, and a search
    ends FAILED with its frontier before the bad range, never COMPLETED.
+6. **Mapped volumes, Linux only** (§15.3): real LVM and LUKS volumes on two
+   fresh loop devices. Both are complete mappings backed by the first disk
+   only; once the volume has a snapshot stored on the second disk it is
+   incomplete, and a write to it is seen reaching that second disk.
 
 The ABI job compiles `abi_check.c` against the real SDK headers on each
 runner, for the native architecture and the other one (macOS arm64 and

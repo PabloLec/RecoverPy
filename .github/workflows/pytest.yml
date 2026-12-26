@@ -214,6 +214,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --no-build
 
+      - name: Install the LVM and LUKS tools of the fixtures
+        if: runner.os == 'Linux'
+        run: |
+          if ! sudo -n sh -c 'command -v lvcreate && command -v cryptsetup'; then
+            sudo -n apt-get update -q
+            sudo -n apt-get install -q -y --no-install-recommends lvm2 cryptsetup-bin
+          fi
+
       - name: Qualify raw reads on an attested fixture (POSIX, as root)
         if: runner.os != 'Windows'
         run: sudo -n env GITHUB_ACTIONS=true RUNNER_TEMP="$RUNNER_TEMP" "$PWD/.venv/bin/python" scripts/qualification/native/bench.py qualify

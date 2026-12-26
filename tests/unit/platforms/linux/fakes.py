@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def block(root: Path, name: str, dev, *, seq=None, part=None, parent=None, size=None,
-          devname=None, dm_name=None):
+          devname=None, dm_name=None, dm_uuid=None):
     path = (root / "devices" / name) if parent is None else parent / name
     path.mkdir(parents=True)
     (path / "dev").write_text(f"{dev[0]}:{dev[1]}\n")
@@ -27,6 +27,16 @@ def block(root: Path, name: str, dev, *, seq=None, part=None, parent=None, size=
     if dm_name is not None:
         (path / "dm").mkdir()
         (path / "dm" / "name").write_text(f"{dm_name}\n")
+        (path / "dm" / "uuid").write_text(f"{dm_uuid or ''}\n")
+    return path
+
+
+def mapping(root: Path, minor: int, uuid: str, *backing: Path) -> Path:
+    """A device-mapper device `dm-<minor>` over `backing`."""
+    path = block(root, f"virtual/block/dm-{minor}", (253, minor), seq=200 + minor,
+                 dm_name=f"map{minor}", dm_uuid=uuid)
+    for device in backing:
+        (path / "slaves" / device.name).symlink_to(device)
     return path
 
 

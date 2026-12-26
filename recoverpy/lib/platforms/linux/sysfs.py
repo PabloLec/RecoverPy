@@ -5,10 +5,18 @@ its `subsystem` is the block class and `/sys/dev/block/<major>:<minor>`
 points back to it. Relations follow the partition parent and `slaves`
 (backing), never `holders` (users of the device), and never a name suffix.
 
-Terminal policy (P0, conservative): a whole disk is a distinct endpoint only
+Terminal policy (conservative): a whole disk is a distinct endpoint only
 when it is outside `devices/virtual`, exposes an incarnation (`diskseq`) and
 an empty `slaves` directory. Loop, device-mapper, md and anything virtual is
-never terminal; their mappings stay incomplete unless a shared node is found.
+never terminal.
+
+Mapping policy: an LVM or dm-crypt device is complete, its `slaves` being all
+the storage it can write to. The kernel links every device a mapping opens and
+gives it a `dm` directory only afterwards; these targets open no other device.
+The exception is an LVM volume with a classic snapshot: writing to it copies
+the old data to the snapshot's storage, which is not one of its `slaves`.
+LVM then backs the volume with a hidden `-real` device, which reveals it.
+Any other mapping (md, multipath, ...) stays incomplete.
 """
 
 from __future__ import annotations
@@ -30,6 +38,8 @@ MAX_DEVICES = 4096
 MAX_EDGES = 16384
 SECTOR_UNIT = 512  # sysfs `size` is always in 512-byte units
 _ATTR_CAP = 4096
+_COMPLETE_MAPPINGS = (b"LVM-", b"CRYPT-")  # device-mapper UUID prefixes
+_SNAPSHOT_ORIGIN_SUFFIX = b"-real"
 
 _FAILURES = (OSError, ValueError, RuntimeError)
 
@@ -43,6 +53,7 @@ class Evidence:
     virtual: bool
     slaves_known: bool
     parents: tuple[tuple[int, int], ...]
+    mapping: bytes  # device-mapper UUID, empty when there is none
     reasons: tuple[str, ...]
 
     @property
@@ -122,8 +133,15 @@ class Sysfs:
             target.startswith("virtual/"),
             slaves_known,
             tuple(sorted(parents)),
+            self._mapping(path),
             tuple(sorted(reasons)),
         )
+
+    def _mapping(self, path: Path) -> bytes:
+        try:
+            return self._attr(path / "dm" / "uuid")
+        except _FAILURES:
+            return b""
 
     def _partition_parent(
         self, path: Path, reasons: set[str], parents: set[tuple[int, int]]
@@ -311,24 +329,29 @@ def _node(
     if budget_lost:
         reasons.add("collection_budget")
     parent_keys: list[str] = []
+    snapshot_origin = False
     for parent in seen.parents:
         found = records.get(parent)
         if found is None:
             reasons.add("parent_unverified")
         else:
             parent_keys.append(found.key)
+            snapshot_origin |= found.mapping.endswith(_SNAPSHOT_ORIGIN_SUFFIX)
+    if snapshot_origin:
+        reasons.add("snapshot_storage_unverified")
     terminal = _is_terminal(seen, reasons)
     return Node(seen.key, tuple(parent_keys), not reasons, terminal, True, tuple(sorted(reasons)))
 
 
 def _is_terminal(seen: Evidence, reasons: set[str]) -> bool:
-    """The P0 terminal policy of the module docstring; otherwise say why not."""
+    """The policies of the module docstring; add the reason of what is unproven."""
     if seen.partition:
         if len(seen.parents) != 1:
             reasons.add("partition_parent_incomplete")
         return False
     if seen.parents:
-        reasons.add("mapping_completeness_unverified")
+        if not seen.mapping.startswith(_COMPLETE_MAPPINGS):
+            reasons.add("mapping_completeness_unverified")
         return False
     if seen.slaves_known and seen.seq is not None and not seen.virtual:
         return True

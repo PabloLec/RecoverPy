@@ -18,7 +18,8 @@ attached device is backed by that very file, runs the scenarios of
   read-only against an oracle of its bytes; before that, a descriptor of a
   detached disk must not open the disk attached in its place;
 - on Linux, a device-mapper device made of `zero` and `error` targets only,
-  whose bad range must fail reads and end a search FAILED.
+  whose bad range must fail reads and end a search FAILED;
+- on Linux, real LVM and LUKS volumes over two fresh disks (`mapped.py`).
 
 The fixture files must be unchanged at the end. The OS tools are test tooling only: RecoverPy itself never runs a
 command.
@@ -164,6 +165,18 @@ def attached_loop(image: Path, sector: int, node: str | None = None) -> Generato
         tool("losetup", "--detach", device)
 
 
+@contextmanager
+def writable_loop(image: Path) -> Generator[str]:
+    """Attach writable a fresh file created by the bench."""
+    device = tool("losetup", "--find", "--show", image).decode("ascii").strip()
+    try:
+        attest_loop(device, image, writable=True)
+        yield device
+    finally:
+        attest_loop(device, image, writable=True)
+        tool("losetup", "--detach", device)
+
+
 # ------------------------------------------------------------------- macOS
 HDIUTIL = "/usr/bin/hdiutil"
 
@@ -238,9 +251,7 @@ def _attested_mount(mount: Path, device: str) -> None:
 
 def ext4_filesystem(image: Path, mount: Path, markers: Markers) -> dict[str, bool]:
     tool("mkfs.ext4", "-q", "-F", "-L", "RPYFS", image)  # on the regular file itself
-    device = tool("losetup", "--find", "--show", image).decode("ascii").strip()
-    try:
-        attest_loop(device, image, writable=True)
+    with writable_loop(image) as device:
         tool("mount", "-t", "ext4", device, mount)
         try:
             _attested_mount(mount, device)
@@ -253,9 +264,6 @@ def ext4_filesystem(image: Path, mount: Path, markers: Markers) -> dict[str, boo
             return seed_and_transition(mount, markers)
         finally:
             tool("umount", mount)
-    finally:
-        attest_loop(device, image, writable=True)
-        tool("losetup", "--detach", device)
 
 
 def _apfs_volume(disk: str) -> str:
@@ -379,6 +387,19 @@ def qualify_read_error() -> dict[str, object]:
             report[key] = check_read_error(sys.platform, f"mapper/{name}", start * 512,
                                            (start + sectors) * 512, wide=key == "wide")
     return report
+
+
+def qualify_mapped_volumes(work: Path) -> dict[str, object]:
+    if not sys.platform.startswith("linux"):
+        return {"status": "not applicable: LVM and dm-crypt are Linux only"}
+    from mapped import check_mapped_volumes
+
+    images = [work / f"mapped-{index}.img" for index in (1, 2)]
+    for image in images:
+        with image.open("xb") as handle:
+            handle.truncate(64 << 20)
+    with writable_loop(images[0]) as first, writable_loop(images[1]) as second:
+        return check_mapped_volumes(tool, first, second)
 
 
 # ------------------------------------------------------------ per platform
@@ -573,6 +594,7 @@ def qualify() -> int:
         report["large_disk"] = qualify_large_fixture(work)
         report["filesystem"] = qualify_filesystem(work)
         report["read_error"] = qualify_read_error()
+        report["mapped_volumes"] = qualify_mapped_volumes(work)
         report["status"] = "PASS"
     except Exception as error:  # noqa: BLE001 - every failure is reported
         report["status"] = "FAIL"

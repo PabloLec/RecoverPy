@@ -503,6 +503,24 @@ implemented, and completely?"). Gaps found and closed:
   disk (the data device chain is unchanged). Checked on a real machine
   (`dm-1-8`, `nvme0n1p2-8`) and in the native bench on the ext4 fixture.
 
+### Linux destination proof through LVM and dm-crypt (reference §15.3, §29.6) — DONE_LOCAL
+
+- An LVM or dm-crypt mapping (UUID prefix `LVM-` / `CRYPT-`, readable by
+  everyone) is complete when all its `slaves` are verified. Kernel sources
+  read from 5.15 to master: every device opened by a table is linked in
+  `slaves` and a failed link fails the table; the `dm` directory holding the
+  UUID is created after the links; none of the targets read (linear, stripe,
+  raid, thin, cache, writecache, integrity, crypt, vdo) opens a device
+  another way.
+- Exception found on the way: `snapshot-origin` declares only its origin,
+  while each write copies old data to the snapshot's storage, possibly on the
+  source disk. A volume backed by a `-real` device stays UNKNOWN.
+- md, multipath, partitions of a mapping and loop devices stay UNKNOWN.
+- Proof: synthetic stacks (weakest layer, spanning volume, broken link,
+  snapshot); native bench with real LVM and LUKS volumes on two loop
+  devices, which also measures the writes reaching the snapshot's disk. A
+  loop device is never a terminal, so DISJOINT itself is only synthetic.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |
