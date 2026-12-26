@@ -548,7 +548,7 @@ def check_virtual_disk_host(disk_name: str, image: Path) -> str:
     compared with the volume of the file itself, read from its own handle."""
     if sys.platform != "win32":
         return "not applicable: Windows virtual disks only"
-    from recoverpy.lib.platforms.windows import dependency, inventory
+    from recoverpy.lib.platforms.windows import dependency, inventory, wire
     from recoverpy.lib.platforms.windows.api import (
         FILE_READ_ATTRIBUTES,
         SHARE_ALL,
@@ -569,6 +569,10 @@ def check_virtual_disk_host(disk_name: str, image: Path) -> str:
             found = dependency.host_volumes(api, opened, number)
         except NativeError as error:
             return f"NOT RUN: {error}"
+        except wire.Malformed as error:
+            # What Windows really answers is the only useful clue.
+            rows = dependency.parse(*api.storage_dependency(opened, wire.CAP))
+            raise BenchError(f"host volume of the VHD: {error}: {rows!a}") from None
     require(found == (expected,), f"{len(found)} host volumes, not the one of the file")
     return "found"
 
