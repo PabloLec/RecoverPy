@@ -538,7 +538,7 @@ implemented, and completely?"). Gaps found and closed:
   refused request, count mismatch); native bench on two loop devices with a
   subvolume; request code and structure size checked against the SDK.
 
-### Windows virtual disks (reference §19.5, P1) — DONE_LOCAL, native proof not run yet
+### Windows virtual disks (reference §19.5, P1) — DONE
 
 - A mounted VHD, VHDX or ISO is followed to the disks of the volume holding
   its file (`GetStorageDependencyInformation`, query-only handle): saving next
@@ -549,10 +549,13 @@ implemented, and completely?"). Gaps found and closed:
 - `platforms/windows/dependency.py`: an address of the reply is only followed
   inside the reply, after the rows; bounded; file paths are not read.
 - Proof: synthetic replies (addresses, counts, versions, budgets, 5 000 damaged
-  replies) and disk graphs. To be run on Windows: SDK layout checks, and the
-  bench comparing the host found with the volume of the fixture file.
+  replies) and disk graphs; on Windows Server 2025 x64 and Windows 11 ARM64,
+  SDK layout checks, and the bench finds the volume of the fixture file (run
+  51984811945).
+- The first native run failed: Windows leaves out the final backslash that its
+  documentation gives to the host volume. Both forms are accepted.
 
-### Cheaper CI — DONE_LOCAL (new workflows not run yet)
+### Cheaper CI — DONE
 
 - One job per machine (`platform.yml`: tests, SDK layouts, native bench)
   instead of four; static checks, then Linux, then Windows and macOS.
@@ -571,6 +574,8 @@ implemented, and completely?"). Gaps found and closed:
 - Known limit: a difference of the interface between systems (Textual,
   terminal, timing) after an interface change shows up at the full run only.
 - Mutation testing no longer runs on a push: weekly on `main`, or locally.
+- The repository is public and uses standard runners: these runs are free. The
+  gain is the time to wait for a result.
 
 ## Deviations from the reference (deliberate, with their reason)
 
