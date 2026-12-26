@@ -4,13 +4,18 @@
     python ci_scope.py package --base SHA     # jobs of package.yml
 
 Prints `linux=[...]`, `others=[...]` and `all=[...]`, JSON lists of matrix
-entries for `$GITHUB_OUTPUT`. macOS and Windows minutes are expensive: a change that
-belongs to one system runs there and on Linux only. Anything not listed below
-is shared code and runs on the three systems, and so does an unknown base.
+entries for `$GITHUB_OUTPUT`.
+
+Linux always runs everything. macOS and Windows, which cost ten times and
+twice as much, run only what can behave differently there. The architecture
+guard says what that is: code outside `platforms` and the composition root
+cannot depend on the system, and a shared adapter concerns the systems whose
+adapters use it. The adapters of every system are also type-checked and tested
+against fake systems on Linux. An unknown file concerns every system.
 
 The base is the last commit whose run succeeded, not the previous push: the
 changes of a failed or cancelled run stay in scope until a run proves them.
-`--full` asks for every Python version and both architectures.
+`--full` asks for every test, Python version and architecture.
 """
 
 from __future__ import annotations
@@ -18,123 +23,226 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import tomllib
 from collections.abc import Iterable
+from pathlib import PurePosixPath
+from typing import Any
 
-LINUX, WINDOWS, MACOS = "linux", "windows", "macos"
-ALL = frozenset({LINUX, WINDOWS, MACOS})
+from architecture_guard_v3 import OS_GROUPS, module_name, systems_using
+
+LINUX, WINDOWS, MACOS = "linux", "windows", "darwin"  # the groups of the guard
+ALL = OS_GROUPS
+NONE: frozenset[str] = frozenset()
 Entry = dict[str, object]
 
-# First match wins. Linux is always added: it is the cheap first filter.
-_SCOPES: tuple[tuple[str, frozenset[str]], ...] = (
-    ("docs/", frozenset()),
-    ("README.md", frozenset()),
-    ("CHANGELOG.md", frozenset()),
-    (".github/workflows/pytest.yml", ALL),
-    (".github/workflows/platform.yml", ALL),
-    (".github/workflows/package.yml", ALL),
-    (".github/", frozenset()),
-    ("recoverpy/lib/platforms/linux/", frozenset({LINUX})),
-    ("tests/unit/platforms/linux/", frozenset({LINUX})),
-    ("scripts/qualification/native/linux_storage.py", frozenset({LINUX})),
-    ("recoverpy/lib/platforms/windows/", frozenset({WINDOWS})),
-    ("tests/unit/platforms/windows/", frozenset({WINDOWS})),
-    ("scripts/qualification/native/windows/", frozenset({WINDOWS})),
-    ("scripts/qualification/conpty.py", frozenset({WINDOWS})),
-    ("recoverpy/lib/platforms/darwin/", frozenset({MACOS})),
-    ("tests/unit/platforms/darwin/", frozenset({MACOS})),
-    ("scripts/qualification/native/inode64_symbols.c", frozenset({MACOS})),
-    ("recoverpy/lib/platforms/posix.py", frozenset({LINUX, MACOS})),
-    ("scripts/qualification/posix_pty.py", frozenset({LINUX, MACOS})),
+QUALIFY, PACKAGE = "qualify", "package"
+DEPENDENCY_FILES = frozenset({"pyproject.toml", "uv.lock"})
+# Development tools: they run on Linux only, whatever their version.
+DEVELOPMENT_TOOLS = ("ruff", "isort", "pyright", "pytest", "coverage", "mutmut")
+
+# Tests of what depends on the system: the only ones macOS and Windows repeat.
+SYSTEM_TESTS = (
+    "tests/unit/platforms",
+    "tests/contract",
+    "tests/unit/test_bootstrap.py",
+    "tests/architecture/test_bootstrap_imports.py",
 )
 
+# Files outside the product, by prefix; the first match wins.
+_COMMON = (
+    ("docs/", NONE),
+    ("scripts/ui_preview.py", NONE),
+    ("scripts/qualification/architecture_guard_v3.py", NONE),
+    ("scripts/qualification/check_test_isolation.py", NONE),
+    ("scripts/qualification/ci_scope.py", NONE),
+    ("scripts/qualification/mutation_report.py", NONE),
+    ("scripts/qualification/perf_bench.py", NONE),
+)
+_TESTS = (
+    ("tests/unit/platforms/linux/", frozenset({LINUX})),
+    ("tests/unit/platforms/windows/", frozenset({WINDOWS})),
+    ("tests/unit/platforms/darwin/", frozenset({MACOS})),
+    *((path, ALL) for path in SYSTEM_TESTS),
+    ("tests/raw_fakes.py", ALL),
+    ("tests/", NONE),
+)
+_NATIVE = "scripts/qualification/native/"
+_TERMINAL_SMOKE = tuple(
+    f"scripts/qualification/{name}.py"
+    for name in ("artifact_smoke", "terminal_smoke", "terminals", "conpty", "posix_pty")
+)
+_FILES = {
+    QUALIFY: (
+        *_COMMON,
+        *_TESTS,
+        (".github/workflows/platform.yml", ALL),
+        (".github/", NONE),
+        *((path, NONE) for path in _TERMINAL_SMOKE),
+        (_NATIVE + "linux_storage.py", frozenset({LINUX})),
+        (_NATIVE + "windows/", frozenset({WINDOWS})),
+        (_NATIVE + "inode64_symbols.c", frozenset({MACOS})),
+    ),
+    PACKAGE: (
+        *_COMMON,
+        ("tests/", NONE),
+        (".github/workflows/package.yml", ALL),
+        (".github/", NONE),
+        ("scripts/qualification/conpty.py", frozenset({WINDOWS})),
+        ("scripts/qualification/posix_pty.py", frozenset({LINUX, MACOS})),
+        (_NATIVE, NONE),
+    ),
+}
 
+
+def systems_of(path: str, kind: str) -> frozenset[str]:
+    """The systems on which a change of `path` must be proven."""
+    if "/" not in path and path.endswith(".md"):
+        return NONE
+    if path.startswith("recoverpy/ui/"):
+        return NONE  # its style sheets too
+    if path.startswith("recoverpy/") and path.endswith(".py"):
+        module = module_name(path)
+        # Installing and starting the package does not exercise the adapter
+        # of a system: the native bench does.
+        if kind == PACKAGE and PurePosixPath(path).parent.parent.name == "platforms":
+            return NONE
+        return systems_using(module)
+    return next((systems for prefix, systems in _FILES[kind] if path.startswith(prefix)), ALL)
+
+
+# --------------------------------------------------------------------- machines
 def _job(system: str, runner: str, python: str, **options: object) -> tuple[str, Entry]:
     return system, {"os": runner, "python-version": python, **options}
 
 
 # `native`: SDK layouts and raw reads on fixtures. `performance`: diagnostic.
-_QUALIFY = (
-    _job(LINUX, "ubuntu-24.04", "3.11", native=False, performance=False),
-    _job(LINUX, "ubuntu-24.04", "3.14", native=True, performance=False),
-    _job(WINDOWS, "windows-2025", "3.14", native=True, performance=False),
-    _job(MACOS, "macos-15", "3.14", native=True, performance=False),
-)
-_QUALIFY_FULL = (
-    _job(LINUX, "ubuntu-24.04", "3.11", native=False, performance=False),
-    _job(LINUX, "ubuntu-24.04", "3.12", native=False, performance=False),
-    _job(LINUX, "ubuntu-24.04", "3.13", native=False, performance=False),
-    _job(LINUX, "ubuntu-24.04", "3.14", native=True, performance=True),
-    _job(LINUX, "ubuntu-24.04-arm", "3.13", native=True, performance=False),
-    _job(WINDOWS, "windows-2025", "3.11", native=False, performance=False),
-    _job(WINDOWS, "windows-2025", "3.14", native=True, performance=True),
-    _job(WINDOWS, "windows-11-arm", "3.13", native=True, performance=False),
-    _job(MACOS, "macos-15", "3.11", native=False, performance=False),
-    _job(MACOS, "macos-15", "3.14", native=True, performance=True),
-    _job(MACOS, "macos-15-intel", "3.13", native=True, performance=False),
-)
-_PACKAGE = (
-    _job(LINUX, "ubuntu-24.04", "3.14", artifact="wheel"),
-    _job(LINUX, "ubuntu-24.04", "3.12", artifact="sdist"),
-    _job(WINDOWS, "windows-2025", "3.14", artifact="wheel"),
-    _job(MACOS, "macos-15", "3.14", artifact="wheel"),
-)
-_PACKAGE_FULL = (
-    *(
-        _job(system, runner, python, artifact=artifact)
-        for system, runner in ((LINUX, "ubuntu-24.04"), (WINDOWS, "windows-2025"), (MACOS, "macos-15"))
-        for python, artifact in (("3.11", "wheel"), ("3.14", "wheel"), ("3.12", "sdist"))
+_MACHINES = {
+    QUALIFY: (
+        _job(LINUX, "ubuntu-24.04", "3.11", native=False, performance=False),
+        _job(LINUX, "ubuntu-24.04", "3.14", native=True, performance=False),
+        _job(WINDOWS, "windows-2025", "3.14", native=True, performance=False),
+        _job(MACOS, "macos-15", "3.14", native=True, performance=False),
     ),
-    _job(LINUX, "ubuntu-24.04-arm", "3.13", artifact="wheel"),
-    _job(WINDOWS, "windows-11-arm", "3.13", artifact="wheel"),
-    _job(MACOS, "macos-15-intel", "3.13", artifact="wheel"),
+    PACKAGE: (
+        _job(LINUX, "ubuntu-24.04", "3.14", artifact="wheel"),
+        _job(LINUX, "ubuntu-24.04", "3.12", artifact="sdist"),
+        _job(WINDOWS, "windows-2025", "3.14", artifact="wheel"),
+        _job(MACOS, "macos-15", "3.14", artifact="wheel"),
+    ),
+}
+_MAIN_RUNNERS = ((LINUX, "ubuntu-24.04"), (WINDOWS, "windows-2025"), (MACOS, "macos-15"))
+_OTHER_ARCHITECTURES = (
+    (LINUX, "ubuntu-24.04-arm"), (WINDOWS, "windows-11-arm"), (MACOS, "macos-15-intel"),
 )
-_PLANS = {"qualify": (_QUALIFY, _QUALIFY_FULL), "package": (_PACKAGE, _PACKAGE_FULL)}
+_ALL_MACHINES = {
+    QUALIFY: (
+        _job(LINUX, "ubuntu-24.04", "3.12", native=False, performance=False),
+        _job(LINUX, "ubuntu-24.04", "3.13", native=False, performance=False),
+        *(_job(*main, "3.11", native=False, performance=False) for main in _MAIN_RUNNERS),
+        *(_job(*main, "3.14", native=True, performance=True) for main in _MAIN_RUNNERS),
+        *(_job(*other, "3.13", native=True, performance=False) for other in _OTHER_ARCHITECTURES),
+    ),
+    PACKAGE: (
+        *(
+            _job(*main, python, artifact=artifact)
+            for main in _MAIN_RUNNERS
+            for python, artifact in (("3.11", "wheel"), ("3.14", "wheel"), ("3.12", "sdist"))
+        ),
+        *(_job(*other, "3.13", artifact="wheel") for other in _OTHER_ARCHITECTURES),
+    ),
+}
 
 
-def systems_of(path: str) -> frozenset[str]:
-    return next((systems for prefix, systems in _SCOPES if path.startswith(prefix)), ALL)
-
-
-def plan(kind: str, changed: Iterable[str] | None, *, full: bool) -> tuple[list[Entry], list[Entry]]:
-    """Matrix entries for Linux and for the other systems; `changed` is None
-    when the changes are not known."""
-    reduced, complete = _PLANS[kind]
+def plan(
+    kind: str, changed: Iterable[str] | None, *, new_dependencies: bool = False, full: bool = False
+) -> tuple[list[Entry], list[Entry]]:
+    """Matrix entries for Linux and for the other systems. `changed` is None
+    when the changes are not known; `new_dependencies` tells that what users
+    install changed, which can break any test on any system."""
+    everything = full or new_dependencies or changed is None
     systems = {LINUX}
-    if full or changed is None:
+    if everything:
         systems |= ALL
     else:
-        systems = systems.union(*(systems_of(path) for path in changed))
-    jobs = [(system, entry) for system, entry in (complete if full else reduced) if system in systems]
-    return (
-        [entry for system, entry in jobs if system == LINUX],
-        [entry for system, entry in jobs if system != LINUX],
-    )
+        systems = systems.union(
+            *(systems_of(path, kind) for path in changed or () if path not in DEPENDENCY_FILES)
+        )
+    linux: list[Entry] = []
+    others: list[Entry] = []
+    for system, machine in (_ALL_MACHINES if full else _MACHINES)[kind]:
+        if system not in systems:
+            continue
+        entry = dict(machine)
+        if kind == QUALIFY:
+            entry["tests"] = "" if everything or system == LINUX else " ".join(SYSTEM_TESTS)
+        (linux if system == LINUX else others).append(entry)
+    return linux, others
+
+
+# ----------------------------------------------------------------- dependencies
+def shipped(pyproject: str, lock: str) -> object:
+    """What decides the installed product: the project definition without its
+    development tools, and the locked packages it needs, directly or not."""
+    project: dict[str, Any] = tomllib.loads(pyproject)
+    project.pop("dependency-groups", None)
+    tools = project.get("tool", {})
+    for tool in DEVELOPMENT_TOOLS:
+        tools.pop(tool, None)
+    locked = tomllib.loads(lock)
+    packages: dict[str, list[dict[str, Any]]] = {}
+    for package in locked.pop("package", []):
+        packages.setdefault(package["name"], []).append(package)
+    needed: set[str] = set()
+    todo = [project["project"]["name"]]
+    while todo:
+        name = todo.pop()
+        if name not in needed:
+            needed.add(name)
+            for package in packages.get(name, []):
+                todo += [dependency["name"] for dependency in package.get("dependencies", [])]
+    own = project["project"]["name"]
+    return project, locked, {name: packages.get(name) for name in needed - {own}}
+
+
+# -------------------------------------------------------------------------- git
+def _git(*args: str) -> bytes:
+    return subprocess.run(["git", *args], check=True, capture_output=True).stdout
 
 
 def changed_since(base: str) -> list[str] | None:
     """Files changed between `base` and HEAD; None if `base` is unusable."""
-    if not base:
-        return None
-    ancestor = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", base, "HEAD"], check=False, capture_output=True
-    )
-    if ancestor.returncode:
+    try:
+        if not base:
+            return None
+        _git("merge-base", "--is-ancestor", base, "HEAD")
+    except subprocess.CalledProcessError:
         return None
     # Without rename detection, a moved file counts for its old place too.
-    listing = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD"],
-        check=True, capture_output=True,
-    ).stdout
+    listing = _git("diff", "--name-only", "--no-renames", "-z", base, "HEAD")
     return [name.decode("utf-8", "surrogateescape") for name in listing.split(b"\0") if name]
+
+
+def dependencies_changed(base: str) -> bool:
+    before, after = (
+        shipped(*(_git("show", f"{commit}:{name}").decode() for name in ("pyproject.toml", "uv.lock")))
+        for commit in (base, "HEAD")
+    )
+    return before != after
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Choose the machines of a CI run.")
-    parser.add_argument("kind", choices=sorted(_PLANS))
+    parser.add_argument("kind", choices=(QUALIFY, PACKAGE))
     parser.add_argument("--base", default="", help="last proven commit, empty if unknown")
     parser.add_argument("--full", action="store_true")
     args = parser.parse_args()
-    linux, others = plan(args.kind, changed_since(args.base), full=args.full)
+    changed = changed_since(args.base)
+    new_dependencies = (
+        changed is not None
+        and not DEPENDENCY_FILES.isdisjoint(changed)
+        and dependencies_changed(args.base)
+    )
+    linux, others = plan(args.kind, changed, new_dependencies=new_dependencies, full=args.full)
     print(f"linux={json.dumps(linux)}")
     print(f"others={json.dumps(others)}")
     print(f"all={json.dumps(linux + others)}")

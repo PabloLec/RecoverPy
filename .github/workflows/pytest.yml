@@ -1,7 +1,7 @@
 name: Run tests
 
 # Cheapest first: static checks, then Linux, then the macOS and Windows machines
-# the change concerns (see scripts/qualification/ci_scope.py). Every Python
+# the change concerns (see scripts/qualification/ci_scope.py). Every test, Python
 # version and architecture: run it by hand, or push a commit whose message
 # contains "[full ci]". That full run is required before a merge or a release.
 

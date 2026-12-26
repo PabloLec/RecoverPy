@@ -556,11 +556,20 @@ implemented, and completely?"). Gaps found and closed:
 
 - One job per machine (`platform.yml`: tests, SDK layouts, native bench)
   instead of four; static checks, then Linux, then Windows and macOS.
-- `ci_scope.py` picks the systems from the files changed since the last
-  successful run: a Linux-only change uses no macOS or Windows machine,
-  shared or unknown files use all three. Documentation alone runs nothing.
-- Every Python version and both architectures: manual run, or `[full ci]` in
+- `ci_scope.py` chooses the machines from the architecture: the guard now
+  refuses code that depends on the system outside `platforms` and
+  `bootstrap`, so a change elsewhere is proven on Linux alone. An adapter
+  concerns its system, a shared one the systems whose adapters use it.
+  Windows and macOS repeat only the tests of what depends on the system. The
+  picker's shortcut folders moved to `platforms/places.py` for this.
+- Compared with the last successful run, so a failed or cancelled run leaves
+  nothing unproven. Unclassified files run everywhere. A change of what users
+  install runs every test on the three systems; one of development tools
+  runs on Linux only. Documentation alone runs nothing.
+- Every test, Python version and architecture: manual run, or `[full ci]` in
   the pushed commit message; required before a merge or a release.
+- Known limit: a difference of the interface between systems (Textual,
+  terminal, timing) after an interface change shows up at the full run only.
 - Mutation testing no longer runs on a push: weekly on `main`, or locally.
 
 ## Deviations from the reference (deliberate, with their reason)

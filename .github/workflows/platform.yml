@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       matrix:
-        description: JSON list of {os, python-version, native, performance}
+        description: JSON list of {os, python-version, native, performance, tests}
         required: true
         type: string
 
@@ -49,7 +49,10 @@ jobs:
         run: uv run --no-sync python -c "import platform, struct, sys; print(sys.version); print(platform.platform(), platform.machine(), struct.calcsize('P') * 8, 'bit')"
 
       - name: Run tests
-        run: uv run --no-sync pytest
+        shell: bash
+        env:
+          TESTS: ${{ matrix.tests }}  # space-separated; empty for all of them
+        run: uv run --no-sync pytest $TESTS
 
       # The native constants and layouts used by the Python adapters, asserted
       # against the real SDK headers at compile time (no disk access).
