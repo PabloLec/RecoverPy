@@ -16,9 +16,17 @@ def block(index, data, size=4):
     return SelectedBlock(1, "image-1-1", index, index * size, data)
 
 
-def test_text_export_is_the_historical_interpretation():
-    blocks = [block(1, b"b\xff\x00c"), block(0, b"a\xc3\xa9\x1b")]
-    assert render(blocks, ExportFormat.TEXT) == "aé\x1b\nb\x00c".encode()
+def test_text_export_reads_consecutive_blocks_as_one_text():
+    # "é" and the line "abé=1" are cut between the two blocks.
+    blocks = [block(1, b"\xa9=1\xff"), block(0, b"\nab\xc3"), block(3, b"\x1bc\x00d")]
+    assert render(blocks, ExportFormat.TEXT) == "\nabé=1\n\x1bc\x00d".encode()
+
+
+def test_text_export_leaves_out_the_zeros_after_the_end_of_a_file():
+    blocks = [block(0, b"text"), block(1, b"\n\0\0\0"), block(2, bytes(4)), block(4, bytes(4))]
+    assert render(blocks, ExportFormat.TEXT) == b"text\n"
+    with pytest.raises(ExportRefused):
+        render(blocks[2:], ExportFormat.TEXT)
 
 
 def test_binary_export_is_exact_and_needs_contiguity():

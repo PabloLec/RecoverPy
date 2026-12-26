@@ -52,7 +52,7 @@ class SelectionSummary:
 
 
 class ExportFormat(Enum):
-    TEXT = "text"  # historical interpretation: UTF-8 decode, invalid bytes dropped
+    TEXT = "text"  # what can be read, in UTF-8 (export/policy.py)
     BINARY = "binary"  # exact bytes of a contiguous selection
 
     @property
