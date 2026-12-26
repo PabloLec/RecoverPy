@@ -113,4 +113,5 @@ ResultScreen #textual-toastrack {
 
 #block-buttons-container #add-block-button {
     margin: 0 1;
+    min-width: 20;  /* its longest label, "− Remove block", on one line */
 }
