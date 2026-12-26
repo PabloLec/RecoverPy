@@ -26,6 +26,7 @@ from recoverpy.lib.application.models import (
     SourcePhase,
     Surroundings,
 )
+from recoverpy.lib.application.priority import InterfacePriority
 from recoverpy.lib.application.result_view import ResultView
 from recoverpy.lib.application.surroundings import BlockReader, find_surroundings
 from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
@@ -229,6 +230,7 @@ class Controller:
         self._run_ids = count(1)
         self._handoff: OpenHandoff[OpenedSource] | None = None
         self._source: OpenedSource | None = None
+        self.priority = InterfacePriority()
         self._run: ScanRun | None = None
         self._view: ResultView | None = None
         self._run_snapshot: RunSnapshot | None = None
@@ -505,6 +507,7 @@ class Controller:
             settings=self._settings,
             budget=self._budget,
             skip_unreadable=skip_unreadable,
+            give_way=self.priority.give_way,
             thread_factory=self._thread_factory,
         )
         self._run_snapshot = None

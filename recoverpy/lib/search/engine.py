@@ -69,6 +69,7 @@ class ScanRun:
         budget: RetentionBudget | None = None,
         skip_unreadable: bool = False,
         isolation: IsolationLimits | None = None,
+        give_way: Callable[[], None] = lambda: None,
         thread_factory: Callable[..., Thread] = Thread,
     ) -> None:
         if skip_unreadable and query.lines:
@@ -87,6 +88,7 @@ class ScanRun:
         self._terminal: tuple[ScanState, StorageError | None] | None = None
         self._coverage = Coverage() if skip_unreadable else None
         self._isolation = isolation
+        self._give_way = give_way
         self._thread = thread_factory(
             target=self._run, name=f"recoverpy-scan-{run_id}", daemon=False
         )
@@ -173,6 +175,7 @@ class ScanRun:
 
     def _checkpoint(self) -> None:
         """Blocking pause point, never called while holding a lease."""
+        self._give_way()
         with self._cv:
             if self._pause_requested and not self._stop:
                 self._paused = True

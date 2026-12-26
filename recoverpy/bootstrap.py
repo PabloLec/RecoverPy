@@ -7,6 +7,7 @@ builds the components and runs the Textual application.
 
 from __future__ import annotations
 
+import gc
 import sys
 from typing import TYPE_CHECKING
 
@@ -19,9 +20,10 @@ if TYPE_CHECKING:
     from recoverpy.lib.storage.contracts import StorageBackend
 
 TERMINAL_UNAVAILABLE_EXIT_CODE = 2
-# The search thread waits this long for the interface to give way after each read
-# (Python's default, 5 ms, is longer than the read itself on a fast disk).
-THREAD_SWITCH_SECONDS = 0.001
+# The search thread waits this long for the interface to give way. Longer than
+# Python's default, 5 ms: the images are drawn faster, and the search is as fast.
+THREAD_SWITCH_SECONDS = 0.01
+FULL_COLLECTION_EVERY = 100  # smaller ones; 10 by default
 
 
 def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
@@ -151,6 +153,10 @@ def launch(*, debug: bool, source: str | None = None) -> int:
         initial_image=source,
         places=lambda: places.existing(sys.platform),
     )
+    # A full garbage collection stops the animations for a tenth of a second: it
+    # leaves out what is loaded, which stays until the end, and is rarer.
+    gc.freeze()
+    gc.set_threshold(*gc.get_threshold()[:2], FULL_COLLECTION_EVERY)
     try:
         app.run()
     finally:
