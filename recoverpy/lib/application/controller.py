@@ -24,7 +24,9 @@ from recoverpy.lib.application.models import (
     Preview,
     SaveStart,
     SourcePhase,
+    Surroundings,
 )
+from recoverpy.lib.application.surroundings import BlockReader, find_surroundings
 from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
 from recoverpy.lib.export.contracts import no_guard
 from recoverpy.lib.export.models import (
@@ -72,11 +74,48 @@ class _PreviewRequest:
     form: TextForm
 
 
-def _read_preview(request: _PreviewRequest, stop: Event) -> Preview:
+@dataclass(frozen=True, slots=True)
+class _SurroundingsRequest:
+    source: OpenedSource
+    preview: Preview
+    max_blocks: int
+
+
+# Reads asked by the user: one worker, and only the latest request matters.
+_Request = _PreviewRequest | _SurroundingsRequest
+_Answer = Preview | Surroundings
+
+
+def _answer(request: _Request, stop: Event) -> _Answer:
     def cancel_check() -> None:
         if stop.is_set():
             raise ScanCancelled
 
+    if isinstance(request, _PreviewRequest):
+        return _read_preview(request, cancel_check)
+    return _read_surroundings(request, cancel_check)
+
+
+def _read_surroundings(
+    request: _SurroundingsRequest, cancel_check: Callable[[], None]
+) -> Surroundings:
+    source, preview = request.source, request.preview
+    size = source.info.display_block_size
+
+    def read(first: int, count: int) -> bytes:
+        cancel_check()
+        return source.read_at(first * size, count * size, cancel_check, role=ROLE_PREVIEW)
+
+    return find_surroundings(
+        BlockReader(read, size, source.info.block_count()),
+        preview.block_index,
+        preview.data,
+        preview.form,
+        request.max_blocks,
+    )
+
+
+def _read_preview(request: _PreviewRequest, cancel_check: Callable[[], None]) -> Preview:
     info = request.source.info
     offset = request.block_index * info.display_block_size
     data = request.source.read_at(
@@ -106,7 +145,7 @@ class _Closer:
         handoff: OpenHandoff[OpenedSource] | None,
         source: OpenedSource | None,
         run: ScanRun | None,
-        preview: LatestWorker[_PreviewRequest, Preview] | None,
+        preview: LatestWorker[_Request, _Answer] | None,
         thread_factory: Callable[..., Thread],
     ) -> None:
         self._handoff = handoff
@@ -191,10 +230,12 @@ class Controller:
         self._run: ScanRun | None = None
         self._run_snapshot: RunSnapshot | None = None
         self._text_form = UTF8
-        self._preview_worker: LatestWorker[_PreviewRequest, Preview] | None = None
+        self._preview_worker: LatestWorker[_Request, _Answer] | None = None
         self._nav_ticket: int | None = None
         self._preview: Preview | None = None
         self._preview_error: StorageError | None = None
+        self._around_ticket: int | None = None
+        self._surroundings: Surroundings | None = None
         self._closer: _Closer | None = None
         self._open_error: StorageError | None = None
         self._close_error: StorageError | None = None
@@ -506,38 +547,76 @@ class Controller:
     # -------------------------------------------------------------- navigation
     def request_preview(self, block_index: int, hit: Hit | None = None) -> int | None:
         """Ask for one block; only the latest request is served."""
-        source, worker = self._source, self._preview_worker
-        if self._phase is not SourcePhase.OPEN or source is None or worker is None:
-            return None
-        if source.health is not HealthState.VALID:
+        source, worker = self._readable_source(), self._preview_worker
+        if source is None or worker is None:
             return None
         if type(block_index) is not int or not 0 <= block_index < source.info.block_count():
             return None
-        if self._run is not None and self._run.pipe.stop_requested and self._run.thread_alive:
-            return None  # a stopped scan must really return before new reads
         anchor = self._run.query.matched(hit) if self._run is not None and hit is not None else None
         if hit is not None:
             self._text_form = self._text_form.aligned_to(hit.offset)
         ticket = worker.submit(_PreviewRequest(source, block_index, hit, anchor, self._text_form))
-        self._nav_ticket, self._preview, self._preview_error = ticket, None, None
+        self._clear_navigation()
+        self._nav_ticket = ticket
         return ticket
 
+    def _readable_source(self) -> OpenedSource | None:
+        """The source, if a block may be read from it now."""
+        source, run = self._source, self._run
+        if self._phase is not SourcePhase.OPEN or source is None:
+            return None
+        if source.health is not HealthState.VALID:
+            return None
+        if run is not None and run.pipe.stop_requested and run.thread_alive:
+            return None  # a stopped scan must really return before new reads
+        return source
+
+    def request_surroundings(self) -> bool:
+        """Look for the blocks of text around the one shown now."""
+        source, worker, preview = self._readable_source(), self._preview_worker, self._preview
+        if source is None or worker is None or preview is None:
+            return False
+        room = max(1, self.selection.room(source.info.display_block_size, preview.session_id))
+        self._surroundings = None
+        self._around_ticket = worker.submit(_SurroundingsRequest(source, preview, room))
+        return self._around_ticket is not None
+
     def add_preview_to_selection(self, *, replace: bool = False) -> AddResult:
+        preview = self._preview
+        if preview is None:
+            return AddResult.UNAVAILABLE
+        return self._select(preview.block_index, (preview.data,), replace=replace)
+
+    def add_surroundings_to_selection(self, *, replace: bool = False) -> AddResult:
+        """Select the blocks found around the one shown now: all, or none."""
+        around = self._surroundings
+        if around is None:
+            return AddResult.UNAVAILABLE
+        return self._select(around.first, around.blocks, replace=replace)
+
+    def _select(self, first: int, blocks: tuple[bytes, ...], *, replace: bool) -> AddResult:
+        """Add consecutive blocks read with, or around, the current preview."""
         preview, source = self._preview, self._source
         if preview is None or source is None or source.health is not HealthState.VALID:
             return AddResult.UNAVAILABLE
         if preview.session_id != source.info.session_id:
             return AddResult.UNAVAILABLE
-        block = SelectedBlock(
-            session_id=preview.session_id,
-            source_id=preview.source_id,
-            block_index=preview.block_index,
-            offset=preview.offset,
-            data=preview.data,
-            source_kind=source.info.kind,
-            form=preview.form,
+        size = source.info.display_block_size
+        return self.selection.add_all(
+            [
+                SelectedBlock(
+                    session_id=preview.session_id,
+                    source_id=preview.source_id,
+                    block_index=index,
+                    offset=index * size,
+                    data=data,
+                    source_kind=source.info.kind,
+                    form=preview.form,
+                )
+                for index, data in enumerate(blocks, first)
+            ],
+            replace=replace,
         )
-        return self.selection.add(block, replace=replace)
 
     def preview_is_selected(self) -> bool:
         """True when the block shown now is in the selection (same session)."""
@@ -551,7 +630,21 @@ class Controller:
         if self._save_job is not None or not self.preview_is_selected():
             return False
         preview = self._preview
-        return preview is not None and self.selection.remove(preview.block_index)
+        return preview is not None and self.selection.remove((preview.block_index,))
+
+    def surroundings_are_selected(self) -> bool:
+        """True when all the blocks found around the one shown now are selected."""
+        preview, around = self._preview, self._surroundings
+        if preview is None or around is None:
+            return False
+        return all(self.selection.contains(preview.session_id, i) for i in around.indexes)
+
+    def remove_surroundings_from_selection(self) -> bool:
+        """Drop these blocks from the selection; refused while saving."""
+        if self._save_job is not None or not self.surroundings_are_selected():
+            return False
+        around = self._surroundings
+        return around is not None and self.selection.remove(around.indexes)
 
     def discard_selection(self) -> bool:
         """Forget every selected block (the user confirmed); refused while saving."""
@@ -564,6 +657,8 @@ class Controller:
         self._nav_ticket = None
         self._preview = None
         self._preview_error = None
+        self._around_ticket = None
+        self._surroundings = None
 
     # -------------------------------------------------------------------- poll
     def poll(self) -> ControllerSnapshot:
@@ -597,6 +692,7 @@ class Controller:
             selection=self.selection.summary(),
             open_error=self._open_error,
             preview_error=self._preview_error,
+            surroundings=self._surroundings,
             close_error=self._close_error,
             discovery=self._discovery,
             discovering=self._discovery_worker is not None and self._discovery_worker.busy,
@@ -621,7 +717,7 @@ class Controller:
             self._phase = SourcePhase.OPEN
             try:
                 self._preview_worker = LatestWorker(
-                    _read_preview, name="recoverpy-preview", thread_factory=self._thread_factory
+                    _answer, name="recoverpy-preview", thread_factory=self._thread_factory
                 )
             except BaseException:
                 # The controller owns the session now: close it, never orphan it.
@@ -646,12 +742,14 @@ class Controller:
         if worker is None:
             return
         reply = worker.poll()
-        if reply is None or reply.ticket != self._nav_ticket:
+        if reply is None or reply.ticket not in (self._nav_ticket, self._around_ticket):
             return
         if reply.error is not None:
             self._preview_error = reply.error
-        elif reply.value is not None:
+        elif isinstance(reply.value, Preview):
             self._preview = replace(reply.value, ticket=reply.ticket)
+        else:
+            self._surroundings = reply.value
 
     # ------------------------------------------------------------------ status
     @property

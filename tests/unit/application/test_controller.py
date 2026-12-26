@@ -13,6 +13,7 @@ import pytest
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import SaveStart, SourcePhase
 from recoverpy.lib.export.models import AddResult, ExportFormat, SaveKind
+from recoverpy.lib.export.selection import Selection
 from recoverpy.lib.export.service import ExportService
 from recoverpy.lib.platforms.image import ImageBackend
 from recoverpy.lib.platforms.posix import PosixDestination
@@ -354,3 +355,61 @@ def test_a_utf16_search_finds_text_at_an_odd_offset_and_saves_it_as_text(setup, 
     # A normal (UTF-8) search does not see UTF-16 text.
     assert controller.start_search("passe")
     assert finished(controller).run.counters.admitted == 0
+
+
+def _around(controller, index):
+    controller.request_preview(index)
+    wait_until(lambda: controller.poll().preview is not None)
+    assert controller.request_surroundings()
+    wait_until(lambda: controller.poll().surroundings is not None)
+    return controller.poll().surroundings
+
+
+def test_a_whole_text_file_is_selected_then_unselected(setup):
+    make, _ = setup
+    text = b"".join(b"line %06d of the file\n" % n for n in range(1800))  # 80 blocks
+    data = bytes(512 * 5) + text + bytes(512 * 9)
+    controller, path = make(data)
+    opened(controller, path)
+    assert not controller.request_surroundings()  # no block is shown
+    assert controller.add_surroundings_to_selection() is AddResult.UNAVAILABLE
+    last = 5 + (len(text) - 1) // 512
+
+    assert _around(controller, 40).indexes == range(5, last + 1)
+    assert not controller.surroundings_are_selected()
+    assert controller.add_surroundings_to_selection() is AddResult.ADDED
+    assert controller.surroundings_are_selected() and controller.preview_is_selected()
+    blocks = controller.selection.blocks()
+    assert b"".join(block.data for block in blocks).rstrip(b"\0") == text
+    assert [block.offset for block in blocks] == [i * 512 for i in range(5, last + 1)]
+    assert controller.poll().selection.contiguous
+
+    assert controller.remove_surroundings_from_selection()
+    assert controller.poll().selection.count == 0
+    assert not controller.remove_surroundings_from_selection()
+
+
+def test_moving_to_another_block_forgets_the_file_being_looked_for(setup):
+    make, _ = setup
+    controller, path = make(b"some text\n" * 5000)
+    opened(controller, path)
+    controller.request_preview(3)
+    wait_until(lambda: controller.poll().preview is not None)
+    assert controller.request_surroundings()
+    controller.request_preview(9)
+    wait_until(lambda: (p := controller.poll().preview) is not None and p.block_index == 9)
+    assert controller.poll().surroundings is None
+    assert controller.add_surroundings_to_selection() is AddResult.UNAVAILABLE
+
+
+def test_a_file_larger_than_the_selection_is_cut_and_said(setup):
+    make, _ = setup
+    controller, path = make(b"some text\n" * 5000)
+    controller.selection = Selection(max_bytes=512 * 10)
+    opened(controller, path)
+    around = _around(controller, 40)
+    assert around.limited and len(around.blocks) == 10
+    assert controller.add_surroundings_to_selection() is AddResult.ADDED
+    again = _around(controller, 80)
+    assert again.limited and again.indexes == range(80, 81)
+    assert controller.add_surroundings_to_selection() is AddResult.OVER_BUDGET

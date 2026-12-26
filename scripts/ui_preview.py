@@ -81,7 +81,7 @@ async def render(out: Path, theme: str | None, size: tuple[int, int], folder: Pa
         await pilot.press("down", "enter")
         await pilot.pause(0.3)
         await shot("4-block")
-        await pilot.press("a")
+        await pilot.press("f")
         await shot("5-selected")
         await pilot.press("s")
         await shot("6-save")

@@ -70,6 +70,20 @@ class Preview:
 
 
 @dataclass(frozen=True, slots=True)
+class Surroundings:
+    """Consecutive blocks that seem to belong to the same file."""
+
+    first: int
+    blocks: tuple[bytes, ...]
+    limited: bool = False  # there was more, beyond the number of blocks asked
+    unreadable: bool = False  # a block that cannot be read ended the search
+
+    @property
+    def indexes(self) -> range:
+        return range(self.first, self.first + len(self.blocks))
+
+
+@dataclass(frozen=True, slots=True)
 class ControllerSnapshot:
     phase: SourcePhase
     generation: int
@@ -81,6 +95,8 @@ class ControllerSnapshot:
     selection: SelectionSummary
     open_error: StorageError | None = None
     preview_error: StorageError | None = None
+    # The blocks of text around the preview, once asked for and found.
+    surroundings: Surroundings | None = None
     close_error: StorageError | None = None
     discovery: DiscoveryReport | None = None
     discovering: bool = False

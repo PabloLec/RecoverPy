@@ -227,6 +227,34 @@ async def test_result_shows_offsets_and_a_block_can_be_removed(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_a_whole_file_is_selected_with_one_key_and_saved(tmp_path):
+    text = b"".join(b"setting_%03d = value\n" % n for n in range(90))  # 4 blocks
+    image = tmp_path / "disk.img"
+    image.write_bytes(bytes(BLOCK * 3) + text.ljust(BLOCK * 6, b"\0"))
+    out = tmp_path / "out"
+    out.mkdir()
+    app = make_app(image)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot, "setting_050")
+        result = await open_first_result(pilot)
+        await pilot.press("f")
+        await until(pilot, lambda: result.check_action("unselect_file", ()) is True)
+        assert result.check_action("select_file", ()) is False  # one action per key
+        assert result.query_one("#block-card", Card).note.startswith("4 selected")
+        await pilot.press("f")
+        await until(pilot, lambda: result._selected_count == 0)
+        await pilot.press("f")
+        await until(pilot, lambda: result._selected_count == 4)
+        await pilot.press("s")
+        await until(pilot, lambda: isinstance(app.screen, SaveScreen))
+        await choose_folder(pilot, out)
+        await pilot.press("s")
+        await until(pilot, lambda: app.screen.name == "save-modal")
+    (saved,) = out.iterdir()
+    assert saved.read_bytes() == text
+
+
+@pytest.mark.asyncio
 async def test_a_new_search_can_discard_the_unsaved_selection_after_confirming(tmp_path):
     app = make_app(make_image(tmp_path))
     async with app.run_test(size=(120, 40)) as pilot:

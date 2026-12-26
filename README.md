@@ -40,7 +40,7 @@ If the blocks are gone, recovery is impossible. If they are still there, Recover
 
 * Search a disk, a partition, a volume or a disk image file for a string (multi-line), written in UTF-8, UTF-16 (little or big endian, as on Windows), Windows-1252, or given as hexadecimal bytes, with or without regard to case.
 * Inspect the block where each match is found; move to the previous and next blocks.
-* Select blocks and save them as text or as the exact bytes, in a new file.
+* Select blocks one by one, or a whole text file at once, and save them as text or as the exact bytes, in a new file.
 
 RecoverPy does not interpret filesystem structures or restore file names. It does not decrypt, repair or write anything on the source.
 
@@ -64,7 +64,7 @@ recoverpy --debug                # print a redacted technical log on exit (never
 
 1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>). Loop devices, RAM disks and other technical devices are listed on demand (<kbd>Ctrl</kbd>+<kbd>T</kbd>).
 2. Enter a distinctive search string and press <kbd>Enter</kbd>.
-3. Open a result (<kbd>Enter</kbd>), move between blocks (<kbd>←</kbd> <kbd>→</kbd>) and select the useful ones (<kbd>A</kbd>).
+3. Open a result (<kbd>Enter</kbd>), then select its whole file (<kbd>F</kbd>), or move between blocks (<kbd>←</kbd> <kbd>→</kbd>) and select the useful ones (<kbd>A</kbd>).
 4. Save (<kbd>S</kbd>) into a folder **on another disk** than the source.
 
 Press <kbd>?</kbd> or <kbd>F1</kbd> anytime for all keyboard shortcuts. A unique identifier, a configuration key or a sentence fragment works better than common words.

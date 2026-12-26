@@ -44,8 +44,8 @@ def test_nul_only_block_is_a_valid_selection_and_order_is_by_offset():
     selection.add(block(7))
     assert not selection.summary().contiguous
     version = selection.summary().version
-    assert selection.remove(7) and selection.summary().version == version + 1
-    assert not selection.remove(7)
+    assert selection.remove((7,)) and selection.summary().version == version + 1
+    assert not selection.remove((7,))
 
 
 def test_same_source_of_another_session_is_never_mixed():
@@ -104,8 +104,8 @@ def test_version_moves_by_one_on_each_change_only():
         (lambda: selection.add(block(0, b"yyyy")), 0),  # conflict, nothing changes
         (lambda: selection.add(block(1, b"x" * 9)), 0),  # over budget
         (lambda: selection.add(block(0, b"yyyy"), replace=True), 1),
-        (lambda: selection.remove(0), 1),
-        (lambda: selection.remove(0), 0),
+        (lambda: selection.remove((0,)), 1),
+        (lambda: selection.remove((0,)), 0),
         (selection.clear, 0),  # already empty
         (lambda: selection.add(block(2)), 1),
         (selection.clear, 1),
@@ -113,3 +113,33 @@ def test_version_moves_by_one_on_each_change_only():
     for change, delta in changes:
         change()
         step(delta)
+
+
+def test_several_blocks_are_added_all_or_none():
+    selection = Selection(max_bytes=100, max_blocks=3)
+    assert selection.add_all([block(1), block(2)]) is AddResult.ADDED
+    assert selection.add_all([block(1), block(2)]) is AddResult.ALREADY_SELECTED
+    assert selection.add_all([]) is AddResult.ALREADY_SELECTED
+    for refused, reason in (
+        ([block(2), block(3), block(4)], AddResult.OVER_BUDGET),
+        ([block(3), block(2, b"y" * 4)], AddResult.CONFLICT),
+        ([block(3, session=2)], AddResult.OTHER_SOURCE),
+    ):
+        before = selection.summary()
+        assert selection.add_all(refused) is reason
+        assert selection.summary() == before
+    replaced = [block(2, b"y" * 9), block(3)]
+    assert selection.add_all(replaced, replace=True) is AddResult.ADDED
+    summary = selection.summary()
+    assert (summary.version, summary.count, summary.total_bytes) == (2, 3, 4 + 9 + 4)
+    assert selection.remove((3, 1, 8)) and not selection.remove((3, 1, 8))
+    assert [b.block_index for b in selection.blocks()] == [2]
+    assert selection.summary().total_bytes == 9
+
+
+def test_the_room_left_counts_bytes_blocks_and_the_session():
+    selection = Selection(max_bytes=40, max_blocks=5)
+    assert selection.room(4, 1) == 5 and selection.room(10, 1) == 4
+    selection.add_all([block(1), block(2)])
+    assert selection.room(4, 1) == 3 and selection.room(16, 1) == 2
+    assert selection.room(4, 2) == 5  # the blocks of another session leave first

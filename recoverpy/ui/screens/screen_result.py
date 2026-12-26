@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, ClassVar
 
 from rich.text import Text
@@ -10,7 +11,12 @@ from textual.binding import Binding, BindingType
 from textual.geometry import Offset
 from textual.widgets import Label, RichLog
 
-from recoverpy.lib.application.models import ControllerSnapshot, Preview, SourcePhase
+from recoverpy.lib.application.models import (
+    ControllerSnapshot,
+    Preview,
+    SourcePhase,
+    Surroundings,
+)
 from recoverpy.lib.export.models import AddResult
 from recoverpy.lib.search.models import Hit
 from recoverpy.lib.storage.models import HealthState
@@ -34,15 +40,17 @@ class ResultScreen(PageScreen[None]):
         Binding("right", "next", "Next", priority=True),
         Binding("a", "select_block", "Select"),
         Binding("a", "unselect_block", "Unselect"),
+        Binding("f", "select_file", "Select file"),
+        Binding("f", "unselect_file", "Unselect file"),
         Binding("s", "save", "Save"),
         Binding("b,escape", "go_back", "Back", key_display="b"),
     ]
     ACTIONS = (
         Action("go_back", "Back", "b", back=True),
-        Action("previous", "Previous", "←"),
-        Action("next", "Next", "→"),
         Action("select_block", "Select", "a"),
         Action("unselect_block", "Unselect", "a"),
+        Action("select_file", "Select file", "f"),
+        Action("unselect_file", "Unselect file", "f"),
         Action("save", "Save", "s", "primary"),
     )
 
@@ -54,6 +62,7 @@ class ResultScreen(PageScreen[None]):
         self._preview: Preview | None = None
         self._ticket: int | None = None
         self._shown_index: int | None = None
+        self._finding_file = False
         self._selected_count = 0
         self._offset = ""
 
@@ -77,6 +86,7 @@ class ResultScreen(PageScreen[None]):
         hit = self._hit if self._hit and self._hit.block_index == block_index else None
         self._block_index = block_index
         self._preview = None
+        self._finding_file = False
         self._ticket = self._app.controller.request_preview(block_index, hit)
         self._card.title = f"Block {block_index}"
         self._card.note = ""
@@ -96,6 +106,9 @@ class ResultScreen(PageScreen[None]):
         preview = snapshot.preview
         if preview is not None and preview.ticket == self._ticket and self._preview is not preview:
             self._show_preview(preview)
+        if self._finding_file and snapshot.surroundings is not None:
+            self._finding_file = False
+            self._select_found_file(snapshot.surroundings)
         self._refresh_actions()
 
     def _show_preview(self, preview: Preview) -> None:
@@ -124,6 +137,7 @@ class ResultScreen(PageScreen[None]):
     def _show_error(self, message: str) -> None:
         self._ticket = None
         self._preview = None
+        self._finding_file = False
         self._content.clear()
         self._content.write(message)
         self._card.add_class("-error")
@@ -148,6 +162,8 @@ class ResultScreen(PageScreen[None]):
             self._block_count,
             self._preview is None,
             selected,
+            self._app.controller.surroundings_are_selected(),
+            self._finding_file,
             self._selected_count > 0,
         )
 
@@ -159,42 +175,65 @@ class ResultScreen(PageScreen[None]):
         self._navigate(self._block_index + 1)
 
     def action_unselect_block(self) -> None:
-        if not self._app.controller.remove_preview_from_selection():
+        self._unselect(self._app.controller.remove_preview_from_selection)
+
+    def action_unselect_file(self) -> None:
+        self._unselect(self._app.controller.remove_surroundings_from_selection)
+
+    def _unselect(self, remove: Callable[[], bool]) -> None:
+        if not remove():
             self.notify("The selection cannot change while saving.", severity="warning")
         self._refresh_actions()
 
     def action_select_block(self) -> None:
-        result = self._app.controller.add_preview_to_selection()
+        self._select(self._app.controller.add_preview_to_selection)
+
+    def action_select_file(self) -> None:
+        """Select the blocks of text around this one, once they are found."""
+        self._finding_file = self._app.controller.request_surroundings()
+        self._refresh_actions()
+
+    def _select_found_file(self, found: Surroundings) -> None:
+        controller = self._app.controller
+        self._select(controller.add_surroundings_to_selection)
+        if not controller.surroundings_are_selected():
+            return
+        if found.limited:
+            self.notify("The file goes on: the selection is full.", severity="warning")
+        elif found.unreadable:
+            self.notify("The file may go on after an unreadable block.", severity="warning")
+
+    def _select(self, add: Callable[..., AddResult]) -> None:
+        result = add()
         if result is AddResult.CONFLICT:
-            self._confirm_replace()
+            self._confirm_replace(add)
         elif result is AddResult.OTHER_SOURCE:
-            self._confirm_new_selection()
+            self._confirm_new_selection(add)
         elif result not in (AddResult.ADDED, AddResult.ALREADY_SELECTED):
             self.notify(result.value.capitalize() + ".", severity="warning")
         self._refresh_actions()
 
-    def _confirm_replace(self) -> None:
+    def _confirm_replace(self, add: Callable[..., AddResult]) -> None:
         def answered(confirmed: bool | None) -> None:
             if confirmed:
-                self._app.controller.add_preview_to_selection(replace=True)
+                add(replace=True)
                 self._refresh_actions()
 
         self.app.push_screen(
             ConfirmModal(
-                "Replace the selected block?",
-                "This block was selected with other bytes than those shown now.",
+                "Replace what is selected?",
+                "It was selected with other bytes than those read now.",
                 "Replace",
             ),
             answered,
         )
 
-    def _confirm_new_selection(self) -> None:
+    def _confirm_new_selection(self, add: Callable[..., AddResult]) -> None:
         count = self._app.controller.selection.summary().count
 
         def answered(confirmed: bool | None) -> None:
-            controller = self._app.controller
-            if confirmed and controller.discard_selection():
-                controller.add_preview_to_selection()
+            if confirmed and self._app.controller.discard_selection():
+                add()
                 self._refresh_actions()
 
         self.app.push_screen(
@@ -227,4 +266,10 @@ class ResultScreen(PageScreen[None]):
             enabled = self._preview is not None
         elif action == "unselect_block":
             return self._is_selected()
+        elif action == "select_file":
+            if self._app.controller.surroundings_are_selected():
+                return False
+            enabled = self._preview is not None and not self._finding_file
+        elif action == "unselect_file":
+            return self._app.controller.surroundings_are_selected()
         return enabled or None

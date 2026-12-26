@@ -30,6 +30,10 @@ README for what is qualified.
   hexadecimal bytes. Results, blocks and text exports are read with the
   encoding of the search; UTF-16 is decoded on the parity of the match.
 - Case can be ignored, accents and other alphabets included.
+- A whole text file is selected with one key, from any of its blocks: the
+  text is followed in both directions until an empty block, binary data or
+  the end of a file. It is a proposal: files that touch look like one, and
+  a fragmented file is found piece by piece.
 - Pause, resume and stop a scan; results are paged and kept in a bounded
   memory budget.
 - After a read error, the search can be run again skipping the unreadable
@@ -41,6 +45,9 @@ README for what is qualified.
 
 ### Fixed
 
+- Text exports broke the line, and could lose the letter, that was cut
+  between two consecutive blocks. Those are now read as one text, without
+  the zeros that fill the end of the last one.
 - A save could overwrite a previous export of the same second, including
   with an empty selection. Saves now create a new file exclusively, never
   replace one, and an empty selection cannot be saved.

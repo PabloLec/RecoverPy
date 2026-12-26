@@ -8,6 +8,7 @@ replacement. The selection survives a source invalidation or a result purge.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from itertools import pairwise
 
 from recoverpy.lib.export.models import (
@@ -30,34 +31,55 @@ class Selection:
         self._blocks: dict[int, SelectedBlock] = {}
         self._bytes = 0
         self._version = 0
+        self._summary: SelectionSummary | None = None
 
     def add(self, block: SelectedBlock, *, replace: bool = False) -> AddResult:
-        if self._blocks:
+        return self.add_all((block,), replace=replace)
+
+    def add_all(self, blocks: Sequence[SelectedBlock], *, replace: bool = False) -> AddResult:
+        """Add different blocks of one source: all of them, or none."""
+        if self._blocks and blocks:
             first = next(iter(self._blocks.values()))
-            if (first.session_id, first.source_id) != (block.session_id, block.source_id):
+            if (first.session_id, first.source_id) != (blocks[0].session_id, blocks[0].source_id):
                 return AddResult.OTHER_SOURCE
-        current = self._blocks.get(block.block_index)
-        if current is not None:
-            if current.data == block.data and current.offset == block.offset:
-                return AddResult.ALREADY_SELECTED
-            if not replace:
+        added: dict[int, SelectedBlock] = {}
+        size, count = self._bytes, len(self._blocks)
+        for block in blocks:
+            current = self._blocks.get(block.block_index)
+            if current is None:
+                count += 1
+            elif current.data == block.data and current.offset == block.offset:
+                continue
+            elif not replace:
                 return AddResult.CONFLICT
-        freed = len(current.data) if current is not None else 0
-        count = len(self._blocks) + (0 if current is not None else 1)
-        if self._bytes - freed + len(block.data) > self._max_bytes or count > self._max_blocks:
+            else:
+                size -= len(current.data)
+            size += len(block.data)
+            added[block.block_index] = block
+        if not added:
+            return AddResult.ALREADY_SELECTED
+        if size > self._max_bytes or count > self._max_blocks:
             return AddResult.OVER_BUDGET
-        self._blocks[block.block_index] = block
-        self._bytes += len(block.data) - freed
+        self._blocks.update(added)
+        self._bytes = size
         self._version += 1
         return AddResult.ADDED
 
-    def remove(self, block_index: int) -> bool:
-        block = self._blocks.pop(block_index, None)
-        if block is None:
-            return False
-        self._bytes -= len(block.data)
-        self._version += 1
-        return True
+    def room(self, block_size: int, session_id: int) -> int:
+        """How many more blocks of this size and session can be selected; those
+        of another session have to leave first."""
+        used, count = self._bytes, len(self._blocks)
+        if count and next(iter(self._blocks.values())).session_id != session_id:
+            used = count = 0
+        return min((self._max_bytes - used) // block_size, self._max_blocks - count)
+
+    def remove(self, block_indexes: Iterable[int]) -> bool:
+        """True if at least one of these blocks was selected."""
+        removed = [self._blocks.pop(i) for i in block_indexes if i in self._blocks]
+        if removed:
+            self._bytes -= sum(len(block.data) for block in removed)
+            self._version += 1
+        return bool(removed)
 
     def clear(self) -> None:
         if self._blocks:
@@ -75,6 +97,12 @@ class Selection:
         return tuple(self._blocks[i] for i in sorted(self._blocks))
 
     def summary(self) -> SelectionSummary:
+        """Asked many times a second: computed again only after a change."""
+        if self._summary is None or self._summary.version != self._version:
+            self._summary = self._summarize()
+        return self._summary
+
+    def _summarize(self) -> SelectionSummary:
         blocks = self.blocks()
         contiguous = all(a.end == b.offset for a, b in pairwise(blocks))
         return SelectionSummary(
