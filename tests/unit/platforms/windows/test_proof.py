@@ -124,3 +124,57 @@ def test_destination_refusal_and_unpinnable_directory(api, tmp_path):
     report = WindowsDestination(api=api).write_new(str(tmp_path / "missing"), NAME, b"x", never)
     assert not report.created and report.error.kind is ErrorKind.OUTPUT_ERROR
     assert not api.handles
+
+
+VHD = "bbbbbbbb-1111-2222-3333-444444444444"
+DISK3 = identity_of(LAYER_DISK, (Extent(3, 0, 2 * MIB),))
+
+
+def _mount_vhd(api, hosts, *, number=3, bus=15, guid=VHD):
+    """A mounted virtual disk whose file is on the volumes `hosts`."""
+    api.disks[number] = FakeDisk(number, bytearray(2 * MIB), bus=bus, hosts=hosts)
+    api.volumes[guid] = FakeVolume(guid, [(number, 0, 2 * MIB)])
+    api.directories[f"V{number}:\\out"] = guid
+
+
+@pytest.mark.parametrize("bus", [14, 15])
+def test_virtual_disk_shares_the_disk_of_its_file(api, bus):
+    _mount_vhd(api, [SYSTEM], bus=bus)
+    assert _prove(api, DISK3, "C:\\out").relation is Relation.SHARED  # next to its file
+    assert _prove(api, DISK0, "V3:\\out").relation is Relation.SHARED  # into it
+    assert not api.handles
+
+
+def test_virtual_disk_inside_a_virtual_disk_is_followed(api):
+    _mount_vhd(api, [SYSTEM])
+    _mount_vhd(api, [VHD], number=4, guid="cccccccc-1111-2222-3333-444444444444")
+    assert _prove(api, DISK0, "V4:\\out").relation is Relation.SHARED
+
+
+@pytest.mark.parametrize(
+    ("hosts", "reason"),
+    [
+        ([USB], None),  # stored elsewhere: still no proof that it is all of it
+        ([], None),
+        (None, "virtual_disk_host_unavailable"),
+        (["dddddddd-1111-2222-3333-444444444444"], "virtual_disk_host_unverified"),
+        ([VHD], None),  # hosted by itself: nonsense, never a proof
+    ],
+)
+def test_virtual_disk_is_never_proven_distinct(api, hosts, reason):
+    _mount_vhd(api, hosts)
+    proof = _prove(api, DISK0, "V3:\\out")
+    assert proof.relation is Relation.UNKNOWN
+    assert "bus_file-backed_virtual" in proof.reasons
+    assert reason is None or reason in proof.reasons
+
+
+def test_one_verified_host_is_enough_to_refuse(api):
+    _mount_vhd(api, ["dddddddd-1111-2222-3333-444444444444", SYSTEM])
+    assert _prove(api, DISK0, "V3:\\out").relation is Relation.SHARED
+
+
+def test_hosting_chain_beyond_the_disk_budget_is_unknown(api, monkeypatch):
+    _mount_vhd(api, [SYSTEM])
+    monkeypatch.setattr("recoverpy.lib.platforms.windows.proof.MAX_DISKS", 2)
+    assert _prove(api, VOLUME_USB, "V3:\\out").relation is Relation.UNKNOWN

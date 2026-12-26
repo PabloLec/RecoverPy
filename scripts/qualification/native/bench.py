@@ -543,18 +543,50 @@ def logical_sector(disk: DiskToAttach) -> int:
     return disk.linux_sector if sys.platform.startswith("linux") else 512
 
 
+def check_virtual_disk_host(disk_name: str, image: Path) -> str:
+    """The product finds the volume holding the VHD attached as `disk_name`,
+    compared with the volume of the file itself, read from its own handle."""
+    if sys.platform != "win32":
+        return "not applicable: Windows virtual disks only"
+    from recoverpy.lib.platforms.windows import dependency, inventory
+    from recoverpy.lib.platforms.windows.api import (
+        FILE_READ_ATTRIBUTES,
+        SHARE_ALL,
+        NativeError,
+    )
+    from recoverpy.lib.platforms.windows.proof import volume_of
+    from recoverpy.lib.platforms.windows.win32 import Win32
+
+    api = Win32()
+    number = int(disk_name.removeprefix("PhysicalDrive"))
+    file = api.open(str(image), FILE_READ_ATTRIBUTES, SHARE_ALL)
+    try:
+        expected = volume_of(api, file)
+    finally:
+        api.close(file)
+    with inventory.handle(api, inventory.physical_drive(number)) as opened:
+        try:
+            found = dependency.host_volumes(api, opened, number)
+        except NativeError as error:
+            return f"NOT RUN: {error}"
+    require(found == (expected,), f"{len(found)} host volumes, not the one of the file")
+    return "found"
+
+
 def qualify_attached_fixture(work: Path) -> dict[str, object]:
     """The GPT fixture: whole disk and partition as the administrator, then
     what an ordinary account may do."""
     disk, fixture, digests = create_fixture(work)
     with attached(disk) as disk_name:
         target = AttachedFixture(fixture, disk_name, second_partition(disk_name))
+        virtual_disk_host = check_virtual_disk_host(disk_name, disk.vhd)
         administrator = qualify_device(sys.platform, target, work)
         ordinary = as_ordinary_user(disk_name)
     require(ordinary.get("status") == "PASS", f"ordinary user: {ordinary.get('error')}")
     require(unchanged(digests), "a fixture file changed")
     return {
         "disk": disk_name,
+        "virtual_disk_host": virtual_disk_host,
         "administrator": administrator,
         "ordinary_user": ordinary,
         "detached": True,

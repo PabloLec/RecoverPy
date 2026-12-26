@@ -32,6 +32,7 @@ class FakeDisk:
     product: str = "FAKE DISK"
     partitions: list[tuple[int, int]] = field(default_factory=list)  # (start, end)
     reported: int | None = None  # number the handle answers, if renumbered
+    hosts: list[str] | None = None  # volumes holding its file; None: query refused
 
     @property
     def interface(self) -> str:
@@ -92,6 +93,17 @@ def layout(disk: FakeDisk) -> bytes:
         out[position + 48 : position + 64] = UUID(int=disk.number * 100 + index + 1).bytes_le
         name = wide(f"part{index + 1}")
         out[position + 72 : position + 72 + len(name)] = name
+    return bytes(out)
+
+
+def dependency(rows: list[tuple[str | None, str | None]], base: int) -> bytes:
+    """STORAGE_DEPENDENCY_INFO version 2 located at address `base`."""
+    out = bytearray(pack("<II", 2, len(rows)) + bytes(64 * len(rows)))
+    for index, strings in enumerate(rows):
+        for column, text in enumerate((*strings, None, "\\secret\\path.vhd")):
+            if text is not None:
+                pack_into("<Q", out, 8 + 64 * index + 32 + 8 * column, base + len(out))
+                out += wide(text + "\0")
     return bytes(out)
 
 
@@ -288,3 +300,14 @@ class FakeApi:
 
     def file_id(self, handle):
         return bytes(24)
+
+    def storage_dependency(self, handle, capacity):
+        target = self._get(handle).target
+        if not isinstance(target, FakeDisk) or target.hosts is None:
+            raise NativeError(5, "GetStorageDependencyInformation")
+        base = 1 << 36
+        device = f"\\\\.\\PHYSICALDRIVE{target.number}"
+        reply = dependency([(device, f"\\\\?\\Volume{{{guid}}}\\") for guid in target.hosts], base)
+        if len(reply) > capacity:
+            raise NativeError(122, "GetStorageDependencyInformation")
+        return reply, base

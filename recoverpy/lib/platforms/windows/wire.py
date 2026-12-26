@@ -52,6 +52,7 @@ BUS_NAMES = {
 # Buses whose disk is a plausible physical endpoint as the OS sees it. A
 # controller may still hide an aggregate: this is a hint, not a proof (§15.4).
 DIRECT_BUSES = frozenset({1, 2, 3, 4, 7, 10, 11, 12, 13, 17})
+VIRTUAL_BUSES = frozenset({14, 15})  # a disk whose bytes may be a file
 
 
 class Malformed(ValueError):

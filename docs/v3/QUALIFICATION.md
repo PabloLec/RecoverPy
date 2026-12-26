@@ -92,6 +92,8 @@ a runner is ever opened.
 7. **Btrfs, Linux only** (§15.3): one filesystem on two fresh loop devices,
    destination in a subvolume. Both members are found, and each of them as
    the source makes the destination refused.
+8. **Virtual disk host, Windows only** (§19.5, not run yet): the volume found
+   for the attached fixture VHD is the one holding its file.
 
 The ABI job compiles `abi_check.c` against the real SDK headers on each
 runner, for the native architecture and the other one (macOS arm64 and

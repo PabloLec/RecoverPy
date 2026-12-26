@@ -538,6 +538,20 @@ implemented, and completely?"). Gaps found and closed:
   refused request, count mismatch); native bench on two loop devices with a
   subvolume; request code and structure size checked against the SDK.
 
+### Windows virtual disks (reference §19.5, P1) — DONE_LOCAL, native proof not run yet
+
+- A mounted VHD, VHDX or ISO is followed to the disks of the volume holding
+  its file (`GetStorageDependencyInformation`, query-only handle): saving next
+  to the file of the source, or into a virtual disk stored on the source, is
+  refused instead of asking for a confirmation. Nested virtual disks are
+  followed too.
+- Only positive: a virtual disk is never proven distinct, whatever the answer.
+- `platforms/windows/dependency.py`: an address of the reply is only followed
+  inside the reply, after the rows; bounded; file paths are not read.
+- Proof: synthetic replies (addresses, counts, versions, budgets, 5 000 damaged
+  replies) and disk graphs. To be run on Windows: SDK layout checks, and the
+  bench comparing the host found with the volume of the fixture file.
+
 ### Cheaper CI — DONE_LOCAL (new workflows not run yet)
 
 - One job per machine (`platform.yml`: tests, SDK layouts, native bench)

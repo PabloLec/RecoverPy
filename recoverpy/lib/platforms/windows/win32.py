@@ -20,6 +20,9 @@ from typing import Any, cast
 
 from recoverpy.lib.platforms.windows.api import (
     CONTROL_CODES,
+    STORAGE_DEPENDENCY_DISK_HANDLE,
+    STORAGE_DEPENDENCY_HOST_VOLUMES,
+    STORAGE_DEPENDENCY_VERSION,
     ConfigError,
     NativeError,
 )
@@ -31,6 +34,8 @@ I64 = C.c_int64
 INVALID_HANDLE_VALUE = C.c_void_p(-1).value
 OPEN_EXISTING = 3
 SEM_FAILCRITICALERRORS = 0x0001
+LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x0800
+ERROR_MOD_NOT_FOUND = 126
 FILE_ID_INFO_CLASS = 18
 GUID_DEVINTERFACE_DISK = uuid.UUID("53f56307-b6bf-11d0-94f2-00a0c91efb8b")
 MAX_CAPACITY = 1 << 24
@@ -227,3 +232,27 @@ class Win32:
         if not self._by_handle(handle, FILE_ID_INFO_CLASS, buffer, 24):
             raise self._fail("GetFileInformationByHandleEx")
         return buffer.raw
+
+    def storage_dependency(self, handle: int, capacity: int) -> tuple[bytes, int]:
+        """STORAGE_DEPENDENCY_INFO of the disk `handle`, and the address it
+        was at: its strings are absolute addresses inside the reply."""
+        if not 8 <= capacity <= MAX_CAPACITY:
+            raise ValueError("dependency capacity")
+        # Loaded on demand: the only DLL that an edition of Windows may lack.
+        loader: Any = getattr(C, "WinDLL")  # noqa: B009 - absent from POSIX stubs
+        try:
+            library = loader("virtdisk.dll", winmode=LOAD_LIBRARY_SEARCH_SYSTEM32)
+        except OSError:
+            raise NativeError(ERROR_MOD_NOT_FOUND, "virtdisk.dll") from None
+        information = _bind(library, "GetStorageDependencyInformation", D, P, D, D, P, C.POINTER(D))
+        buffer = (C.c_uint64 * ((capacity + 7) // 8))()  # aligned
+        D.from_buffer(buffer).value = STORAGE_DEPENDENCY_VERSION
+        used = D(0)
+        flags = STORAGE_DEPENDENCY_HOST_VOLUMES | STORAGE_DEPENDENCY_DISK_HANDLE
+        # The status is the return value itself, not the last error.
+        status = information(handle, flags, capacity, buffer, C.byref(used))
+        if status != 0:
+            raise NativeError(status, "GetStorageDependencyInformation")
+        if used.value > capacity:
+            raise NativeError(0, "GetStorageDependencyInformation count")
+        return _bytes(buffer)[: used.value], C.addressof(buffer)

@@ -21,7 +21,9 @@ README for what is qualified.
   disk are proven distinct, as FAT and exFAT are, including on LVM and
   dm-crypt (LUKS) volumes; an LVM volume with a classic snapshot is not.
   Btrfs is checked on all its devices: refused when one is on the source
-  disk, proven distinct when all are on other disks.
+  disk, proven distinct when all are on other disks. On Windows, a mounted
+  virtual disk (VHD, VHDX, ISO) is refused when its file is on the same disk
+  as the source, or the reverse.
 - `--source IMAGE` pre-fills a disk image; `--version`.
 - Multi-line search queries (pasted text keeps its lines).
 - Search encodings: UTF-8 (default), UTF-16 LE/BE, Windows-1252, or

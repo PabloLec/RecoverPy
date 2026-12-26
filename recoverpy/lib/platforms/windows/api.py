@@ -41,6 +41,13 @@ CONTROL_CODES = frozenset(
     }
 )
 
+# GetStorageDependencyInformation (virtdisk.h): HOST_VOLUMES asks where the
+# object is stored, DISK_HANDLE says the handle is a disk.
+STORAGE_DEPENDENCY_HOST_VOLUMES = 1
+STORAGE_DEPENDENCY_DISK_HANDLE = 2
+STORAGE_DEPENDENCY_VERSION = 2
+STORAGE_DEPENDENCY_ROW = 64
+
 # STORAGE_PROPERTY_QUERY (PropertyId, QueryType, AdditionalParameters[1]) = 12 bytes.
 QUERY_DEVICE = (0).to_bytes(4, "little") + bytes(8)
 QUERY_ALIGNMENT = (6).to_bytes(4, "little") + bytes(8)
@@ -100,3 +107,5 @@ class Api(Protocol):
     def final_path(self, handle: int, capacity: int, flags: int) -> tuple[bytes, int]: ...
 
     def file_id(self, handle: int) -> bytes: ...
+
+    def storage_dependency(self, handle: int, capacity: int) -> tuple[bytes, int]: ...
