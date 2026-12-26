@@ -34,54 +34,52 @@ Type "recoverpy --source usb-stick.img" Sleep 500ms Enter
 
 # 2. Search a few words that it contained.
 Wait+Screen /usb-stick.img/
-Wait+Screen /Start search/
 Sleep 1200ms
 Type "the night we met"
 Sleep 800ms
-Ctrl+S
+Enter
 Wait+Screen@30s /Completed/
 Sleep 1500ms
 
 # 3. Look at the result that is the speech, not its draft.
 Down
 Sleep 900ms
-Type "o"
-Wait+Screen /Block content/
-Sleep 1500ms
+Enter
+Wait+Screen /WEDDING SPEECH/
+Sleep 1800ms
 
-# 4. Keep it: this block and the next ones.
+# 4. Keep it: this block and the next one.
 Type "a"
-Wait+Screen /1 block selected/
+Wait+Screen /1 selected/
 Sleep 700ms
 Right
-Sleep 700ms
+Wait+Screen /raise your glasses/
+Sleep 900ms
 Type "a"
-Wait+Screen /2 blocks selected/
+Wait+Screen /2 selected/
 Sleep 900ms
 
 # 5. Save the exact bytes in another folder.
 Type "s"
-Wait+Screen /Save recovered data/
-Sleep 900ms
-Type "e"
-Wait+Screen /Choose destination folder/
-Wait+Screen /recovered/
+Wait+Screen /2 blocks/
+Sleep 700ms
+Enter
+Wait+Screen /Use this folder/
+Wait+Screen /▸ recovered/
 Sleep 600ms
 Down
 Sleep 400ms
 Enter
-Wait+Screen /Selected folder: .*recovered/
+Wait+Screen /│ .*sam\/recovered/
 Sleep 700ms
-Tab 2
+Shift+Tab
 Enter
-Wait+Screen /blocks selected/
+Wait+Screen /Exact bytes/
 Sleep 500ms
 Shift+Tab
-Shift+Tab
-Down
+Right
 Sleep 300ms
 Space
-Wait+Screen /Binary: the exact/
 Sleep 700ms
 Type "s"
 Wait+Screen /Saved/

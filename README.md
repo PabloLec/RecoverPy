@@ -63,8 +63,8 @@ recoverpy --debug                # print a redacted technical log on exit (never
 ```
 
 1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>). Loop devices, RAM disks and other technical devices are listed on demand (<kbd>Ctrl</kbd>+<kbd>T</kbd>).
-2. Enter a distinctive search string and start the scan (<kbd>Ctrl</kbd>+<kbd>S</kbd>).
-3. Open a result (<kbd>O</kbd>), move between blocks (<kbd>←</kbd> <kbd>→</kbd>) and add useful ones (<kbd>A</kbd>).
+2. Enter a distinctive search string and press <kbd>Enter</kbd>.
+3. Open a result (<kbd>Enter</kbd>), move between blocks (<kbd>←</kbd> <kbd>→</kbd>) and select the useful ones (<kbd>A</kbd>).
 4. Save (<kbd>S</kbd>) into a folder **on another disk** than the source.
 
 Press <kbd>?</kbd> or <kbd>F1</kbd> anytime for all keyboard shortcuts. A unique identifier, a configuration key or a sentence fragment works better than common words.
