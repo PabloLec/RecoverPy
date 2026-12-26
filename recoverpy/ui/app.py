@@ -9,6 +9,7 @@ controller to shut down and exits only once every owned worker returned.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from typing import Any, ClassVar
 
 from textual.app import App, ComposeResult
@@ -65,6 +66,7 @@ class RecoverpyApp(App[None]):
         *args: Any,
         advice: EnvironmentAdvice | None = None,
         initial_image: str | None = None,
+        places: Callable[[], list[str]] = list,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -72,6 +74,7 @@ class RecoverpyApp(App[None]):
             self.register_theme(theme)
         self.theme = DEFAULT_THEME
         self.controller = controller
+        self.places = places
         self._advice = advice
         self._initial_image = initial_image
         self._quitting = False

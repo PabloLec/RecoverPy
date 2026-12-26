@@ -9,6 +9,8 @@ it, and reports with file and line:
   platform adapter groups that `ADAPTER_DEPENDENCIES` does not list;
 - a native library outside its adapter, a UI library outside presentation;
 - command execution, dynamic imports and direct I/O outside their zones;
+- code that depends on the operating system outside `platforms` and the
+  composition root (`ci_scope.py` relies on it to choose the CI machines);
 - legacy v2 modules, wildcard or missing local imports, import cycles.
 
 It is a tripwire, not a security sandbox nor a semantic call graph.
@@ -59,7 +61,7 @@ ALLOWED: dict[str, tuple[frozenset[str], tuple[str, ...]]] = {
 # Platform adapter groups (recoverpy.lib.platforms.<group>) and what each
 # may use of the others.
 OS_GROUPS = frozenset({"linux", "windows", "darwin"})
-SHARED_ADAPTERS = frozenset({"image", "regular", "terminal"})
+SHARED_ADAPTERS = frozenset({"image", "places", "regular", "terminal"})
 ADAPTER_DEPENDENCIES: dict[str, frozenset[str]] = {
     "linux": SHARED_ADAPTERS | {"posix"},
     "darwin": SHARED_ADAPTERS | {"posix"},
@@ -93,6 +95,10 @@ DIRECT_IO = frozenset({
     "pathlib.Path.open", "pathlib.Path.read_bytes", "pathlib.Path.write_bytes",
     "pathlib.Path.stat", "pathlib.Path.lstat",
 })
+# Zones that may ask which system runs, and how the others could.
+SYSTEM_ZONES = frozenset({"platforms", "bootstrap"})
+SYSTEM_NAMES = frozenset({"sys.platform", "os.name"})
+SYSTEM_MODULES = frozenset({"os", "sys"})  # getattr(os, "listdrives", None)
 LEGACY = (
     "recoverpy.models", "recoverpy.lib.env_check", "recoverpy.lib.saver",
     "recoverpy.lib.storage.backends", "recoverpy.lib.storage.block_device_inventory",
@@ -118,6 +124,23 @@ def platform_group(module: str) -> str:
     """`linux` for `recoverpy.lib.platforms.linux.device`, '' for the package."""
     prefix = f"{LIB}.platforms."
     return module[len(prefix):].partition(".")[0] if module.startswith(prefix) else ""
+
+
+def systems_using(module: str) -> frozenset[str]:
+    """The systems on which `module` can behave differently: none for code
+    that does not depend on the system, all of them if it is not classified."""
+    where = zone(module)
+    group = platform_group(module)
+    if where == "unknown" or group not in KNOWN_GROUPS:
+        return OS_GROUPS
+    if where not in SYSTEM_ZONES:
+        return frozenset()
+    if where == "bootstrap" or group in SHARED_ADAPTERS | {""}:
+        return OS_GROUPS
+    return frozenset(
+        system for system in OS_GROUPS
+        if group == system or group in ADAPTER_DEPENDENCIES[system]
+    )
 
 
 def adapter_part(module: str, group: str) -> str:
@@ -197,6 +220,10 @@ class ModuleInspector:
         for node in ast.walk(tree):  # once every alias is known
             if isinstance(node, ast.Call):
                 self.check_call(node)
+            elif isinstance(node, (ast.Name, ast.Attribute)) and self.zone not in SYSTEM_ZONES:
+                name = self.resolve(node)
+                if name in SYSTEM_NAMES:
+                    self.report(node, "system-dependent code outside platforms: " + name)
 
     def check_module(self, tree: ast.Module) -> None:
         if self.zone == "unknown":
@@ -286,6 +313,11 @@ class ModuleInspector:
             self.report(node, "runtime command execution: " + name)
         if name in DYNAMIC_IMPORTS and self.zone != "bootstrap":
             self.report(node, "dynamic import outside composition: " + name)
+        if self.zone not in SYSTEM_ZONES and (
+            name.startswith("platform.")
+            or (name == "getattr" and node.args and self.resolve(node.args[0]) in SYSTEM_MODULES)
+        ):
+            self.report(node, "system-dependent code outside platforms: " + name)
         if name in DIRECT_IO and self.zone != "platforms":
             self.report(node, "direct I/O outside adapters: " + name)
 

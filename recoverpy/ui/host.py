@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol, cast
 
 from textual.dom import DOMNode
@@ -12,6 +13,7 @@ from recoverpy.lib.search.models import Hit
 
 class Host(Protocol):
     controller: Controller
+    places: Callable[[], list[str]]  # shortcut folders; may block
 
     async def open_result(self, hit: Hit) -> None: ...
 

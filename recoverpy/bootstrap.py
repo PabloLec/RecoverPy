@@ -137,10 +137,16 @@ def launch(*, debug: bool, source: str | None = None) -> int:
         advice.elevated,
     )
 
+    from recoverpy.lib.platforms import places
     from recoverpy.ui.app import RecoverpyApp
 
     controller = build_controller()
-    app = RecoverpyApp(controller, advice=advice, initial_image=source)
+    app = RecoverpyApp(
+        controller,
+        advice=advice,
+        initial_image=source,
+        places=lambda: places.existing(sys.platform),
+    )
     try:
         app.run()
     finally:

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "scripts" / "qualification" / "architecture_guard_v3.py"
 sys.path.insert(0, str(GUARD.parent))
 
-from architecture_guard_v3 import collect, inspect
+from architecture_guard_v3 import collect, inspect, systems_using
 
 # Real package namespaces and allowed dependencies only: neither a copy of
 # the product nor a proof of runtime behaviour.
@@ -107,6 +107,11 @@ MUTATIONS = [
     ("recoverpy/ui/app.py", "from ..lib.platforms import regular"),
     ("recoverpy/ui/app.py", 'from importlib import import_module as i\ni("x")'),
     ("recoverpy/ui/app.py", 'from os import open as o\no("x",0)'),
+    ("recoverpy/ui/app.py", 'import sys\nif sys.platform == "win32": pass'),
+    ("recoverpy/ui/app.py", "from sys import platform as p\nx = p"),
+    ("recoverpy/lib/search/models.py", "import os\nx = os.name"),
+    ("recoverpy/lib/search/models.py", "import platform\nplatform.system()"),
+    ("recoverpy/lib/storage/models.py", 'import os\ngetattr(os, "listdrives", None)'),
     ("recoverpy/cli.py", "from .ui import app"),
     ("recoverpy/cli.py", "import recoverpy.models.partition"),
     ("recoverpy/lib/search/models.py", "import recoverpy.lib.storage.nonexistent"),
@@ -146,3 +151,19 @@ def test_checkout_has_no_architecture_violation():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.rstrip().endswith(" 0 issues"), result.stdout
+
+
+@pytest.mark.parametrize(
+    ("module", "systems"),
+    [
+        ("recoverpy.lib.search.engine", set()),
+        ("recoverpy.ui.app", set()),
+        ("recoverpy.cli", set()),
+        ("recoverpy.lib.platforms.windows.wire", {"windows"}),
+        ("recoverpy.lib.platforms.posix", {"linux", "darwin"}),
+        ("recoverpy.lib.platforms.regular", {"linux", "darwin", "windows"}),
+        ("recoverpy.bootstrap", {"linux", "darwin", "windows"}),
+    ],
+)
+def test_systems_that_use_a_module(module, systems):
+    assert systems_using(module) == systems

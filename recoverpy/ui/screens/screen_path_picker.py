@@ -1,18 +1,15 @@
 """Pick an image file to open or a destination folder (returns via dismiss).
 
 Any location is reachable (reference §6.2): the path can be typed or pasted,
-the tree can go up to the filesystem root, and a list of places offers the
-home folder, the root and the usual mount folders (other drives on Windows)
-so that a USB stick or a second disk can be chosen. The chosen path is
-returned verbatim; it is validated when it is used (open or save), never
-here.
+the tree can go up to the filesystem root, and a list of places given by the
+application leads to the other disks. The chosen path is returned verbatim; it
+is validated when it is used (open or save), never here.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
-import sys
 from collections.abc import Iterable
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -27,35 +24,9 @@ from textual.widgets import Button, DirectoryTree, Footer, Header, Input, Label,
 
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.ui import motion
+from recoverpy.ui.host import host
 
 PickMode = Literal["file", "directory"]
-
-
-def candidate_places(platform: str, home: str, user: str | None) -> list[str]:
-    """Folders worth a shortcut, most useful first; existence is not checked."""
-    if platform == "win32":
-        listdrives = getattr(os, "listdrives", None)  # Python 3.12+
-        drives = list(listdrives()) if listdrives is not None else []
-        return [home, *drives]
-    places = [home, "/"]
-    if platform == "darwin":
-        places.append("/Volumes")
-    else:
-        if user:
-            places.append(f"/run/media/{user}")
-            places.append(f"/media/{user}")
-        places += ["/media", "/mnt"]
-    return places
-
-
-def _existing_folders(paths: Iterable[str]) -> list[str]:
-    seen: set[str] = set()
-    folders: list[str] = []
-    for path in paths:
-        if path not in seen and os.path.isdir(path):
-            seen.add(path)
-            folders.append(path)
-    return folders
 
 
 class _Tree(DirectoryTree):
@@ -135,8 +106,7 @@ class PathPickerScreen(Screen[str | None]):
         self.run_worker(self._load_places(), exclusive=True, group="places")
 
     async def _load_places(self) -> None:
-        candidates = candidate_places(sys.platform, str(Path.home()), _user_name())
-        folders = await asyncio.to_thread(_existing_folders, candidates)
+        folders = await asyncio.to_thread(host(self).places)
         self._places.set_options((printable_label(folder), folder) for folder in folders)
 
     def _refresh_label(self) -> None:
@@ -211,11 +181,3 @@ class PathPickerScreen(Screen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
-
-
-def _user_name() -> str | None:
-    for variable in ("USER", "LOGNAME"):
-        value = os.environ.get(variable)
-        if value:
-            return value
-    return None

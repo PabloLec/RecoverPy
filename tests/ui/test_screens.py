@@ -24,7 +24,7 @@ from recoverpy.lib.storage.models import DiscoveryReport, MountState, SourceKind
 from recoverpy.lib.storage.service import StorageService
 from recoverpy.ui.app import RecoverpyApp
 from recoverpy.ui.screens.modal import ConfirmModal
-from recoverpy.ui.screens.screen_path_picker import PathPickerScreen, candidate_places
+from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.widgets.source_list import SourceList
@@ -293,12 +293,18 @@ async def test_destination_picker_reaches_any_folder_typed_or_above_home(tmp_pat
     assert picked == [str(usb.parent)]
 
 
-def test_places_offer_the_root_and_mount_folders_beyond_home():
-    linux = candidate_places("linux", "/home/me", "me")
-    assert linux[:2] == ["/home/me", "/"]
-    assert "/run/media/me" in linux and "/media" in linux and "/mnt" in linux
-    assert "/Volumes" in candidate_places("darwin", "/Users/me", "me")
-    assert candidate_places("win32", "C:\\Users\\me", None)[0] == "C:\\Users\\me"
+@pytest.mark.asyncio
+async def test_picker_goes_to_a_place_given_by_the_application(tmp_path):
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    app = RecoverpyApp(_devices_controller(["disk"]), places=lambda: [str(usb)])
+    async with app.run_test(size=(120, 40)) as pilot:
+        await app.push_screen(PathPickerScreen("directory", str(tmp_path)))
+        picker = app.screen
+        places = picker.query_one("#path-places", Select)
+        await until(pilot, lambda: len(places._options) == 2)  # the prompt and the place
+        places.value = str(usb)
+        await until(pilot, lambda: str(picker.query_one(DirectoryTree).path) == str(usb))
 
 
 @pytest.mark.asyncio
