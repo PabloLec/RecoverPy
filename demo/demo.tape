@@ -43,18 +43,17 @@ Type@90ms "# oh no" Sleep 900ms Enter
 Type "recoverpy" Sleep 300ms Enter
 
 # 2. Search a few words that it contained, on this disk.
-Wait+Screen /sdb1/
+Wait+Screen /sda1/
 Sleep 600ms
 Type "DATABASE_URL"
 Sleep 300ms
-Type@1ms "«sda1»"
+Type@1ms "«nvme1n1p2»"
 Sleep 900ms
 Type@1ms "«Search  »"
-Wait+Screen@30s /postgres/
-Sleep 2s
+Wait+Screen@60s /Completed/
+Sleep 900ms
 
-# 3. Look at the result that is the file, not its example. No need to wait for
-# the end of the search: it goes on.
+# 3. Look at the result that is the file, not its example.
 Type@1ms "«postgres»"
 Wait+Screen /Production settings/
 Sleep 1500ms

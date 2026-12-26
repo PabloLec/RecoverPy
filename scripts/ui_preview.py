@@ -31,7 +31,7 @@ from recoverpy.lib.storage.service import StorageService
 QUERY = "DATABASE_URL"
 # The disks of the demo, one of them mounted and one refused to show these states.
 DISKS = tuple(
-    disk._replace(access=AccessState.DENIED) if disk.label == "sdb1" else disk for disk in DEMO_DISKS
+    disk._replace(access=AccessState.DENIED) if disk.label == "sda1" else disk for disk in DEMO_DISKS
 )
 
 
