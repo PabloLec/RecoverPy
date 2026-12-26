@@ -62,6 +62,15 @@ _CODECS = {
 
 
 @dataclass(frozen=True, slots=True)
+class SearchTerms:
+    """What the user asked for, as typed."""
+
+    text: str
+    encoding: Encoding = Encoding.UTF8
+    ignore_case: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Gap:
     """Unreadable bytes [start, end) of the source, at this attempt."""
 

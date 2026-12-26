@@ -12,7 +12,7 @@ from textual.message import Message
 from textual.widgets import Input, Select, TextArea
 
 from recoverpy.lib.application.models import ControllerSnapshot
-from recoverpy.lib.search.models import Encoding
+from recoverpy.lib.search.models import Encoding, SearchTerms
 from recoverpy.lib.storage.models import SourceDescriptor
 from recoverpy.ui import motion
 from recoverpy.ui.host import sync_bindings
@@ -22,7 +22,7 @@ from recoverpy.ui.widgets.actions import Action, ActionBar
 from recoverpy.ui.widgets.banner import Banner
 from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.query_area import QueryArea
-from recoverpy.ui.widgets.rounded import Card, RoundInput, RoundSelect
+from recoverpy.ui.widgets.rounded import Card, RoundCheckbox, RoundInput, RoundSelect
 from recoverpy.ui.widgets.source_list import (
     ChoiceMark,
     SourceList,
@@ -42,18 +42,16 @@ class ParamsScreen(PageScreen[None]):
     ]
 
     class StartRequested(Message):
-        """The user asked to search `text` in an image path or a device."""
+        """The user asked for a search in an image path or a device."""
 
         def __init__(
             self,
-            text: str,
+            terms: SearchTerms,
             image_path: str | None,
             descriptor: SourceDescriptor | None,
-            encoding: Encoding = Encoding.UTF8,
         ) -> None:
             super().__init__()
-            self.text = text
-            self.encoding = encoding
+            self.terms = terms
             self.image_path = image_path
             self.descriptor = descriptor
 
@@ -85,6 +83,7 @@ class ParamsScreen(PageScreen[None]):
             allow_blank=False,
             id="encoding-select",
         )
+        self._ignore_case = RoundCheckbox("Ignore case", id="ignore-case")
         self._source_list = SourceList()
         self._columns = LiveLabel("", id="source-columns")
         self._no_source = LiveLabel("", id="no-source", classes="empty")
@@ -101,6 +100,7 @@ class ParamsScreen(PageScreen[None]):
         with Card(id="query-card"):
             yield self._search_input
             yield self._encoding_select
+            yield self._ignore_case
             yield ActionBar(Action("start_search", "Search", "⏎", "primary"))
         with self._source_card:
             yield self._columns
@@ -187,6 +187,11 @@ class ParamsScreen(PageScreen[None]):
     def _query_changed(self) -> None:
         self._refresh_choice()
 
+    @on(Select.Changed, "#encoding-select")
+    def _encoding_changed(self) -> None:
+        # Bytes given in hexadecimal are searched as they are.
+        self._ignore_case.disabled = self._encoding() is Encoding.HEX
+
     @on(Input.Changed)
     def _image_changed(self) -> None:
         self._use_image = self._image_path() is not None
@@ -220,16 +225,21 @@ class ParamsScreen(PageScreen[None]):
         else:
             self.set_focus(self._image_input)
 
-    def action_start_search(self) -> None:
+    def _encoding(self) -> Encoding:
         chosen = self._encoding_select.value
-        encoding = chosen if isinstance(chosen, Encoding) else Encoding.UTF8
+        return chosen if isinstance(chosen, Encoding) else Encoding.UTF8
+
+    def action_start_search(self) -> None:
+        encoding = self._encoding()
         text = self._search_input.text
         problem = self._app.controller.query_problem(text, encoding)
         if problem is not None:
             self.notify(problem, severity="warning")
             return
+        ignore_case = self._ignore_case.value and encoding is not Encoding.HEX
+        terms = SearchTerms(text, encoding, ignore_case)
         self.app.post_message(
-            self.StartRequested(text, self._chosen_image(), self._chosen_device(), encoding)
+            self.StartRequested(terms, self._chosen_image(), self._chosen_device())
         )
 
     def action_browse_image(self) -> None:

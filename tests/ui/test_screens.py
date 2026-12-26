@@ -424,6 +424,36 @@ async def test_a_utf16_search_shows_its_results_as_text(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_ignoring_case_finds_and_highlights_the_other_spelling(tmp_path):
+    app = make_app(make_image(tmp_path, "Un CAFÉ noir".encode()))
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = await start_search(pilot, "café")
+        assert screen.query_one("#no-match").display  # as typed, unless asked
+        await pilot.press("b")
+        await until(pilot, lambda: app.controller.poll().phase is SourcePhase.EMPTY)
+        await pilot.click("#ignore-case")
+        await start_search(pilot, "café")
+        assert app.trail[-1] == "café (any case)"
+        result = await open_first_result(pilot)
+        found = [segment.text for line in result._content.lines for segment in line
+                 if segment.style is not None and segment.style.bold]
+        assert found == ["CAFÉ"]
+        assert not result._changed.display
+
+
+@pytest.mark.asyncio
+async def test_hexadecimal_bytes_have_no_case(tmp_path):
+    app = make_app(make_image(tmp_path, b"abc"))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.click("#ignore-case")
+        app.screen.query_one("#encoding-select", Select).value = Encoding.HEX
+        await pilot.pause()
+        assert app.screen.query_one("#ignore-case").disabled
+        screen = await start_search(pilot, "41 42 43")
+        assert screen.query_one("#no-match").display
+
+
+@pytest.mark.asyncio
 async def test_an_invalid_hex_query_is_explained_and_not_started(tmp_path):
     app = make_app(make_image(tmp_path))
     async with app.run_test(size=(120, 40)) as pilot:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -24,14 +25,15 @@ _HIGHLIGHT_STYLE = "bold $on-mark on $primary"
 _ELLIPSIS = "…"
 
 
-def render_preview(line: str, max_width: int, highlight: str = "") -> Content:
+def render_preview(line: str, max_width: int, highlight: re.Pattern[str] | None = None) -> Content:
     """Return the preview line fitted to `max_width` cells.
 
-    The window is shifted so that the first occurrence of `highlight` is
-    visible, and every visible occurrence is highlighted.
+    The window is shifted so that the first match of `highlight` is
+    visible, and every visible match is highlighted.
     Text is wrapped in `Content` verbatim, so it is never parsed as markup.
     """
-    match = line.find(highlight) if highlight else -1
+    found = highlight.search(line) if highlight else None
+    match = found.start() if found else -1
     start = 0
     context = max(1, max_width // 4)
     prefix = ""
@@ -45,11 +47,8 @@ def render_preview(line: str, max_width: int, highlight: str = "") -> Content:
     visible = prefix + line[start:]
     content = Content(visible)
     if highlight:
-        offset = visible.find(highlight)
-        while offset >= 0:
-            end = offset + len(highlight)
-            content = content.stylize(_HIGHLIGHT_STYLE, offset, end)
-            offset = visible.find(highlight, end)
+        for found in highlight.finditer(visible):
+            content = content.stylize(_HIGHLIGHT_STYLE, *found.span())
     if max_width > 0:
         content = content.truncate(max_width, ellipsis=True)
     return content
@@ -88,7 +87,7 @@ class SearchResultList(ListView):
 
     def __init__(self, *children: Any, **kwargs: Any) -> None:
         super().__init__(*children, **kwargs)
-        self.highlight = ""
+        self.highlight: re.Pattern[str] | None = None
         self.form = UTF8  # encoding of the search; each hit sets the parity
         self._rows: list[_ResultRow] = []
         self._page_key: tuple[int, int, int] | None = None

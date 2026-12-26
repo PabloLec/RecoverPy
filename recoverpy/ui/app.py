@@ -9,6 +9,7 @@ controller to shut down and exits only once every owned worker returned.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable
 from typing import Any, ClassVar
 
@@ -18,7 +19,7 @@ from textual.screen import Screen
 
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
-from recoverpy.lib.search.models import Encoding, Hit
+from recoverpy.lib.search.models import Encoding, Hit, SearchTerms
 from recoverpy.lib.storage.errors import ErrorKind, StorageError
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.log.logger import log
@@ -77,7 +78,7 @@ class RecoverpyApp(App[None]):
         self._quitting = False
         self._polling = False
         self.trail: tuple[str, ...] = ()
-        self.searched_line = ""
+        self.searched: re.Pattern[str] | None = None
 
     def get_theme_variable_defaults(self) -> dict[str, str]:
         return LAYOUT
@@ -160,19 +161,24 @@ class RecoverpyApp(App[None]):
                 self.notify("The previous source is still closing.", severity="warning")
             return
         log.info("app - Search requested")
-        self._remember(label, message.text, message.encoding)
+        self._remember(label, message.terms)
         screen = SearchScreen(name="search")
         await self.push_screen(screen)
-        screen.begin(message.text, encoding=message.encoding)
+        screen.begin(message.terms)
 
-    def _remember(self, source: str, text: str, encoding: Encoding) -> None:
-        lines = [line for line in text.strip().splitlines() if line]
+    def _remember(self, source: str, terms: SearchTerms) -> None:
+        lines = [line for line in terms.text.strip().splitlines() if line]
         query = " ⏎ ".join(lines)
-        if encoding is not Encoding.UTF8:
-            query = f"{query} ({encoding.value})"
+        if terms.encoding is not Encoding.UTF8:
+            query = f"{query} ({terms.encoding.value})"
+        if terms.ignore_case:
+            query = f"{query} (any case)"
         self.trail = (source, query)
         # Bytes given in hexadecimal are not what the results show.
-        self.searched_line = printable_label(lines[0]) if encoding is not Encoding.HEX else ""
+        self.searched = None
+        if terms.encoding is not Encoding.HEX:
+            flags = re.IGNORECASE if terms.ignore_case else 0
+            self.searched = re.compile(re.escape(printable_label(lines[0])), flags)
 
     async def open_result(self, hit: Hit) -> None:
         screen = ResultScreen(name="result")

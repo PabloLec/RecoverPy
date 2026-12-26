@@ -43,6 +43,28 @@ Select > SelectOverlay, Select > SelectOverlay:focus {
     background-tint: transparent;
 }
 
+/* ---------- Yes or no ---------- */
+RoundCheckbox, RoundCheckbox:focus {
+    height: $control;
+    margin-left: 1;
+    padding: 1 $gap-x;
+    border: none;
+    background: $panel;
+    background-tint: transparent;
+}
+
+RoundCheckbox:hover, RoundCheckbox:focus { background: $panel-lighten-1; }
+RoundCheckbox > .toggle--button { background: transparent; color: $foreground-muted; }
+RoundCheckbox.-on > .toggle--button { background: transparent; color: $mark-line; }
+
+RoundCheckbox > .toggle--label,
+RoundCheckbox:focus > .toggle--label,
+RoundCheckbox:blur:hover > .toggle--label {
+    background: transparent;
+    color: $foreground;
+    text-style: none;
+}
+
 /* ---------- Choice ---------- */
 RadioSet, RadioSet:focus {
     width: 1fr;
@@ -79,5 +101,6 @@ RadioSet:focus > RadioButton.-selected > .toggle--label {
 /* ---------- Small terminal: fields are one line high ---------- */
 .-short RoundInput, .-short RoundLabel { height: 1; padding: 0 1; }
 .-short Select, .-short Select > SelectCurrent { height: 1; padding: 0 1; }
+.-short RoundCheckbox, .-short RoundCheckbox:focus { height: 1; padding: 0 1; }
 .-short .form-row { height: 1; margin-bottom: 0; }
 .-short .form-label { margin-top: 0; }

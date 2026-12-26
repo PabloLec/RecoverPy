@@ -20,7 +20,7 @@ from textual.content import Content
 from textual.geometry import Region
 from textual.strip import Strip
 from textual.widget import Widget
-from textual.widgets import Button, Input, Label, ListItem, Select
+from textual.widgets import Button, Checkbox, Input, Label, ListItem, Select
 from textual.widgets._select import SelectCurrent
 
 from recoverpy.ui import motion
@@ -168,6 +168,17 @@ class RoundSelect(Select[SelectType]):
     def compose(self) -> ComposeResult:
         for widget in super().compose():
             yield _RoundCurrent(self.prompt) if type(widget) is SelectCurrent else widget
+
+
+class RoundCheckbox(Checkbox):
+    BUTTON_INNER = "○"
+
+    def watch_value(self) -> None:
+        self.BUTTON_INNER = "●" if self.value else "○"  # pyright: ignore[reportConstantRedefinition]
+        super().watch_value()
+
+    def render_lines(self, crop: Region) -> list[Strip]:
+        return _round_control(self, super().render_lines(crop), crop)
 
 
 class RoundRow(ListItem):

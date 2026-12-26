@@ -435,13 +435,18 @@ class Controller:
         return None
 
     def start_search(
-        self, text: str, *, encoding: Encoding = Encoding.UTF8, skip_unreadable: bool = False
+        self,
+        text: str,
+        *,
+        encoding: Encoding = Encoding.UTF8,
+        ignore_case: bool = False,
+        skip_unreadable: bool = False,
     ) -> bool:
         """Parse and start a search. Raises QueryError for an invalid query.
 
         `skip_unreadable` is the user's explicit choice after a read error
         (single-line queries only, see `can_skip_unreadable`)."""
-        query: SearchQuery = parse_query(text, encoding)
+        query: SearchQuery = parse_query(text, encoding, ignore_case=ignore_case)
         source = self._source
         if self._phase is not SourcePhase.OPEN or source is None or self._shutdown:
             return False
@@ -510,7 +515,7 @@ class Controller:
             return None
         if self._run is not None and self._run.pipe.stop_requested and self._run.thread_alive:
             return None  # a stopped scan must really return before new reads
-        anchor = self._run.query.anchor if self._run is not None and hit is not None else None
+        anchor = self._run.query.matched(hit) if self._run is not None and hit is not None else None
         if hit is not None:
             self._text_form = self._text_form.aligned_to(hit.offset)
         ticket = worker.submit(_PreviewRequest(source, block_index, hit, anchor, self._text_form))

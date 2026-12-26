@@ -19,11 +19,14 @@
 #image-row { height: $control; margin-top: $gap; padding-left: 1; }
 #image-mark { margin-top: 1; }
 
+.-compact #query-card, .-narrow #query-card { padding: 1 2; }
+.-compact #encoding-select, .-narrow #encoding-select { width: 18; }
+
 .-low #banner { margin-top: 1; }
 .-short #banner { margin: 0; }
 .-short #search-input { margin-top: 0; }
 .-short #source-columns { display: none; }
 .-short #image-row { height: 1; margin-top: 0; }
 .-short #image-mark { margin-top: 0; }
-.-short #query-card, .-narrow #query-card { padding: 1 2; }
-.-narrow #encoding-select { width: 18; }
+.-short #query-card { padding: 1 2; }
+.-short #ignore-case { padding: 0 1; }

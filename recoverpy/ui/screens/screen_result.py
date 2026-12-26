@@ -116,9 +116,9 @@ class ResultScreen(PageScreen[None]):
         colors = self.app.theme_variables
         text = Text(block)
         text.highlight_regex(_UNPRINTABLE, colors["border"])
-        if self._app.searched_line:
+        if self._app.searched is not None:
             found = f"bold {colors['on-mark']} on {colors['primary']}"
-            text.highlight_words([self._app.searched_line], found)
+            text.highlight_regex(self._app.searched, found)
         return text
 
     def _show_error(self, message: str) -> None:

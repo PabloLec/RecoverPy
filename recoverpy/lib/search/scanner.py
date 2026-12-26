@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable, Generator
 
 from recoverpy.lib.search.models import Hit, ScanSettings
+from recoverpy.lib.search.needle import Needle, Window
 from recoverpy.lib.search.query import SearchQuery
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
 from recoverpy.lib.storage.geometry import MAX_LOGICAL_READ
@@ -51,7 +52,7 @@ def scan_grouped(
         cursor = max(position, (last_block + 1) * block_size)
         while cursor < end:
             checkpoint()
-            start = window.find(query.anchor, cursor, end)
+            start = window.find(query.anchor_needle, cursor, end)
             if start is None:
                 break
             if not window.lines_near(start):
@@ -106,11 +107,11 @@ class _Window:
     def __init__(self, plan: _Plan, origin: int, data: bytes) -> None:
         self._plan = plan
         self._origin = origin
-        self._data = data
+        self._data = Window(data)
         self._group = -1
         self._group_ok = False
 
-    def find(self, needle: bytes, cursor: int, end: int) -> int | None:
+    def find(self, needle: Needle, cursor: int, end: int) -> int | None:
         """Absolute offset of the next `needle` starting in [cursor, end)."""
         found = self._data.find(needle, cursor - self._origin)
         if found < 0 or found + self._origin >= end:
@@ -120,7 +121,7 @@ class _Window:
     def lines_near(self, start: int) -> bool:
         """Every query line is in the proximity window [g*W, (g+2)*W) of
         `start` (always true for a single-line query)."""
-        lines = self._plan.query.lines
+        lines = self._plan.query.line_needles
         if not lines:
             return True
         w = self._plan.proximity
@@ -136,4 +137,4 @@ class _Window:
         plan = self._plan
         first = max(0, start - plan.before)
         last = min(plan.size, start + plan.after, first + plan.preview_cap)
-        return Hit(start, block, first, self._data[first - self._origin : last - self._origin])
+        return Hit(start, block, first, self._data.data[first - self._origin : last - self._origin])

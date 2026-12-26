@@ -12,7 +12,12 @@ from textual.containers import Horizontal
 from textual.widgets import ListView
 
 from recoverpy.lib.application.models import ControllerSnapshot, SourcePhase
-from recoverpy.lib.search.models import MAX_PAGE_SIZE, Encoding, RunSnapshot, ScanState
+from recoverpy.lib.search.models import (
+    MAX_PAGE_SIZE,
+    RunSnapshot,
+    ScanState,
+    SearchTerms,
+)
 from recoverpy.lib.text.text_processing import TextForm
 from recoverpy.log.logger import log
 from recoverpy.ui.host import sync_bindings
@@ -54,10 +59,9 @@ class SearchScreen(PageScreen[None]):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self._pending_query: str | None = None
-        self._pending_skip = False
-        self._encoding = Encoding.UTF8
-        self._query_text = ""
+        self._terms = SearchTerms("")
+        self._pending = False  # the search waits for the source
+        self._skip_unreadable = False
         self._run: RunSnapshot | None = None
         self._page = 0
         self._epoch = 0
@@ -83,22 +87,19 @@ class SearchScreen(PageScreen[None]):
         self._scan_card.resume_animation()
 
     # ------------------------------------------------------------------- start
-    def begin(
-        self, text: str, *, encoding: Encoding = Encoding.UTF8, skip_unreadable: bool = False
-    ) -> None:
+    def begin(self, terms: SearchTerms, *, skip_unreadable: bool = False) -> None:
         """Prepare for a new search; it starts once the source is open."""
-        self._pending_query = text
-        self._pending_skip = skip_unreadable
-        self._encoding = encoding
-        self._query_text = text
+        self._terms = terms
+        self._pending = True
+        self._skip_unreadable = skip_unreadable
         self._run = None
         self._page = 0
         self._epoch = 0
         self._started = False
         self._mapped = 0
         self._scan_card.reset()
-        self._result_list.form = TextForm(encoding.codec, encoding.unit)
-        self._result_list.highlight = self._app.searched_line
+        self._result_list.form = TextForm(terms.encoding.codec, terms.encoding.unit)
+        self._result_list.highlight = self._app.searched
         self._no_match.display = False
 
     # ---------------------------------------------------------------- snapshot
@@ -110,16 +111,19 @@ class SearchScreen(PageScreen[None]):
                 error.user_message if error else "The source could not be opened.",
                 severity="error",
             )
-            self._pending_query = None
+            self._pending = False
             controller.close_source()
             self.dismiss()
             return
-        if snapshot.phase is SourcePhase.OPEN and self._pending_query is not None:
+        if snapshot.phase is SourcePhase.OPEN and self._pending:
             if not self.settled:
                 return  # the search would slow the entrance of the screen down
-            text, self._pending_query = self._pending_query, None
+            self._pending = False
             if controller.start_search(
-                text, encoding=self._encoding, skip_unreadable=self._pending_skip
+                self._terms.text,
+                encoding=self._terms.encoding,
+                ignore_case=self._terms.ignore_case,
+                skip_unreadable=self._skip_unreadable,
             ):
                 self._started = True
                 self._scan_card.start()
@@ -227,13 +231,13 @@ class SearchScreen(PageScreen[None]):
         )
 
     def _can_skip(self) -> bool:
-        return self._pending_query is None and self._app.controller.can_skip_unreadable()
+        return not self._pending and self._app.controller.can_skip_unreadable()
 
     def action_skip_unreadable(self) -> None:
         def answered(confirmed: bool | None) -> None:
             if confirmed and self._can_skip():
                 log.info("search - Searching again, skipping unreadable ranges")
-                self.begin(self._query_text, encoding=self._encoding, skip_unreadable=True)
+                self.begin(self._terms, skip_unreadable=True)
 
         self.app.push_screen(
             ConfirmModal(
@@ -258,7 +262,7 @@ class SearchScreen(PageScreen[None]):
 
     def action_back(self) -> None:
         log.info("search - Back to a new search")
-        self._pending_query = None
+        self._pending = False
         self._app.controller.close_source()
         self.dismiss()
 

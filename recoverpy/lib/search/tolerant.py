@@ -30,6 +30,7 @@ from threading import Lock
 from time import monotonic
 
 from recoverpy.lib.search.models import Gap, Hit, ScanSettings, Unreadable
+from recoverpy.lib.search.needle import Needle, Window
 from recoverpy.lib.search.query import SearchQuery
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
 
@@ -121,7 +122,7 @@ def scan_tolerant(
     if type(unit) is not int or unit <= 0 or settings.chunk_size % unit:
         raise ValueError("unit")
     limits = limits or IsolationLimits()
-    matcher = _Matcher(query.anchor, block_size, settings, checkpoint)
+    matcher = _Matcher(query.anchor_needle, block_size, settings, checkpoint)
     extra = failed_windows = unreadable_units = 0
     for start in range(0, size, settings.chunk_size):
         checkpoint()
@@ -176,7 +177,7 @@ class _Matcher:
     """
 
     def __init__(
-        self, anchor: bytes, block_size: int, settings: ScanSettings, checkpoint: Callable[[], None]
+        self, anchor: Needle, block_size: int, settings: ScanSettings, checkpoint: Callable[[], None]
     ) -> None:
         self._anchor = anchor
         self._block = block_size
@@ -185,7 +186,7 @@ class _Matcher:
         self._cap = min(settings.preview_cap, self._before + self._after)
         self._right = max(len(anchor) - 1, self._after - 1, 0)
         self._checkpoint = checkpoint
-        self._buffer = b""
+        self._buffer = Window(b"")
         self._base = 0  # offset of _buffer[0]
         self._run = 0  # first offset of the current readable run
         self.cursor = 0  # every start below it was evaluated
@@ -197,10 +198,10 @@ class _Matcher:
             raise ValueError("segments must be contiguous")
         if data is None:
             yield from self._owned(self._end, gap_after=True)
-            self._buffer = b""
+            self._buffer = Window(b"")
             self._base = self._run = self.cursor = self._end = end
             return
-        self._buffer += data
+        self._buffer = Window(self._buffer.data + data)
         self._end = end
         yield from self._owned(max(self.cursor, end - self._right), gap_after=False)
 
@@ -222,7 +223,7 @@ class _Matcher:
                 clipped = (self._run > 0 and start - self._before < self._run) or (
                     gap_after and start + self._after > self._end
                 )
-                preview = self._buffer[first - self._base : last - self._base]
+                preview = self._buffer.data[first - self._base : last - self._base]
                 self._last_block = block
                 self.cursor = min(limit, (block + 1) * self._block)
                 yield Hit(start, block, first, preview, clipped)
@@ -230,5 +231,5 @@ class _Matcher:
                 self.cursor = min(limit, (block + 1) * self._block)
         self.cursor = limit
         keep = max(self._run, self.cursor - self._before)
-        self._buffer = self._buffer[keep - self._base :]
+        self._buffer = Window(self._buffer.data[keep - self._base :])
         self._base = keep
