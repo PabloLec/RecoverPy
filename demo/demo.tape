@@ -58,18 +58,12 @@ Type@1ms "«postgres»"
 Wait+Screen /Production settings/
 Sleep 1500ms
 
-# 4. Keep it: this block and the next one.
-Type@1ms "«Select  »"
-Wait+Screen /1 selected/
-Sleep 500ms
-Type@1ms "«Next  »"
-Wait+Screen /NEW_CHECKOUT/
-Sleep 900ms
-Type@1ms "«Select  »"
+# 4. Keep the whole file: this block and the next one.
+Type@1ms "«Select file  »"
 Wait+Screen /2 selected/
-Sleep 500ms
+Sleep 1200ms
 
-# 5. Save the exact bytes in another folder.
+# 5. Save it in another folder.
 Type@1ms "«Save  »"
 Wait+Screen /2 blocks/
 Sleep 500ms
@@ -82,8 +76,6 @@ Wait+Screen /sam\/recovered/
 Sleep 400ms
 Type@1ms "«Use this folder»"
 Wait+Screen /Exact bytes/
-Sleep 400ms
-Type@1ms "«Exact bytes»"
 Sleep 1200ms
 Type@1ms "«Save  »"
 Wait+Screen /Saved/
