@@ -119,6 +119,10 @@ reportUnknownMemberType = "none"
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+# A test that hangs ends the run and shows what each thread was doing; else a
+# CI job waits for its own limit and says nothing.
+faulthandler_timeout = 120
+faulthandler_exit_on_timeout = true
 
 # Mutation testing of the pure core (reference §28): `uv run --group mutation
 # mutmut run`, weekly in CI (`mutation.yml`). Messages are not mutated: a test
