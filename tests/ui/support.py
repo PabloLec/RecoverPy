@@ -10,6 +10,8 @@ from pathlib import Path
 from textual.widgets import TextArea
 
 from recoverpy.bootstrap import build_controller
+from recoverpy.lib.application.controller import Controller
+from recoverpy.lib.platforms.image import ImageBackend
 from recoverpy.ui.app import RecoverpyApp
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.screens.screen_result import ResultScreen
@@ -52,8 +54,18 @@ async def in_place(pilot) -> None:
     await pilot.pause()
 
 
+def images_controller() -> Controller:
+    """The real controller, without the devices of the machine: a click that lands
+    on the wrong row must never open one."""
+    controller = build_controller()
+    backends = controller._storage._backends
+    for name in set(backends) - {ImageBackend().name}:
+        del backends[name]
+    return controller
+
+
 def make_app(image: Path | None = None) -> RecoverpyApp:
-    return RecoverpyApp(build_controller(), initial_image=str(image) if image else None)
+    return RecoverpyApp(images_controller(), initial_image=str(image) if image else None)
 
 
 async def start_search(pilot, text: str = "Lorem ipsum") -> SearchScreen:

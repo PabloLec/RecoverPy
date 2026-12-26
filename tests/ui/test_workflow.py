@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from textual.widgets import Button, RichLog, TextArea
 
-from recoverpy.bootstrap import build_controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
 from recoverpy.lib.export.models import SaveKind
 from recoverpy.lib.search.models import ScanState
@@ -19,6 +18,7 @@ from tests.ui.support import (
     add_shown_block,
     choose_folder,
     digest,
+    images_controller,
     make_app,
     make_image,
     open_first_result,
@@ -150,7 +150,7 @@ async def test_quit_with_unsaved_selection_asks_first_then_waits_for_workers(tmp
 @pytest.mark.asyncio
 async def test_environment_advice_is_a_note_never_a_blocking_modal(tmp_path):
     advice = EnvironmentAdvice(platform="linux", raw_devices_supported=False, elevated=False)
-    app = RecoverpyApp(build_controller(), advice=advice)
+    app = RecoverpyApp(images_controller(), advice=advice)
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         assert app.screen.name == "params"
@@ -206,7 +206,7 @@ def test_refused_open_on_macos_mentions_privacy_settings_as_a_possibility():
         ("linux", denied, False),
     ]:
         advice = EnvironmentAdvice(platform=platform, raw_devices_supported=True, elevated=True)
-        app = RecoverpyApp(build_controller(), advice=advice)
+        app = RecoverpyApp(images_controller(), advice=advice)
         message = app._open_error_message(error)
         assert message.startswith(error.user_message)
         assert (MACOS_PRIVACY_HINT in message) is hinted

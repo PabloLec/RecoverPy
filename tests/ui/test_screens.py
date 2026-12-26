@@ -508,7 +508,8 @@ async def test_ignoring_case_finds_and_highlights_the_other_spelling(tmp_path):
         assert screen.query_one("#no-match").display  # as typed, unless asked
         await pilot.press("b")
         await until(pilot, lambda: app.controller.poll().phase is SourcePhase.EMPTY)
-        await pilot.click("#ignore-case")
+        await in_place(pilot)
+        assert await pilot.click("#ignore-case")
         await start_search(pilot, "café")
         assert app.trail[-1] == "café (any case)"
         result = await open_first_result(pilot)
@@ -519,13 +520,23 @@ async def test_ignoring_case_finds_and_highlights_the_other_spelling(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_the_tests_cannot_reach_the_devices_of_the_machine():
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: app.controller.poll().discovery is not None)
+        assert app.controller.poll().discovery.sources == ()
+
+
+@pytest.mark.asyncio
 async def test_hexadecimal_bytes_have_no_case(tmp_path):
     app = make_app(make_image(tmp_path, b"abc"))
     async with app.run_test(size=(120, 40)) as pilot:
-        await pilot.click("#ignore-case")
+        await in_place(pilot)
+        assert await pilot.click("#ignore-case")
         app.screen.query_one("#encoding-select", Select).value = Encoding.HEX
         await pilot.pause()
-        assert app.screen.query_one("#ignore-case").disabled
+        ignore_case = app.screen.query_one("#ignore-case")
+        assert ignore_case.disabled and ignore_case.value
         screen = await start_search(pilot, "41 42 43")
         assert screen.query_one("#no-match").display
 
