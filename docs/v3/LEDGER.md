@@ -599,6 +599,26 @@ implemented, and completely?"). Gaps found and closed:
   last job, macOS 3.11, failed at `0ce158d` on a test that measured cards
   still sliding in; the test now waits for the end of the animation.
 
+### Smooth on every screen — DONE_LOCAL
+
+- Measured on each screen and transition: what the application sends to the
+  terminal, then the images of the demo. The recording was faithful; the
+  application was not smooth.
+- The search held the interpreter: it now waits while an image is drawn
+  (`application/priority.py`, at most 50 ms per read). Images during a search:
+  13 per second before, 23 to 29 after (two runs each). The search pays for
+  it: about 4 % on a disk of 666 MiB/s (665 to 640 MiB/s), more when the disk
+  is not the limit (740 to 560-670 MiB/s, from memory).
+- The large count laid the whole screen out at each step of its animation,
+  and the footer was built several times for one change.
+- Parts of a screen light up instead of sliding: a terminal moves things by
+  whole lines, and each step laid the screen out. A screen appears once it is
+  whole, never through black.
+- Full garbage collections, up to 150 ms each, leave out what is loaded and
+  are asked for ten times less often.
+- Not solved: opening a screen takes 100 to 200 ms, the time Textual needs to
+  build its widgets.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |
