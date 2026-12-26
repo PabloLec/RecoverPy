@@ -59,8 +59,15 @@ def test_other_failures_are_not_retried():
     assert api.capacities == [4096]
 
 
+def test_host_as_windows_server_2025_writes_it():
+    """Device in capitals, volume without the documented final backslash."""
+    guid = "b794166b-0000-0000-0000-100000000000"
+    reply = dependency([("\\\\.\\PHYSICALDRIVE2", f"\\\\?\\Volume{{{guid}}}")], BASE)
+    assert host_volumes(_Api(reply), 7, 2) == (guid,)
+
+
 def test_a_host_that_is_not_a_volume_is_rejected():
-    for host in ("C:\\", _root(A) + "file.vhd", _root("nope")):
+    for host in ("", "C:", "C:\\", _root(A) + "\\", _root(A) + "file.vhd", _root("nope")):
         with pytest.raises(Malformed):
             host_volumes(_Api(dependency([(DRIVE, host)], BASE)), 7, 42)
 

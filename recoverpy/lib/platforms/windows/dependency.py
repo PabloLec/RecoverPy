@@ -42,12 +42,17 @@ def host_volumes(api: Api, opened: int, number: int) -> tuple[str, ...]:
     return tuple(
         sorted(
             {
-                wire.volume_guid(wire.volume_name(host))
+                _guid(host)
                 for name, host in parse(reply, base)
                 if name is not None and host is not None and name.casefold() == device
             }
         )
     )
+
+
+def _guid(host: str) -> str:
+    # Documented with a final backslash, which Windows Server 2025 leaves out.
+    return wire.volume_guid(wire.volume_name(host if host.endswith("\\") else host + "\\"))
 
 
 def parse(reply: bytes, base: int) -> tuple[tuple[str | None, str | None], ...]:

@@ -307,7 +307,7 @@ class FakeApi:
             raise NativeError(5, "GetStorageDependencyInformation")
         base = 1 << 36
         device = f"\\\\.\\PHYSICALDRIVE{target.number}"
-        reply = dependency([(device, f"\\\\?\\Volume{{{guid}}}\\") for guid in target.hosts], base)
+        reply = dependency([(device, f"\\\\?\\Volume{{{guid}}}") for guid in target.hosts], base)
         if len(reply) > capacity:
             raise NativeError(122, "GetStorageDependencyInformation")
         return reply, base
