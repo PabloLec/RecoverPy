@@ -577,6 +577,28 @@ implemented, and completely?"). Gaps found and closed:
 - The repository is public and uses standard runners: these runs are free. The
   gain is the time to wait for a result.
 
+### Finding and keeping text faster — DONE_LOCAL
+
+- Case can be ignored (`search/needle.py`), accents and other alphabets
+  included, in the encoding of the search. A letter whose other case has
+  another length only matches as typed: the overlap between two reads relies
+  on it. Compared with every spelling listed one by one, in both scans.
+  Measured in memory: 340 to 540 MiB/s, against 970 to 1,200 for the exact
+  search, whose path is unchanged. A regular expression alone: 40 to 80.
+- A whole text file is selected from any of its blocks
+  (`application/surroundings.py`): the text is followed until an empty block,
+  binary data or the zeros that end a file, on the preview worker, within the
+  budget of the selection. All the blocks are added, or none.
+- The text export joined every block with a line break (reference §16.5, kept
+  from v2): it cut a line and lost a letter written on two blocks.
+  Consecutive blocks are now one text, without the zeros of the end.
+- Results are filtered by words and identical ones grouped
+  (`application/result_view.py`), 1,000 per poll: about 10 ms at worst,
+  2.5 s for the 50,000 results that are kept at most.
+- Proven locally only (Linux); the full CI has not run on these changes. Its
+  last job, macOS 3.11, failed at `0ce158d` on a test that measured cards
+  still sliding in; the test now waits for the end of the animation.
+
 ## Deviations from the reference (deliberate, with their reason)
 
 | Reference | v3 | Reason |
@@ -587,6 +609,7 @@ implemented, and completely?"). Gaps found and closed:
 | §32.2 `tests/conftest.py` | none; `tests/unit/<domain>`, `tests/contract`, `tests/ui`, `tests/architecture`, helpers imported explicitly | no global fixture or autouse patch; isolation checked by `check_test_isolation.py` |
 | §32.2 `native_storage.yml`, `workflow_dispatch` approved | native steps of `platform.yml`, on each push that concerns the system | maintainer's decision: qualification is automatic; it only touches fixtures the job creates and attests |
 | §15 / §20 scan chunk 8 MiB | 1 MiB | finer stop/pause checkpoints; measured faster than v2 with 8 MiB on every set (`perf_bench.py`) |
+| §16.5 text export joins the blocks with LF | only blocks that do not follow each other | a recovered file was cut in the middle of a line |
 | §24.4 isolation budget exhausted → PARTIAL with an unknown suffix | FAILED with `READ_ERROR_LIMIT` ("too many unreadable ranges"), frontier kept | the user sees a stop with its reason and advice (image the disk); results so far stay available, the frontier shows how far the search went |
 | §24.4 a short transfer is never a candidate for isolation | a positive short raw transfer is a `READ_ERROR` at the first missing byte | Linux returns the bytes read before a failed sector instead of EIO; without this, a bad sector inside a window could never be isolated. No stitching: the halves are new requests |
 | §21 Add refused while a save runs | Add allowed; the save keeps the selection version it started with and the outcome records it | the selection is versioned: a save never mixes two versions, and reading results is not blocked by a slow destination |
