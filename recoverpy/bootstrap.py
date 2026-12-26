@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from recoverpy.lib.storage.contracts import StorageBackend
 
 TERMINAL_UNAVAILABLE_EXIT_CODE = 2
+# The search thread waits this long for the interface to give way after each read
+# (Python's default, 5 ms, is longer than the read itself on a fast disk).
+THREAD_SWITCH_SECONDS = 0.001
 
 
 def environment_advice(platform: str | None = None) -> EnvironmentAdvice:
@@ -140,6 +143,7 @@ def launch(*, debug: bool, source: str | None = None) -> int:
     from recoverpy.lib.platforms import places
     from recoverpy.ui.app import RecoverpyApp
 
+    sys.setswitchinterval(THREAD_SWITCH_SECONDS)
     controller = build_controller()
     app = RecoverpyApp(
         controller,

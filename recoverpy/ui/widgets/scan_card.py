@@ -45,7 +45,7 @@ class Fact(Horizontal):
         yield self._value
 
     def show(self, value: str) -> None:
-        self._value.update(value)
+        self._value.update(value, layout=False)  # its width does not depend on it
 
 
 class ScanCard(Card):
@@ -106,7 +106,7 @@ class ScanCard(Card):
         label, visual = _STATUS[run.state]
         self._status.update(label)
         self._pulse.set_state(visual)
-        self._percent.update(f"{run.progress}%")
+        self._percent.update(f"{run.progress}%", layout=False)
         self._show_progress(run.progress)
         self._count.show(run.counters.admitted)
         self._count_noun.update("result" if run.counters.admitted == 1 else "results")
