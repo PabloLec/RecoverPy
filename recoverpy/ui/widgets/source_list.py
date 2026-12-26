@@ -16,11 +16,6 @@ _SIZE_WIDTH = 9
 _KIND_WIDTH = 9
 _SIZE_UNITS = ("B", "KiB", "MiB", "GiB", "TiB", "PiB")
 
-MOUNTED_TOOLTIP = (
-    "Mounted filesystem: data may be overwritten while you search.\n"
-    "Unmount it (or remount read-only) for the best recovery chances."
-)
-
 
 def format_size(size_bytes: int | None) -> str:
     """Human readable binary size, or an em dash when unknown."""
@@ -46,59 +41,38 @@ def name_width(sources: tuple[SourceDescriptor, ...]) -> int:
     return min(max(longest, low), high)
 
 
-def columns_header(width: int = _NAME_WIDTH_RANGE[1]) -> Content:
-    style = "bold $foreground-muted"
-    return Content.assemble(
-        ("  " + "DEVICE".ljust(width), style),
-        " ",
-        ("FS".ljust(_FS_WIDTH), style),
-        " ",
-        ("SIZE".rjust(_SIZE_WIDTH), style),
-        "  ",
-        ("TYPE".ljust(_KIND_WIDTH), style),
-        " ",
-        ("STATUS", style),
-    )
+def _state(source: SourceDescriptor) -> tuple[str, str]:
+    """What the user must know before choosing this source, if anything."""
+    if source.mount_state is MountState.MOUNTED:
+        where = f" on {printable_label(source.mount_points[0])}" if source.mount_points else ""
+        return f"mounted{where}", "$warning"
+    if source.access is AccessState.DENIED:
+        return "no access", "$error"
+    return "", "$foreground-muted"
 
 
 def _row(source: SourceDescriptor, width: int) -> Label:
     """One aligned row. Every value is plain, printable text, never markup."""
-    if source.mount_state is MountState.MOUNTED:
-        status: tuple[str, str] = ("● ", "bold $warning")
-        where = f" on {printable_label(source.mount_points[0])}" if source.mount_points else ""
-        state: tuple[str | tuple[str, str], ...] = (
-            ("mounted", "$warning"),
-            (where, "$foreground-muted"),
-        )
-    elif source.access is AccessState.DENIED:
-        status = ("✖ ", "$error")
-        state = (("access denied", "$error"),)
-    else:
-        status = ("○ ", "$success")
-        known = source.mount_state is MountState.UNMOUNTED
-        state = (("not mounted" if known else "mount unknown", "$foreground-muted"),)
-    filesystem = printable_label(source.filesystem) if source.filesystem else "—"
+    filesystem = printable_label(source.filesystem) if source.filesystem else ""
     return Label(
         Content.assemble(
-            status,
             (_fit(printable_label(source.label), width), "bold"),
-            " ",
-            (_fit(filesystem, _FS_WIDTH), "bold $primary" if source.filesystem else "$foreground-muted"),
-            " ",
-            (format_size(source.size_hint).rjust(_SIZE_WIDTH), "$foreground"),
+            (format_size(source.size_hint).rjust(_SIZE_WIDTH + 2), "$foreground"),
+            "   ",
+            (_fit(source.kind.value, _KIND_WIDTH), "$foreground-muted"),
             "  ",
-            (_fit(source.kind.value, _KIND_WIDTH), "$secondary"),
-            " ",
-            *state,
+            (_fit(filesystem, _FS_WIDTH), "$foreground-muted"),
+            "  ",
+            _state(source),
         ),
         markup=False,
-        classes="partition-row",
+        classes="source-row",
     )
 
 
 class SourceList(ListView):
     def __init__(self, *children: Any, **kwargs: Any) -> None:
-        super().__init__(*children, id="partition-list", **kwargs)
+        super().__init__(*children, id="source-list", **kwargs)
         self._sources: tuple[SourceDescriptor, ...] = ()
 
     async def show(self, sources: tuple[SourceDescriptor, ...]) -> None:
@@ -108,11 +82,7 @@ class SourceList(ListView):
         await self.clear()
         width = name_width(sources)
         for index, source in enumerate(sources):
-            item = ListItem(_row(source, width), id=f"source-{index}")
-            if source.mount_state is MountState.MOUNTED:
-                item.add_class("mounted")
-                item.tooltip = MOUNTED_TOOLTIP
-            await self.append(item)
+            await self.append(ListItem(_row(source, width), id=f"source-{index}"))
 
     @property
     def sources(self) -> tuple[SourceDescriptor, ...]:

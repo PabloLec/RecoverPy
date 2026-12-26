@@ -6,32 +6,26 @@ from typing import ClassVar
 
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Center, Horizontal, HorizontalGroup, Middle, Vertical
+from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Header, Label, RadioButton, RadioSet
+from textual.widgets import Button, Footer, Label, RadioButton, RadioSet
 
 from recoverpy.lib.application.models import ControllerSnapshot, SaveStart
 from recoverpy.lib.export.models import ExportFormat, SaveKind, SaveOutcome
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.log.logger import log
-from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
-from recoverpy.ui.screens.modal import ConfirmModal, install_and_push_modal, slide_up
+from recoverpy.ui.screens.modal import ConfirmModal, MessageModal
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.widgets.source_list import format_size
-
-_TEXT_HINT = (
-    "Text: blocks decoded as UTF-8 (invalid bytes dropped) and joined by line "
-    "breaks. It is an interpretation, not an exact copy."
-)
-_BINARY_HINT = "Binary: the exact bytes of the selected blocks, which must be contiguous."
+from recoverpy.ui.widgets.top_bar import TopBar
 
 
 def describe_outcome(outcome: SaveOutcome) -> str:
     written = f"{outcome.written:,} of {outcome.expected:,} bytes"
     path = printable_label(outcome.path) if outcome.path else None
     if outcome.kind is SaveKind.SAVED:
-        return f"Saved results to {path}"
+        return path or ""
     reason = outcome.error.user_message if outcome.error else ""
     if outcome.kind is SaveKind.NOT_CREATED:
         return f"Nothing was saved. {reason} Your selection is kept.".strip()
@@ -49,9 +43,9 @@ def describe_outcome(outcome: SaveOutcome) -> str:
 
 class SaveScreen(Screen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("e", "choose_folder", "Choose folder"),
+        Binding("e", "choose_folder", "Browse"),
         Binding("s", "save", "Save"),
-        Binding("b", "go_back", "Go back"),
+        Binding("b,escape", "go_back", "Back", key_display="b"),
     ]
 
     def __init__(self, **kwargs: object) -> None:
@@ -67,40 +61,24 @@ class SaveScreen(Screen[None]):
         return host(self)
 
     def compose(self) -> ComposeResult:
-        self._count_label = Label("No block selected", id="save-count-label", classes="badge -primary")
-        self._path_label = Label("No folder chosen", id="save-path-label", markup=False)
+        self._count_label = Label("", id="save-count", classes="title")
+        self._folder_label = Label("", id="save-folder", markup=False)
+        self._folder_label.border_title = "Folder"
         self._text_choice = RadioButton("Text", value=True, id="format-text")
-        self._binary_choice = RadioButton("Binary (exact bytes)", id="format-binary")
-        self._format_set = RadioSet(self._text_choice, self._binary_choice, id="save-format")
-        self._hint = Label(_TEXT_HINT, id="save-hint", classes="hint", markup=False)
-        self._save_button = Button("Save", id="save-button", variant="success", disabled=True)
-        self._card = Vertical(id="save-card", classes="card")
-        self._card.border_title = "Save recovered data"
-        yield Header(icon="◆")
-        with Middle(id="save-middle"), Center(), self._card:
-            yield HorizontalGroup(
-                Label("▤", id="save-count-icon"), self._count_label, id="save-count-row"
-            )
-            yield Label("Destination folder:", id="save-path-title-label", classes="muted")
-            yield HorizontalGroup(
-                Label("▸", id="save-path-icon"), self._path_label, id="save-path-container"
-            )
-            yield self._format_set
-            yield self._hint
-            yield Horizontal(
-                Button("Go back", id="go-back-button"),
-                Button("Choose folder", id="edit-save-path-button", variant="primary"),
-                self._save_button,
-                id="action-buttons-container",
-                classes="action-bar",
-            )
-        yield Footer()
+        self._binary_choice = RadioButton("Exact bytes", id="format-binary")
+        self._save_button = Button("Save", id="save-button", variant="primary", disabled=True)
+        yield TopBar()
+        with Vertical(classes="page"):
+            yield self._count_label
+            with Horizontal(classes="field-row"):
+                yield self._folder_label
+                yield Button("Browse", id="browse-folder-button")
+            yield RadioSet(self._text_choice, self._binary_choice, id="save-format")
+            yield self._save_button
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
-        self.set_focus(self.query_one("#edit-save-path-button", Button))
-        if motion.enabled(self):
-            slide_up(self._card, rows=2, duration=motion.BASE)
-            motion.fade_in(self._card, duration=motion.FAST)
+        self.query_one("#browse-folder-button", Button).focus()
 
     # ---------------------------------------------------------------- snapshot
     async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
@@ -108,12 +86,8 @@ class SaveScreen(Screen[None]):
         if summary.count:
             noun = "block" if summary.count == 1 else "blocks"
             self._count_label.update(
-                f"{summary.count} {noun} selected · {format_size(summary.total_bytes)}"
+                f"{summary.count:,} {noun}, {format_size(summary.total_bytes)}"
             )
-        else:
-            self._count_label.update("No block selected")
-        self._count_label.set_class(summary.count > 0, "-success")
-        self._count_label.set_class(summary.count == 0, "-primary")
         self._contiguous = summary.contiguous
         self._binary_choice.disabled = not summary.contiguous
         if not summary.contiguous and self._format is ExportFormat.BINARY:
@@ -122,7 +96,7 @@ class SaveScreen(Screen[None]):
         self._save_button.disabled = (
             self._saving or self._directory is None or summary.count == 0
         )
-        self._save_button.label = "Saving…" if self._saving else "Save"
+        self._save_button.label = "Saving" if self._saving else "Save"
         outcome = snapshot.save_outcome
         if outcome is not None and outcome is not self._seen_outcome:
             self._seen_outcome = outcome
@@ -138,20 +112,20 @@ class SaveScreen(Screen[None]):
         message = describe_outcome(outcome)
         if outcome.kind is SaveKind.SAVED:
             self.dismiss()
-            await install_and_push_modal(self.app, "save-modal", message)
+            await self.app.push_screen(MessageModal("save-modal", "Saved", message, "success"))
         else:
-            await install_and_push_modal(self.app, "save-error-modal", message)
+            await self.app.push_screen(
+                MessageModal("save-error-modal", "Not saved", message, "error")
+            )
 
     # ----------------------------------------------------------------- actions
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         binary = event.pressed.id == "format-binary"
         self._format = ExportFormat.BINARY if binary else ExportFormat.TEXT
-        self._hint.update(_BINARY_HINT if binary else _TEXT_HINT)
 
     async def on_button_pressed(self, event: Button.Pressed) -> None:
         actions = {
-            "go-back-button": self.action_go_back,
-            "edit-save-path-button": self.action_choose_folder,
+            "browse-folder-button": self.action_choose_folder,
             "save-button": self.action_save,
         }
         action = actions.get(event.button.id or "")
@@ -163,8 +137,9 @@ class SaveScreen(Screen[None]):
         def chosen(path: str | None) -> None:
             if path is not None:
                 self._directory = path
-                self._path_label.update(printable_label(path))
+                self._folder_label.update(printable_label(path))
                 self._save_button.disabled = self._saving
+                self.set_focus(self._save_button)
                 sync_bindings(self, self._save_button.disabled)
 
         self.app.push_screen(PathPickerScreen("directory", self._directory), chosen)
@@ -182,7 +157,7 @@ class SaveScreen(Screen[None]):
         if result is SaveStart.STARTED:
             self._saving = True
             self._save_button.disabled = True
-            self._save_button.label = "Saving…"
+            self._save_button.label = "Saving"
         else:
             self.notify(result.value.capitalize() + ".", severity="warning")
 
@@ -193,10 +168,9 @@ class SaveScreen(Screen[None]):
 
         self.app.push_screen(
             ConfirmModal(
-                "Save on this folder?",
-                "RecoverPy cannot prove that this folder is on another disk than the "
-                "device being recovered. Writing there may overwrite the data you are "
-                "trying to recover. Prefer a folder on a different disk (USB drive...).",
+                "Save in this folder?",
+                "It may be on the disk being recovered: saving there can overwrite the "
+                "data you are looking for. Prefer another disk.",
                 "Save anyway",
             ),
             answered,

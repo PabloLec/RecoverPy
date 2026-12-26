@@ -52,7 +52,7 @@ RECOVERPY_LIGHT = Theme(
 THEMES = (RECOVERPY_DARK, RECOVERPY_LIGHT)
 DEFAULT_THEME = RECOVERPY_DARK.name
 
-# Brand gradient (cyan -> violet -> pink), reused by the banner and progress bars.
+# Brand gradient (cyan -> violet -> pink), used by the name and the progress bar.
 BRAND_COLORS = ("#22D3EE", "#818CF8", "#A78BFA", "#F472B6")
 
 

@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from textual.widgets import Button, TextArea
+from textual.widgets import TextArea
 
 from recoverpy.bootstrap import build_controller
 from recoverpy.ui.app import RecoverpyApp
@@ -59,7 +59,7 @@ async def start_search(pilot, text: str = "Lorem ipsum") -> SearchScreen:
 async def open_first_result(pilot) -> ResultScreen:
     app = pilot.app
     await until(pilot, lambda: app.screen._result_list.selected_hit() is not None)
-    await pilot.press("o")
+    await pilot.press("enter")
     await until(pilot, lambda: isinstance(app.screen, ResultScreen))
     screen = app.screen
     await until(pilot, lambda: screen._preview is not None)
@@ -72,8 +72,8 @@ async def add_shown_block(pilot, count: int = 1) -> None:
     app = pilot.app
     await pilot.press("a")
     await until(pilot, lambda: app.controller.selection.summary().count == count)
-    save = app.screen.query_one("#save-button", Button)
-    await until(pilot, lambda: not save.disabled)
+    screen = app.screen
+    await until(pilot, lambda: screen.check_action("save", ()) is True)
 
 
 async def choose_folder(pilot, folder: Path) -> None:

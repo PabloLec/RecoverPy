@@ -12,17 +12,17 @@ import os
 from collections.abc import Callable
 from typing import Any, ClassVar
 
-from textual.app import App, ComposeResult
+from textual.app import App
 from textual.binding import Binding, BindingType
-from textual.widgets import Footer
 
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
-from recoverpy.lib.search.models import Hit
+from recoverpy.lib.search.models import Encoding, Hit
 from recoverpy.lib.storage.errors import ErrorKind, StorageError
+from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.log.logger import log
 from recoverpy.ui.css import get_css
-from recoverpy.ui.screens.modal import ConfirmModal, install_and_push_modal
+from recoverpy.ui.screens.modal import ConfirmModal, HelpModal
 from recoverpy.ui.screens.screen_params import ParamsScreen
 from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
@@ -34,25 +34,20 @@ FATAL_ERROR_MESSAGE = (
     "RecoverPy stopped after an unexpected internal error. "
     "No details are printed to protect the data being recovered."
 )
-NOT_ELEVATED_MESSAGE = (
-    "Not running with administrator rights: devices may be unreadable. "
-    "Disk images work without them."
-)
+NOT_ELEVATED_NOTE = "administrator rights needed"
 MACOS_PRIVACY_HINT = (
     "On macOS, privacy settings may also refuse it: the app running RecoverPy "
     "(Terminal, iTerm...) may need Full Disk Access in System Settings > "
     "Privacy & Security."
 )
-NO_RAW_DEVICES_MESSAGE = (
-    "Reading devices directly is not available on this system yet. "
-    "You can search disk image files."
-)
+NO_RAW_DEVICES_NOTE = "not available on this system"
 
 
 class RecoverpyApp(App[None]):
     TITLE = "RecoverPy"
-    SUB_TITLE = "Recover overwritten or deleted data"
     CSS_PATH = get_css()  # type: ignore[assignment]
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (80, "-wide")]  # noqa: RUF012
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (24, "-tall")]  # noqa: RUF012
     BINDINGS: ClassVar[list[BindingType]] = [
         # "?" stays typable in text fields (it may be searched); F1 works everywhere.
         Binding("question_mark", "show_keyboard_help", "Help", key_display="?"),
@@ -79,27 +74,25 @@ class RecoverpyApp(App[None]):
         self._initial_image = initial_image
         self._quitting = False
         self._polling = False
-        self._source_label = ""
-
-    def compose(self) -> ComposeResult:
-        yield Footer()
+        self.trail: tuple[str, ...] = ()
+        self.searched_line = ""
 
     async def on_mount(self) -> None:
-        await self.push_screen(ParamsScreen(initial_image=self._initial_image, name="params"))
+        await self.push_screen(
+            ParamsScreen(
+                initial_image=self._initial_image, device_note=self._device_note(), name="params"
+            )
+        )
         self.controller.refresh_sources()
         self.set_interval(POLL_INTERVAL, self._poll)
-        self._show_environment_advice()
-        self.notify("Press F1 for keyboard help", title="Tip", timeout=5)
 
-    def _show_environment_advice(self) -> None:
-        """Informative notices only: they never block the application."""
-        advice = self._advice
-        if advice is None:
-            return
-        if not advice.raw_devices_supported:
-            self.notify(NO_RAW_DEVICES_MESSAGE, title="Disk images only", timeout=8)
-        elif advice.elevated is False:
-            self.notify(NOT_ELEVATED_MESSAGE, title="Limited access", severity="warning", timeout=8)
+    def _device_note(self) -> str:
+        """Why devices may not be readable; it never blocks the application."""
+        if self._advice is None:
+            return ""
+        if not self._advice.raw_devices_supported:
+            return NO_RAW_DEVICES_NOTE
+        return NOT_ELEVATED_NOTE if self._advice.elevated is False else ""
 
     def _open_error_message(self, error: StorageError) -> str:
         """A refused open on macOS may be TCC as well as POSIX: say so, never
@@ -150,15 +143,24 @@ class RecoverpyApp(App[None]):
                 self.notify("The previous source is still closing.", severity="warning")
             return
         log.info("app - Search requested")
-        self._source_label = label
+        self._remember(label, message.text, message.encoding)
         screen = SearchScreen(name="search")
         await self.push_screen(screen)
-        screen.begin(message.text, label, encoding=message.encoding)
+        screen.begin(message.text, encoding=message.encoding)
+
+    def _remember(self, source: str, text: str, encoding: Encoding) -> None:
+        lines = [line for line in text.strip().splitlines() if line]
+        query = " ⏎ ".join(lines)
+        if encoding is not Encoding.UTF8:
+            query = f"{query} ({encoding.value})"
+        self.trail = (source, query)
+        # Bytes given in hexadecimal are not what the results show.
+        self.searched_line = printable_label(lines[0]) if encoding is not Encoding.HEX else ""
 
     async def open_result(self, hit: Hit) -> None:
         screen = ResultScreen(name="result")
         await self.push_screen(screen)
-        screen.open_hit(hit, self._source_label)
+        screen.open_hit(hit)
 
     async def open_save(self) -> None:
         await self.push_screen(SaveScreen(name="save"))
@@ -176,7 +178,7 @@ class RecoverpyApp(App[None]):
             await self.push_screen(
                 ConfirmModal(
                     "Quit without saving?",
-                    "Blocks added to the selection have not been saved and will be lost.",
+                    "The selected blocks will be lost.",
                     "Quit",
                 ),
                 answered,
@@ -188,7 +190,7 @@ class RecoverpyApp(App[None]):
         self._quitting = True
         self.controller.shutdown()
         if not self.controller.idle:
-            self.notify("Waiting for the system to finish the current operation…", timeout=30)
+            self.notify("Finishing the current read…", timeout=30)
 
     def _handle_exception(self, error: Exception) -> None:
         """Fatal error boundary (V8-A15).
@@ -211,24 +213,15 @@ class RecoverpyApp(App[None]):
             self.exit(return_code=1, message=FATAL_ERROR_MESSAGE)
 
     # -------------------------------------------------------------------- help
-    def _get_keyboard_help_message(self) -> str:
-        hidden_keys = {"left", "right", "up", "down"}
-        lines: list[str] = []
-        for active_binding in self.active_bindings.values():
-            binding = active_binding.binding
-            if not binding.show or not binding.description or binding.key in hidden_keys:
-                continue
-            lines.append(f"{binding.key_display or binding.key}: {binding.description}")
-        if not lines:
-            return "No keyboard shortcuts available."
-        return "Available shortcuts:\n" + "\n".join(sorted(set(lines), key=str.lower))
+    def _shortcuts(self) -> list[tuple[str, str]]:
+        """The shown bindings that apply now, in the order of the footer."""
+        rows = [
+            (self.get_key_display(active.binding), active.binding.description)
+            for active in self.screen.active_bindings.values()
+            if active.binding.show and active.binding.description
+        ]
+        return list(dict.fromkeys(rows))  # an action with two keys has one row
 
     async def action_show_keyboard_help(self) -> None:
-        if self.screen.name == "keyboard-help-modal":
-            return
-        await install_and_push_modal(
-            self,
-            name="keyboard-help-modal",
-            message=self._get_keyboard_help_message()
-            + "\n\nTip: Use Tab / Shift+Tab to move focus.",
-        )
+        if not isinstance(self.screen, HelpModal):
+            await self.push_screen(HelpModal("keyboard-help-modal", self._shortcuts()))

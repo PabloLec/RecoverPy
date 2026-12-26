@@ -1,0 +1,188 @@
+/* What is particular to each screen. */
+
+/* ---------- Search and source ---------- */
+#search-input {
+    width: 1fr;
+    min-width: 12; /* Textual cannot wrap the placeholder in no width */
+    height: auto;
+    min-height: 3;
+    max-height: 6;
+    padding: 0 1;
+}
+
+#encoding-select { width: 18; }
+.-narrow #encoding-select { width: 14; }
+.-narrow #start-search-button { display: none; }
+.-short #search-input { max-height: 3; }
+
+#devices-title {
+    height: 1;
+    margin-bottom: 1;
+    padding: 0 1;
+}
+
+.-short #devices-title { display: none; }
+
+#device-note {
+    margin-left: 2;
+    color: $warning;
+}
+
+.source-row { width: 1fr; }
+
+/* A disk image is given: no device is used. */
+SourceList.-unused > ListItem.-highlight,
+SourceList.-unused:focus > ListItem.-highlight { background: transparent; }
+SourceList.-unused { opacity: 45%; }
+
+#no-source, #no-match {
+    width: 1fr;
+    height: 1fr;
+    padding: 0 1;
+    color: $foreground-muted;
+}
+
+#image-row { margin-top: 1; }
+.-short #image-row { margin-top: 0; }
+
+/* ---------- Results ---------- */
+#search-state {
+    height: 1;
+    padding: 0 1;
+}
+
+#search-pulse { width: 2; color: $foreground-muted; }
+#search-pulse.-searching { color: $primary; }
+#search-pulse.-paused { color: $warning; }
+#search-pulse.-completed { color: $success; }
+#search-pulse.-failed { color: $error; }
+
+#search-summary {
+    width: 1fr;
+    text-align: right;
+    color: $foreground-muted;
+}
+
+#search-progress-bar {
+    width: 1fr;
+    height: 1;
+    margin: 0 1 1 1;
+}
+
+#search-progress-bar > Bar { width: 1fr; }
+#search-progress-bar > Bar > .bar--bar,
+#search-progress-bar > Bar > .bar--complete { background: $foreground 12%; }
+
+#search-notice {
+    margin: 0 1 1 1;
+    color: $warning;
+}
+
+#search-notice.-error { color: $error; }
+
+SearchResultList > ListItem { layout: horizontal; }
+
+.search-block {
+    padding-right: 2; /* a margin would shorten the highlighted line */
+    text-align: right;
+    color: $foreground-muted;
+}
+
+.search-line { width: 1fr; }
+
+/* ---------- Block ---------- */
+#block-info {
+    height: 1;
+    padding: 0 1;
+}
+
+#block-offset { margin-left: 2; color: $foreground-muted; }
+#block-changed { margin-left: 2; color: $warning; }
+#block-count { width: 1fr; text-align: right; color: $success; }
+
+#block-content {
+    height: 1fr;
+    margin-bottom: 1;
+    padding: 0 1;
+    background: transparent;
+    border: round $border;
+    overflow-y: auto;
+    scrollbar-size-vertical: 1;
+}
+
+#block-content:focus { background-tint: transparent; }
+#block-content.-selected { border: round $success; }
+#block-content.-error { border: round $error; color: $error; }
+
+/* ---------- Save ---------- */
+#save-count { margin: 0 1 1 1; }
+
+RadioSet {
+    width: auto;
+    height: 3;
+    layout: horizontal;
+    margin-bottom: 1;
+    padding: 0 1;
+}
+
+RadioSet > RadioButton { width: auto; margin-right: 3; }
+RadioSet > RadioButton > .toggle--button { background: transparent; color: $border; }
+RadioSet > RadioButton.-on > .toggle--button { background: transparent; color: $primary; }
+RadioSet > RadioButton.-selected > .toggle--label,
+RadioSet:focus > RadioButton.-selected > .toggle--label,
+RadioSet:blur > RadioButton.-selected > .toggle--label {
+    background: transparent;
+    color: $foreground;
+    text-style: none;
+}
+RadioSet:focus > RadioButton.-selected > .toggle--label { color: $primary; }
+SaveScreen #save-button { margin-left: 0; }
+
+/* ---------- Path picker ---------- */
+#path-places { width: 26; }
+.-narrow #path-places { display: none; }
+
+#path-tree {
+    height: 1fr;
+    padding: 0 1;
+    background: transparent;
+}
+
+#path-tree > .tree--guides,
+#path-tree > .tree--guides-hover,
+#path-tree > .tree--guides-selected { color: $border; }
+#path-tree > .tree--cursor { background: $primary 12%; color: $foreground; text-style: none; }
+#path-tree:focus > .tree--cursor { background: $primary 22%; }
+#path-tree > .tree--highlight-line { background: transparent; }
+#path-tree > .directory-tree--folder { color: $foreground; text-style: none; }
+
+/* ---------- Dialogs ---------- */
+ModalScreen {
+    align: center middle;
+    background: $background 75%;
+}
+
+#modal {
+    width: 64;
+    max-width: 94%;
+    height: auto;
+    max-height: 94%;
+    padding: 1 3;
+    border: round $border;
+    background: $background;
+    overflow-y: auto;
+}
+
+#modal-title { margin-bottom: 1; text-style: bold; color: $primary; }
+ModalScreen.-success #modal-title { color: $success; }
+ModalScreen.-warning #modal-title { color: $warning; }
+ModalScreen.-error #modal-title { color: $error; }
+
+#modal-message { width: 1fr; height: auto; }
+.shortcut-key { width: 14; color: $primary; }
+
+#modal-buttons {
+    height: auto;
+    margin-top: 1;
+    align-horizontal: right;
+}

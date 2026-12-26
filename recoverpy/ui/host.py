@@ -13,6 +13,8 @@ from recoverpy.lib.search.models import Hit
 
 class Host(Protocol):
     controller: Controller
+    trail: tuple[str, ...]  # the source, then the searched text
+    searched_line: str  # its first line as displayed, to highlight it
     places: Callable[[], list[str]]  # shortcut folders; may block
 
     async def open_result(self, hit: Hit) -> None: ...

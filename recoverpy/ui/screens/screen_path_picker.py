@@ -17,14 +17,13 @@ from typing import ClassVar, Literal
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, HorizontalGroup, Vertical
-from textual.content import Content
+from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Button, DirectoryTree, Footer, Header, Input, Label, Select
+from textual.widgets import Button, DirectoryTree, Footer, Input, Select
 
 from recoverpy.lib.text.text_processing import printable_label
-from recoverpy.ui import motion
 from recoverpy.ui.host import host
+from recoverpy.ui.widgets.top_bar import TopBar
 
 PickMode = Literal["file", "directory"]
 
@@ -33,93 +32,60 @@ class _Tree(DirectoryTree):
     # Single-width glyphs render consistently across terminals (emoji do not).
     ICON_NODE = "▸ "
     ICON_NODE_EXPANDED = "▾ "
+    ICON_FILE = "  "
 
     def __init__(self, path: str, *, folders_only: bool, **kwargs: object) -> None:
         super().__init__(path, **kwargs)  # type: ignore[arg-type]
         self._folders_only = folders_only
 
     def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
-        if not self._folders_only:
-            return paths
-        return [path for path in paths if path.is_dir()]
+        """Hidden files and folders are not listed; their path can be typed."""
+        return [
+            path
+            for path in paths
+            if not path.name.startswith(".") and (not self._folders_only or path.is_dir())
+        ]
 
 
 class PathPickerScreen(Screen[str | None]):
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("escape", "cancel", "Cancel", priority=True),
         Binding("backspace", "up", "Parent folder"),
+        Binding("escape", "cancel", "Cancel", priority=True),
     ]
 
     def __init__(self, mode: PickMode, start: str | None = None) -> None:
         super().__init__(name=f"pick-{mode}")
         self._mode: PickMode = mode
         self._start = start or str(Path.home())
-        self._selected: str | None = None
-        self._selected_label = Label("", id="selected-dir-label")
+        # The folder shown is the one chosen, until another one is.
+        self._selected = self._start
 
     def compose(self) -> ComposeResult:
         directory = self._mode == "directory"
-        yield Header(icon="◆")
-        self._path_input = Input(
-            value=self._start,
-            placeholder="Type or paste a folder" if directory else "Type or paste a path",
-            id="path-input",
-        )
+        self._path_input = Input(value=self._start, id="path-input")
+        self._path_input.border_title = "Folder" if directory else "Disk image"
         self._places = Select[str]([], prompt="Places", id="path-places", allow_blank=True)
-        yield HorizontalGroup(
-            self._path_input,
-            Button("Go", id="go-button"),
-            Button("Up", id="up-button"),
-            self._places,
-            id="path-bar",
-        )
-        tree = _Tree(self._start, folders_only=directory, id="path-directory-tree")
-        card = Vertical(tree, id="path-tree-card", classes="card")
-        if directory:
-            card.border_title = "Choose destination folder"
-            card.border_subtitle = "enter select · backspace up · prefer another disk"
-        else:
-            card.border_title = "Choose a disk image file"
-            card.border_subtitle = "enter open · backspace up"
-        yield card
-        yield HorizontalGroup(
-            Label("▸", id="selected-dir-icon"), self._selected_label, id="selected-dir-strip"
-        )
-        buttons = [Button("Cancel", id="cancel-button", variant="default")]
-        if directory:
-            buttons.append(
-                Button("Use this folder", id="confirm-button", variant="primary", disabled=True)
-            )
-        yield Horizontal(*buttons, id="path-edit-button-container", classes="action-bar")
-        yield Footer()
+        yield TopBar(trail=directory)
+        with Vertical(classes="page"):
+            with Horizontal(classes="field-row"):
+                yield self._path_input
+                yield self._places
+                if directory:
+                    yield Button("Use this folder", id="confirm-button", variant="primary")
+            yield _Tree(self._start, folders_only=directory, id="path-tree")
+        yield Footer(show_command_palette=False)
 
     async def on_mount(self) -> None:
-        self._refresh_label()
         self.query_one(DirectoryTree).focus()
-        if motion.enabled(self):
-            motion.stagger_in(
-                self.query(
-                    "#path-bar, #path-tree-card, #selected-dir-strip, #path-edit-button-container"
-                ).results(),
-                step=0.07,
-            )
         self.run_worker(self._load_places(), exclusive=True, group="places")
 
     async def _load_places(self) -> None:
         folders = await asyncio.to_thread(host(self).places)
         self._places.set_options((printable_label(folder), folder) for folder in folders)
 
-    def _refresh_label(self) -> None:
-        # Content.assemble never parses markup and the path is made printable.
-        noun = "Selected folder: " if self._mode == "directory" else "Selected file: "
-        shown = printable_label(self._selected) if self._selected else "none"
-        self._selected_label.update(Content.assemble((noun, "dim"), (shown, "bold $primary")))
-
     def _select(self, path: str) -> None:
         self._selected = path
-        self._refresh_label()
-        if self._mode == "directory":
-            self.query_one("#confirm-button", Button).disabled = False
+        self._path_input.value = path
 
     # ------------------------------------------------------------- navigation
     async def _navigate(self, path: str) -> None:
@@ -128,9 +94,7 @@ class PathPickerScreen(Screen[str | None]):
             return
         if await asyncio.to_thread(os.path.isdir, path):
             self.query_one(DirectoryTree).path = path
-            self._path_input.value = path
-            if self._mode == "directory":
-                self._select(path)
+            self._select(path)
         elif self._mode == "file" and await asyncio.to_thread(os.path.isfile, path):
             self.dismiss(path)
         else:
@@ -161,23 +125,20 @@ class PathPickerScreen(Screen[str | None]):
         event.stop()
         if self._mode == "directory":
             self._select(str(event.path))
-            self._path_input.value = str(event.path)
 
     def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
         event.stop()
         if self._mode == "file":
             self.dismiss(str(event.path))
 
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
+    @on(Button.Pressed, "#confirm-button")
+    async def _confirmed(self, event: Button.Pressed) -> None:
         event.stop()
-        if event.button.id == "confirm-button" and self._selected is not None:
+        typed = self._path_input.value
+        if typed != self._selected:
+            await self._navigate(typed)  # typed without Enter: check it first
+        if typed == self._selected:
             self.dismiss(self._selected)
-        elif event.button.id == "cancel-button":
-            self.dismiss(None)
-        elif event.button.id == "go-button":
-            await self._navigate(self._path_input.value)
-        elif event.button.id == "up-button":
-            await self.action_up()
 
     def action_cancel(self) -> None:
         self.dismiss(None)

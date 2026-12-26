@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from textual.widgets import Button, RichLog, TextArea
+from textual.widgets import Button, Label, RichLog, TextArea
 
 from recoverpy.bootstrap import build_controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
 from recoverpy.lib.export.models import SaveKind
 from recoverpy.lib.search.models import ScanState
-from recoverpy.ui.app import NO_RAW_DEVICES_MESSAGE, RecoverpyApp
+from recoverpy.ui.app import NO_RAW_DEVICES_NOTE, RecoverpyApp
 from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.screens.screen_result import ResultScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
@@ -83,7 +83,7 @@ async def test_save_is_unavailable_with_an_empty_selection(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await start_search(pilot)
         result = await open_first_result(pilot)
-        assert result.query_one("#save-button", Button).disabled
+        assert result.check_action("save", ()) is None  # greyed out
         await pilot.press("s")
         await pilot.pause()
         assert isinstance(app.screen, ResultScreen)
@@ -147,13 +147,15 @@ async def test_quit_with_unsaved_selection_asks_first_then_waits_for_workers(tmp
 
 
 @pytest.mark.asyncio
-async def test_environment_advice_is_a_notice_never_a_blocking_modal(tmp_path):
+async def test_environment_advice_is_a_note_never_a_blocking_modal(tmp_path):
     advice = EnvironmentAdvice(platform="linux", raw_devices_supported=False, elevated=False)
     app = RecoverpyApp(build_controller(), advice=advice)
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         assert app.screen.name == "params"
-        assert any(n.message == NO_RAW_DEVICES_MESSAGE for n in app._notifications)
+        note = app.screen.query_one("#device-note", Label)
+        assert str(note.render()) == NO_RAW_DEVICES_NOTE
+        assert not app._notifications
 
 
 @pytest.mark.asyncio
@@ -242,10 +244,7 @@ async def test_technical_devices_are_listed_only_on_demand():
         listed = app.screen.query_one(SourceList)
         await until(pilot, lambda: len(listed.sources) == 1)
         assert [source.label for source in listed.sources] == ["sda"]
-        card = app.screen.query_one("#partitions-card")
-        await until(pilot, lambda: "1 technical hidden" in str(card.border_subtitle))
         await pilot.press("ctrl+t")
         await until(pilot, lambda: len(listed.sources) == 2)
-        assert "hidden" not in str(card.border_subtitle)
         await pilot.press("ctrl+t")
         await until(pilot, lambda: len(listed.sources) == 1)

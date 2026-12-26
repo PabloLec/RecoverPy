@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
+from textual.binding import Binding, BindingType
 from textual.content import Content
 from textual.widgets import Label, ListItem, ListView
 
@@ -13,9 +14,10 @@ from recoverpy.lib.text.text_processing import UTF8, TextForm, printable_line
 from recoverpy.ui import motion
 
 # Cells reserved around the preview text besides the block digits: row accent
-# bar (1), row padding (2), gap after the inode column (2) and scrollbar (1).
+# bar (1), row padding (2), gap after the block column (2) and scrollbar (1).
 _ROW_CHROME_WIDTH = 6
 _MIN_BLOCK_DIGITS = 5
+_BLOCK_GAP = 2
 _FALLBACK_PREVIEW_WIDTH = 200
 _HIGHLIGHT_STYLE = "bold $accent"
 _ELLIPSIS = "…"
@@ -38,7 +40,7 @@ def render_preview(line: str, max_width: int, highlight: str = "") -> Content:
         start = match - context
         prefix = _ELLIPSIS
     # Matches near the start are shown as-is: padding them into the
-    # KWIC column left a large empty gap after the inode.
+    # KWIC column left a large empty gap after the block.
     visible = prefix + line[start:]
     content = Content(visible)
     if highlight:
@@ -63,15 +65,14 @@ class _ResultRow:
     label: Label
 
 
-def _build_row(hit: Hit, index: int, key: str, form: TextForm) -> _ResultRow:
+def _build_row(hit: Hit, key: str, form: TextForm) -> _ResultRow:
     # Recovered data is untrusted: markup stays disabled on every label.
     line = printable_line(hit.preview, form.aligned_to(hit.offset), hit.preview_offset)
-    block_label = Label(str(hit.block_index), markup=False, classes="search-inode")
+    block_label = Label(str(hit.block_index), markup=False, classes="search-block")
     label = Label(line, markup=False, classes="search-line")
     list_item = ListItem(
         block_label,
         label,
-        classes="search-result-odd" if index % 2 == 0 else "search-result-even",
         id=f"result-{key}-{hit.block_index}",
     )
     return _ResultRow(hit, line, list_item, block_label, label)
@@ -79,6 +80,8 @@ def _build_row(hit: Hit, index: int, key: str, form: TextForm) -> _ResultRow:
 
 class SearchResultList(ListView):
     """Shows one page of retained hits; never one widget per retained hit."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("enter", "select_cursor", "Open")]
 
     def __init__(self, *children: Any, **kwargs: Any) -> None:
         super().__init__(*children, **kwargs)
@@ -106,8 +109,7 @@ class SearchResultList(ListView):
             return
         tag = "-".join(str(part) for part in key)
         new_rows = [
-            _build_row(hit, index, tag, self.form)
-            for index, hit in enumerate(hits[len(self._rows) :], start=len(self._rows))
+            _build_row(hit, tag, self.form) for hit in hits[len(self._rows) :]
         ]
         if not new_rows:
             return
@@ -148,5 +150,5 @@ class SearchResultList(ListView):
 
     def _resize_item(self, index: int) -> None:
         row = self._rows[index]
-        row.block_label.styles.width = self._block_digits
+        row.block_label.styles.width = self._block_digits + _BLOCK_GAP
         row.label.update(render_preview(row.line, self._preview_width(), self.highlight))

@@ -28,6 +28,7 @@ from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.widgets.source_list import SourceList
+from recoverpy.ui.widgets.top_bar import TopBar
 from tests.ui.support import (
     BLOCK,
     NEEDLE,
@@ -190,7 +191,7 @@ async def test_a_block_of_nul_bytes_can_be_added_and_saved_exactly(tmp_path):
         result = await open_first_result(pilot)
         await pilot.press("left")
         await until(pilot, lambda: result._preview is not None and result._block_index == 2)
-        assert not result.query_one("#add-block-button", Button).disabled
+        assert result.check_action("select_block", ()) is True
         await add_shown_block(pilot)
         await pilot.press("s")
         await until(pilot, lambda: isinstance(app.screen, SaveScreen))
@@ -208,12 +209,15 @@ async def test_result_shows_offsets_and_a_block_can_be_removed(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await start_search(pilot)
         result = await open_first_result(pilot)
-        subtitle = str(result.query_one("#block-card").border_subtitle)
-        assert f"offset {3 * BLOCK:,} (0x{3 * BLOCK:x})" in subtitle
-        assert f"match at offset {3 * BLOCK + 10:,}" in subtitle
+        offset = str(result.query_one("#block-offset", Label).render())
+        assert offset == f"offset {3 * BLOCK:,} (0x{3 * BLOCK:x})"
+        found = [segment.text for line in result._content.lines for segment in line
+                 if segment.style is not None and segment.style.bold]
+        assert found == ["Lorem ipsum"]  # the searched text stands out
         await pilot.press("a")
         await until(pilot, lambda: app.controller.selection.summary().count == 1)
-        assert "Remove" in str(result.query_one("#add-block-button", Button).label)
+        await until(pilot, lambda: result.check_action("unselect_block", ()) is True)
+        assert result.check_action("select_block", ()) is False  # one action per key
         await pilot.press("a")
         await until(pilot, lambda: app.controller.selection.summary().count == 0)
 
@@ -367,7 +371,7 @@ async def test_a_read_error_can_be_skipped_after_explicit_confirmation(tmp_path)
     async with app.run_test(size=(120, 40)) as pilot:
         screen = await start_search(pilot)
         assert screen._run is not None and screen._run.state is ScanState.FAILED
-        await until(pilot, lambda: screen._skip_button.display)
+        await until(pilot, lambda: screen.check_action("skip_unreadable", ()))
         await pilot.press("u")
         await until(pilot, lambda: isinstance(app.screen, ConfirmModal))
         await pilot.click("#confirm-button")
@@ -376,8 +380,9 @@ async def test_a_read_error_can_be_skipped_after_explicit_confirmation(tmp_path)
             lambda: screen._run is not None and screen._run.state is ScanState.COMPLETED_WITH_GAPS,
         )
         assert screen._run.counters.admitted == 1
-        assert screen._unreadable_row.display and not screen._skip_button.display
-        assert "512 bytes skipped" in str(screen._unreadable_label.render())
+        assert not screen.check_action("skip_unreadable", ())
+        await until(pilot, lambda: "512 bytes could not be read, in 1 place"
+                    in str(screen._notice.render()))
 
 
 @pytest.mark.asyncio
@@ -390,7 +395,7 @@ async def test_a_multi_line_query_is_not_offered_to_skip_read_errors(tmp_path):
         screen = await start_search(pilot, "Lorem\nipsum")
         assert screen._run is not None and screen._run.state is ScanState.FAILED
         await pilot.pause()
-        assert not screen._skip_button.display
+        assert not screen.check_action("skip_unreadable", ())
         assert not controller.can_skip_unreadable()
 
 
@@ -405,7 +410,7 @@ async def test_a_utf16_search_shows_its_results_as_text(tmp_path):
         await until(pilot, lambda: len(screen._result_list.hits) == 1)
         row = screen._result_list._rows[0]
         assert "Lorem ipsum été" in row.line
-        assert "UTF-16 LE" in str(screen._query_label.render())
+        assert "UTF-16 LE" in str(screen.query_one(TopBar).render())
         result = await open_first_result(pilot)
         # The block view wraps lines: compare the text without the breaks.
         await until(pilot, lambda: "Lorem ipsum été" in "".join(
@@ -424,3 +429,59 @@ async def test_an_invalid_hex_query_is_explained_and_not_started(tmp_path):
         await pilot.pause()
         assert not isinstance(app.screen, SearchScreen)
         assert app.controller.poll().run is None
+
+
+@pytest.mark.asyncio
+async def test_enter_searches_and_shift_enter_adds_a_line(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        query = app.screen.query_one("#search-input", TextArea)
+        await pilot.press(*"Lorem", "shift+enter", *"ipsum")
+        assert query.text == "Lorem\nipsum"
+        query.load_text("Lorem")
+        await pilot.pause()
+        await pilot.press("enter")
+        await until(pilot, lambda: isinstance(app.screen, SearchScreen))
+        assert query.text == "Lorem"
+
+
+@pytest.mark.asyncio
+async def test_choosing_a_device_replaces_the_disk_image():
+    app = RecoverpyApp(_devices_controller([("sda", None), ("sdb", None)]), initial_image="a.img")
+    async with app.run_test(size=(120, 40)) as pilot:
+        listed = app.screen.query_one(SourceList)
+        await until(pilot, lambda: len(listed.children) == 2)
+        assert listed.has_class("-unused")  # the image is what would be searched
+        listed.focus()
+        await pilot.press("down", "enter")
+        await until(pilot, lambda: not listed.has_class("-unused"))
+        assert app.screen.query_one("#image-path-input", Input).value == ""
+        assert listed.selected() is not None
+
+
+@pytest.mark.asyncio
+async def test_picker_checks_a_folder_typed_without_enter(tmp_path):
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        picked: list[str | None] = []
+        (tmp_path / "usb").mkdir()
+        await app.push_screen(PathPickerScreen("directory", str(tmp_path)), picked.append)
+        field = app.screen.query_one("#path-input", Input)
+        field.value = str(tmp_path / "missing")
+        await pilot.click("#confirm-button")
+        await pilot.pause(0.2)
+        assert picked == []
+        field.value = str(tmp_path / "usb")
+        await pilot.click("#confirm-button")
+        await until(pilot, lambda: picked != [])
+    assert picked == [str(tmp_path / "usb")]
+
+
+@pytest.mark.parametrize("size", [(20, 8), (10, 5)])
+@pytest.mark.asyncio
+async def test_a_tiny_terminal_does_not_crash(size):
+    app = make_app()
+    async with app.run_test(size=size) as pilot:
+        await pilot.resize_terminal(120, 40)
+        await pilot.resize_terminal(*size)
+        assert app.screen.name == "params"
