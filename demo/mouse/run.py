@@ -43,15 +43,22 @@ BLOCK, UNDERLINE, BAR = b"\x1b[2 q", b"\x1b[4 q", b"\x1b[6 q"
 
 STEP_SECONDS = 1 / 60
 PRESS_SECONDS = 0.12
+READ_SECONDS = 0.05
 
 
 class Screen:
-    """What the command shows, forwarded to the terminal with the pointer on it."""
+    """What the command shows, forwarded to the terminal with the pointer on it.
+
+    It is forwarded at once and read apart: reading is slow, and would hold the
+    animations back.
+    """
 
     def __init__(self, columns: int, rows: int) -> None:
         self._screen = pyte.Screen(columns, rows)
         self._stream = pyte.ByteStream(self._screen)
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # for what is written
+        self._reading = threading.Lock()  # for the screen read from it
+        self._unread = b""
         self._pending = b""
         self._mark = b""
 
@@ -62,8 +69,15 @@ class Screen:
             end = unfinished.start() if unfinished and not is_character(unfinished[0]) else len(output)
             output, self._pending = output[:end], output[end:]
             output = output.replace(PIXELS_QUERY, b"")
-            self._stream.feed(PRIVATE.sub(b"", output))
             self._write(output)
+            self._unread += output
+
+    def read(self) -> None:
+        """Catch up with what was forwarded."""
+        with self._reading:
+            with self._lock:
+                output, self._unread = self._unread, b""
+            self._stream.feed(PRIVATE.sub(b"", output))
 
     def point(self, cell: Cell, *, pressed: bool = False) -> None:
         column, row = cell
@@ -78,7 +92,8 @@ class Screen:
 
     def find(self, text: str) -> Cell:
         """Middle of the last place where the text is."""
-        with self._lock:
+        self.read()
+        with self._reading:
             lines = list(self._screen.display)
         for row in reversed(range(len(lines))):
             column = lines[row].rfind(text)
@@ -169,6 +184,13 @@ def forward_output(command: int, screen: Screen) -> None:
         screen.show(output)
 
 
+def keep_reading(screen: Screen) -> None:
+    """Little by little, so that nothing is left to read when a click comes."""
+    while True:
+        screen.read()
+        time.sleep(READ_SECONDS)
+
+
 def follow_tape(command: int, mouse: Mouse) -> None:
     """Sends the keys to the command and obeys the orders for the mouse."""
     pending = b""
@@ -206,6 +228,7 @@ def main(argv: list[str]) -> int:
     tty.setraw(0)
     try:
         threading.Thread(target=obey, daemon=True).start()
+        threading.Thread(target=keep_reading, args=(screen,), daemon=True).start()
         forward_output(command, screen)
         screen.remove_pointer()
     finally:

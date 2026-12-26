@@ -16,7 +16,8 @@ Set Margin 24
 Set MarginFill "#2C2622"
 Set BorderRadius 10
 Set WindowBar Colorful
-Set Framerate 20
+# As many images as in the GIF: VHS would repeat some of them otherwise.
+Set Framerate 25
 Set TypingSpeed 55ms
 Set CursorBlink false
 # The colours of the "recoverpy" theme (recoverpy/ui/theme.py).

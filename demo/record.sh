@@ -11,6 +11,8 @@ new=$(mktemp)
 trap 'rm -f "$new"' EXIT
 
 docker build --file demo/Dockerfile --tag recoverpy-demo .
-docker run --rm --network none --tmpfs /sys/class/block:ro recoverpy-demo >"$new"
+# Priority over the other programs: without enough processor time, the images are
+# not all recorded and the animations stutter.
+docker run --rm --network none --cpu-shares 8192 --tmpfs /sys/class/block:ro recoverpy-demo >"$new"
 cat "$new" >"$output"
 echo "$output: $(($(wc -c <"$output") / 1024)) KiB"
