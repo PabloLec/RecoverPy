@@ -8,7 +8,10 @@ if [ -n "$(ls -A /sys/class/block)" ]; then
 fi
 mkdir -p "$HOME/recovered"
 exec 3>&1 >&2 # only the GIF goes to stdout
-/demo/disk-image.sh /demo/files "$HOME/usb-stick.img"
+/demo/disk-image.sh /demo/files /tmp/hard-disk.img
+# Read the programs once: the recording does not show a cold start.
+/app/.venv/bin/python -c "import sys; sys.path.append('/demo'); import computer, recoverpy.ui.app"
+/opt/mouse/bin/python -c "import pyte"
 PATH=/demo/mouse/bin:$PATH vhs /demo/demo.tape
 
 # What the demo shows must be true: the saved bytes are the deleted file.

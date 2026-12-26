@@ -22,7 +22,6 @@ import termios
 import threading
 import time
 import tty
-from collections.abc import Iterator
 
 import pyte
 
@@ -42,8 +41,8 @@ SAVE, RESTORE = b"\x1b7", b"\x1b8"
 SHOW, HIDE = b"\x1b[?25h", b"\x1b[?25l"
 BLOCK, UNDERLINE, BAR = b"\x1b[2 q", b"\x1b[4 q", b"\x1b[6 q"
 
-STEPS_PER_SECOND = 60
-PRESS_SECONDS = 0.15
+STEP_SECONDS = 1 / 60
+PRESS_SECONDS = 0.12
 
 
 class Screen:
@@ -105,7 +104,7 @@ class Mouse:
 
     def click(self, text: str) -> None:
         self._glide(self._screen.find(text))
-        time.sleep(0.12)
+        time.sleep(0.06)
         self._screen.point(self._cell, pressed=True)
         self._send(0, "M")
         time.sleep(PRESS_SECONDS)
@@ -113,30 +112,38 @@ class Mouse:
         self._screen.point(self._cell)
 
     def _glide(self, target: Cell) -> None:
-        for cell in path(self._cell, target):
+        """By the clock: a busy computer shows fewer steps, not a slower hand."""
+        start, began = self._cell, time.monotonic()
+        duration = glide_seconds(start, target)
+        while self._cell != target:
+            cell = on_the_way(start, target, min(1, (time.monotonic() - began) / duration))
             if cell != self._cell:
                 self._cell = cell
                 self._send(35, "M")
                 self._screen.point(cell)
-            time.sleep(1 / STEPS_PER_SECOND)
+            time.sleep(STEP_SECONDS)
 
     def _send(self, button: int, kind: str) -> None:
         column, row = self._cell
         write_all(self._command, f"\x1b[<{button};{column + 1};{row + 1}{kind}".encode())
 
 
-def path(start: Cell, target: Cell) -> Iterator[Cell]:
-    """Slow, fast, slow, along a slight arc: how a hand moves."""
+def glide_seconds(start: Cell, target: Cell) -> float:
+    """A hand goes faster when it goes far."""
+    # A cell is about twice as high as wide.
+    distance = math.hypot(target[0] - start[0], (target[1] - start[1]) * 2)
+    return min(0.5, 0.2 + distance / 300)
+
+
+def on_the_way(start: Cell, target: Cell, progress: float) -> Cell:
+    """Slow, fast, slow, along a slight arc."""
     across, down = target[0] - start[0], target[1] - start[1]
-    distance = math.hypot(across, down * 2)  # a cell is about twice as high as wide
-    steps = max(1, round(min(0.9, 0.35 + distance / 160) * STEPS_PER_SECOND))
-    for step in range(1, steps + 1):
-        done = (1 - math.cos(math.pi * step / steps)) / 2
-        bend = 0.06 * math.sin(math.pi * done)
-        yield (
-            round(start[0] + across * done + down * 2 * bend),
-            round(start[1] + down * done - abs(across) / 2 * bend),
-        )
+    done = (1 - math.cos(math.pi * progress)) / 2
+    bend = 0.06 * math.sin(math.pi * done)
+    return (
+        round(start[0] + across * done + down * 2 * bend),
+        round(start[1] + down * done - abs(across) / 2 * bend),
+    )
 
 
 def is_character(data: bytes) -> bool:

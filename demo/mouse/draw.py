@@ -19,7 +19,7 @@ ARROW = [(0, 0), (0, 25), (5.8, 19.6), (9.7, 28.6), (14, 26.8), (10.1, 18), (18,
 PAPER, INK = (255, 255, 255), (21, 18, 16)
 RING_FRAMES = 9
 FADE_FRAMES = 5
-SMOOTHING = (1, 2, 3, 2, 1)
+SMOOTHING = (1, 2, 1)
 LONGEST_GAP = 3  # frames taken while the screen was being redrawn
 
 

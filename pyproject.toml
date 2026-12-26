@@ -108,7 +108,8 @@ publish-url = "https://test.pypi.org/legacy/"
 explicit = true
 
 [tool.pyright]
-include = ["recoverpy", "scripts"]
+include = ["recoverpy", "scripts", "demo/computer.py"]
+extraPaths = ["demo"] # its disks are also those of scripts/ui_preview.py
 # Windows only: type-checked by the Windows pass of the lint job.
 exclude = ["scripts/qualification/conpty.py"]
 typeCheckingMode = "strict"

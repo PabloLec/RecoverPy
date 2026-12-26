@@ -21,10 +21,10 @@
 ## 🎬 Demo
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="RecoverPy finds a deleted text file in the image of a USB stick, by a few words that it contained, and saves it.">
+  <img src="docs/assets/demo.gif" alt="RecoverPy lists the disks of a computer, finds a deleted text file on one of them by a few words that it contained, and saves it on another.">
 </p>
 
-<p align="center"><sub>A file really deleted from an ext4 filesystem, recorded by <a href="demo/demo.tape">a script</a>.</sub></p>
+<p align="center"><sub>A file really deleted from an ext4 filesystem, on a demonstration computer, recorded by <a href="demo/demo.tape">a script</a>.</sub></p>
 
 ## 🔎 Overview
 

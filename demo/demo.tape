@@ -28,20 +28,23 @@ Wait+Line /❯/
 Show
 
 # 1. The file is gone.
-Type@30ms "# wedding-speech.txt was deleted from this USB stick..." Enter
+Type@30ms "# I deleted wedding-speech.txt from my hard disk..." Enter
 Sleep 700ms
-Type "recoverpy --source usb-stick.img" Sleep 500ms Enter
+Type "sudo recoverpy" Sleep 500ms Enter
 
-# 2. Search a few words that it contained.
-Wait+Screen /UTF-8/
-Sleep 2500ms
+# 2. Search a few words that it contained, on this disk.
+Wait+Screen /sdb1/
+Sleep 600ms
 Type "the night we met"
-Sleep 500ms
+Sleep 300ms
+Type@1ms "«sda1»"
+Sleep 900ms
 Type@1ms "«Search  »"
-Wait+Screen@30s /Completed/
-Sleep 1200ms
+Wait+Screen@30s /remember/
+Sleep 2s
 
-# 3. Look at the result that is the speech, not its draft.
+# 3. Look at the result that is the speech, not its draft. No need to wait for
+# the end of the search: it goes on.
 Type@1ms "«remember»"
 Wait+Screen /WEDDING SPEECH/
 Sleep 1500ms
