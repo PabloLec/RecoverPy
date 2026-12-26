@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from textual.widgets import Button, Label, RichLog, TextArea
+from textual.widgets import Button, RichLog, TextArea
 
 from recoverpy.bootstrap import build_controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
@@ -153,8 +153,7 @@ async def test_environment_advice_is_a_note_never_a_blocking_modal(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await pilot.pause()
         assert app.screen.name == "params"
-        note = app.screen.query_one("#device-note", Label)
-        assert str(note.render()) == NO_RAW_DEVICES_NOTE
+        assert app.screen.query_one("#source-card").border_subtitle == NO_RAW_DEVICES_NOTE
         assert not app._notifications
 
 

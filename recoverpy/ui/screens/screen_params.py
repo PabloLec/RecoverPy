@@ -4,22 +4,29 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Input, Label, ListView, Select, TextArea
+from textual.widgets import Button, Input, Select, TextArea
 
 from recoverpy.lib.application.models import ControllerSnapshot
 from recoverpy.lib.search.models import Encoding
 from recoverpy.lib.storage.models import SourceDescriptor
 from recoverpy.ui.host import host, sync_bindings
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
+from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
+from recoverpy.ui.widgets.banner import Banner
+from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.query_area import QueryArea
-from recoverpy.ui.widgets.source_list import SourceList
-from recoverpy.ui.widgets.top_bar import TopBar
+from recoverpy.ui.widgets.source_list import (
+    ChoiceMark,
+    SourceList,
+    columns_header,
+    name_width,
+)
 
 
 class ParamsScreen(Screen[None]):
@@ -54,6 +61,7 @@ class ParamsScreen(Screen[None]):
         self._device_note = device_note
         self._discovered: tuple[SourceDescriptor, ...] = ()
         self._show_technical = False
+        self._use_image = bool(initial_image)
 
     def compose(self) -> ComposeResult:
         self._search_input = QueryArea(
@@ -70,33 +78,48 @@ class ParamsScreen(Screen[None]):
             allow_blank=False,
             id="encoding-select",
         )
-        self._start_button = Button(
-            "Search", id="start-search-button", disabled=True, variant="primary"
-        )
         self._source_list = SourceList()
-        self._no_source = Label("", id="no-source")
-        self._image_input = Input(value=self._initial_image or "", id="image-path-input")
-        self._image_input.border_title = "Disk image"
+        self._columns = LiveLabel("", id="source-columns")
+        self._no_source = LiveLabel("", id="no-source")
+        self._image_mark = ChoiceMark(id="image-mark")
+        self._image_input = Input(
+            value=self._initial_image or "", placeholder="Disk image", id="image-path-input"
+        )
+        self._banner = Banner(id="banner")
 
-        yield TopBar(trail=False)
+        yield self._banner
         with Vertical(classes="page"):
-            with Horizontal(id="query-row", classes="field-row"):
+            with Horizontal(id="query-card", classes="card") as query_card:
+                query_card.border_title = "Search"
                 yield self._search_input
                 yield self._encoding_select
-                yield self._start_button
-            with Horizontal(id="devices-title"):
-                yield Label("Devices", classes="title")
-                yield Label(self._device_note, id="device-note", markup=False)
-            yield self._source_list
-            yield self._no_source
-            with Horizontal(id="image-row", classes="field-row"):
-                yield self._image_input
-                yield Button("Browse", id="browse-image-button")
-        yield Footer(show_command_palette=False)
+            with Vertical(id="source-card", classes="card") as source_card:
+                source_card.border_title = "In"
+                source_card.border_subtitle = self._device_note
+                yield self._columns
+                yield self._source_list
+                yield self._no_source
+                with Horizontal(id="image-row"):
+                    yield self._image_mark
+                    yield self._image_input
+                    yield Button("Browse", id="browse-image-button")
+        yield ActionBar(Action("start_search", "Search", "⏎", "primary"))
+        yield Keys()
 
     def on_mount(self) -> None:
         self.set_focus(self._search_input)
         self._source_list.display = False
+        self._columns.display = False
+        self._refresh_choice()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._banner.update_layout_for(event.size.width, event.size.height)
+
+    def on_screen_suspend(self) -> None:
+        self._banner.pause_animation()
+
+    def on_screen_resume(self) -> None:
+        self._banner.resume_animation()
 
     # ---------------------------------------------------------------- snapshot
     async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
@@ -116,54 +139,80 @@ class ParamsScreen(Screen[None]):
     async def _show_sources(self) -> None:
         sources = self._visible_sources()
         await self._source_list.show(sources)
-        self._source_list.display = bool(sources)
-        self._source_list.styles.max_height = len(sources)  # the image field follows it
+        self._columns.update(columns_header(name_width(sources)))
+        self._columns.display = self._source_list.display = bool(sources)
+        self._source_list.styles.max_height = len(sources)  # the image follows it
         self._no_source.display = not sources
-        self._refresh_start()
+        self._refresh_choice()
 
     # --------------------------------------------------------------- behaviour
     def _image_path(self) -> str | None:
         value = self._image_input.value
         return value if value.strip() else None
 
-    def _refresh_start(self) -> None:
-        image = self._image_path()
-        # An image takes precedence: the list shows that no device is used.
-        self._source_list.set_class(image is not None, "-unused")
-        has_source = image is not None or self._source_list.selected() is not None
-        self._start_button.disabled = not (self._search_input.text.strip() and has_source)
-        sync_bindings(self, self._start_button.disabled)
+    def _chosen_image(self) -> str | None:
+        return self._image_path() if self._use_image else None
+
+    def _chosen_device(self) -> SourceDescriptor | None:
+        return None if self._use_image else self._source_list.selected()
+
+    def _can_start(self) -> bool:
+        has_source = self._chosen_image() is not None or self._chosen_device() is not None
+        return has_source and bool(self._search_input.text.strip())
+
+    def _refresh_choice(self) -> None:
+        self._image_mark.set_chosen(self._chosen_image() is not None)
+        self._source_list.mark(in_use=not self._use_image)
+        sync_bindings(self, self._can_start())
 
     @on(TextArea.Changed)
-    @on(Input.Changed)
-    @on(ListView.Highlighted)
-    def _choice_changed(self) -> None:
-        self._refresh_start()
+    def _query_changed(self) -> None:
+        self._refresh_choice()
 
-    @on(ListView.Selected)
+    @on(Input.Changed)
+    def _image_changed(self) -> None:
+        self._use_image = self._image_path() is not None
+        self._refresh_choice()
+
+    @on(SourceList.Chosen)
     def _device_chosen(self) -> None:
-        self._image_input.value = ""
+        self._use_image = False
+        self._refresh_choice()
+
+    @on(events.DescendantFocus)
+    def _image_focused(self) -> None:
+        if self.focused is self._image_input and self._image_path() is not None:
+            self._use_image = True
+            self._refresh_choice()
 
     @on(QueryArea.Submitted)
+    @on(SourceList.Submitted)
     @on(Input.Submitted)
-    @on(Button.Pressed, "#start-search-button")
-    def action_start_search(self) -> None:
-        text = self._search_input.text
-        if not text.strip():
+    def _enter_pressed(self) -> None:
+        """Search, or go to what is still missing."""
+        if self._can_start():
+            self.action_start_search()
+        elif not self._search_input.text.strip():
             self.set_focus(self._search_input)
-            return
+        elif self._source_list.sources:
+            self.set_focus(self._source_list)
+            if self._source_list.index is None:
+                self._source_list.index = 0
+            self._device_chosen()
+        else:
+            self.set_focus(self._image_input)
+
+    def action_start_search(self) -> None:
         chosen = self._encoding_select.value
         encoding = chosen if isinstance(chosen, Encoding) else Encoding.UTF8
+        text = self._search_input.text
         problem = host(self).controller.query_problem(text, encoding)
         if problem is not None:
             self.notify(problem, severity="warning")
             return
-        image = self._image_path()
-        descriptor = None if image is not None else self._source_list.selected()
-        if image is None and descriptor is None:
-            self.notify("Choose a device or a disk image.", severity="warning")
-            return
-        self.app.post_message(self.StartRequested(text, image, descriptor, encoding))
+        self.app.post_message(
+            self.StartRequested(text, self._chosen_image(), self._chosen_device(), encoding)
+        )
 
     @on(Button.Pressed, "#browse-image-button")
     def action_browse_image(self) -> None:
@@ -182,6 +231,6 @@ class ParamsScreen(Screen[None]):
         await self._show_sources()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "start_search" and self._start_button.disabled:
+        if action == "start_search" and not self._can_start():
             return None
         return True

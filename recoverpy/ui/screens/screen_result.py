@@ -7,9 +7,9 @@ from typing import ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
+from textual.containers import Vertical
 from textual.screen import Screen
-from textual.widgets import Footer, Label, RichLog
+from textual.widgets import Label, RichLog
 
 from recoverpy.lib.application.models import ControllerSnapshot, Preview, SourcePhase
 from recoverpy.lib.export.models import AddResult
@@ -19,6 +19,7 @@ from recoverpy.lib.text.text_processing import printable_block
 from recoverpy.ui import motion
 from recoverpy.ui.host import Host, host, sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal
+from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
 from recoverpy.ui.widgets.top_bar import TopBar
 
 _UNPRINTABLE = r"·+"
@@ -43,30 +44,33 @@ class ResultScreen(Screen[None]):
         self._preview: Preview | None = None
         self._ticket: int | None = None
         self._selected_count = 0
+        self._offset = ""
 
     @property
     def _app(self) -> Host:
         return host(self)
 
     def compose(self) -> ComposeResult:
-        self._block_label = Label("", id="block-title", classes="title")
-        self._offset_label = Label("", id="block-offset", markup=False)
-        self._changed_label = Label("Changed since the search", id="block-changed")
-        self._count_label = Label("", id="block-count")
         # Recovered data is untrusted: markup stays disabled.
         self._content = RichLog(markup=False, wrap=True, id="block-content")
+        self._card = Vertical(self._content, id="block-card", classes="card")
+        self._changed = Label("Changed since the search", id="block-changed")
         yield TopBar()
         with Vertical(classes="page"):
-            with Horizontal(id="block-info"):
-                yield self._block_label
-                yield self._offset_label
-                yield self._changed_label
-                yield self._count_label
-            yield self._content
-        yield Footer(show_command_palette=False)
+            yield self._changed
+            yield self._card
+        yield ActionBar(
+            Action("previous", "Previous", "←"),
+            Action("next", "Next", "→"),
+            Action("select_block", "Select", "a", "primary"),
+            Action("unselect_block", "Unselect", "a"),
+            Action("save", "Save", "s", "primary"),
+            Action("go_back", "Results", "b"),
+        )
+        yield Keys()
 
     def on_mount(self) -> None:
-        self._changed_label.display = False
+        self._changed.display = False
         self.set_focus(self._content)
 
     def open_hit(self, hit: Hit) -> None:
@@ -78,7 +82,8 @@ class ResultScreen(Screen[None]):
         self._block_index = block_index
         self._preview = None
         self._ticket = self._app.controller.request_preview(block_index, hit)
-        self._block_label.update(f"Block {block_index}")
+        self._card.border_title = f"Block {block_index}"
+        self._card.border_subtitle = ""
         self._refresh_actions()
 
     # ---------------------------------------------------------------- snapshot
@@ -86,8 +91,6 @@ class ResultScreen(Screen[None]):
         if snapshot.source is not None:
             self._block_count = snapshot.source.block_count()
         self._selected_count = snapshot.selection.count
-        self._count_label.update(f"{self._selected_count:,} selected")
-        self._count_label.display = self._selected_count > 0
         invalid = snapshot.health is not None and snapshot.health is not HealthState.VALID
         if invalid or snapshot.phase is not SourcePhase.OPEN:
             if self._ticket is not None or self._preview is not None:
@@ -103,9 +106,9 @@ class ResultScreen(Screen[None]):
         self._preview = preview
         self._content.clear()
         self._content.write(self._styled(printable_block(preview.data, preview.form, preview.offset)))
-        self._content.remove_class("-error")
-        self._offset_label.update(f"offset {preview.offset:,} (0x{preview.offset:x})")
-        self._changed_label.display = preview.changed_since_scan
+        self._card.remove_class("-error")
+        self._offset = f"offset {preview.offset:,} (0x{preview.offset:x})"
+        self._changed.display = preview.changed_since_scan
         motion.fade_in(self._content, duration=motion.FAST)
 
     def _styled(self, block: str) -> Text:
@@ -114,7 +117,8 @@ class ResultScreen(Screen[None]):
         text = Text(block)
         text.highlight_regex(_UNPRINTABLE, colors["border"])
         if self._app.searched_line:
-            text.highlight_words([self._app.searched_line], f"bold {colors['accent']}")
+            found = f"bold {colors['on-mark']} on {colors['primary']}"
+            text.highlight_words([self._app.searched_line], found)
         return text
 
     def _show_error(self, message: str) -> None:
@@ -122,16 +126,18 @@ class ResultScreen(Screen[None]):
         self._preview = None
         self._content.clear()
         self._content.write(message)
-        self._content.add_class("-error")
-        self._offset_label.update("")
-        self._changed_label.display = False
+        self._card.add_class("-error")
+        self._offset = ""
+        self._changed.display = False
 
     def _is_selected(self) -> bool:
         return self._preview is not None and self._app.controller.preview_is_selected()
 
     def _refresh_actions(self) -> None:
         selected = self._is_selected()
-        self._content.set_class(selected, "-selected")
+        self._card.set_class(selected, "-selected")
+        count = f"{self._selected_count:,} selected" if self._selected_count else ""
+        self._card.border_subtitle = "   ".join(part for part in (count, self._offset) if part)
         sync_bindings(
             self,
             self._block_index,

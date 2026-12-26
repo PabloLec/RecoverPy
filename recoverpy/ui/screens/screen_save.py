@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Label, RadioButton, RadioSet
+from textual.widgets import Button, Label, RadioButton, RadioSet
 
 from recoverpy.lib.application.models import ControllerSnapshot, SaveStart
 from recoverpy.lib.export.models import ExportFormat, SaveKind, SaveOutcome
@@ -17,6 +18,7 @@ from recoverpy.log.logger import log
 from recoverpy.ui.host import Host, host, sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal, MessageModal
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
+from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
 from recoverpy.ui.widgets.source_list import format_size
 from recoverpy.ui.widgets.top_bar import TopBar
 
@@ -54,6 +56,7 @@ class SaveScreen(Screen[None]):
         self._format = ExportFormat.TEXT
         self._seen_outcome: SaveOutcome | None = None
         self._saving = False
+        self._has_blocks = False
         self._contiguous = True
 
     @property
@@ -61,21 +64,20 @@ class SaveScreen(Screen[None]):
         return host(self)
 
     def compose(self) -> ComposeResult:
-        self._count_label = Label("", id="save-count", classes="title")
-        self._folder_label = Label("", id="save-folder", markup=False)
-        self._folder_label.border_title = "Folder"
+        self._folder_label = Label("—", id="save-folder", markup=False)
         self._text_choice = RadioButton("Text", value=True, id="format-text")
         self._binary_choice = RadioButton("Exact bytes", id="format-binary")
-        self._save_button = Button("Save", id="save-button", variant="primary", disabled=True)
         yield TopBar()
         with Vertical(classes="page"):
-            yield self._count_label
-            with Horizontal(classes="field-row"):
+            with Horizontal(id="folder-card", classes="card") as folder_card:
+                folder_card.border_title = "Folder"
                 yield self._folder_label
-                yield Button("Browse", id="browse-folder-button")
-            yield RadioSet(self._text_choice, self._binary_choice, id="save-format")
-            yield self._save_button
-        yield Footer(show_command_palette=False)
+                yield Button("Browse  e", id="browse-folder-button")
+            with Horizontal(id="format-card", classes="card") as self._format_card:
+                self._format_card.border_title = "Save as"
+                yield RadioSet(self._text_choice, self._binary_choice, id="save-format")
+        yield ActionBar(Action("save", "Save", "s", "primary"), Action("go_back", "Back", "b"))
+        yield Keys()
 
     def on_mount(self) -> None:
         self.query_one("#browse-folder-button", Button).focus()
@@ -85,7 +87,7 @@ class SaveScreen(Screen[None]):
         summary = snapshot.selection
         if summary.count:
             noun = "block" if summary.count == 1 else "blocks"
-            self._count_label.update(
+            self._format_card.border_subtitle = (
                 f"{summary.count:,} {noun}, {format_size(summary.total_bytes)}"
             )
         self._contiguous = summary.contiguous
@@ -93,15 +95,12 @@ class SaveScreen(Screen[None]):
         if not summary.contiguous and self._format is ExportFormat.BINARY:
             self._text_choice.value = True
         self._saving = snapshot.saving
-        self._save_button.disabled = (
-            self._saving or self._directory is None or summary.count == 0
-        )
-        self._save_button.label = "Saving" if self._saving else "Save"
+        self._has_blocks = summary.count > 0
         outcome = snapshot.save_outcome
         if outcome is not None and outcome is not self._seen_outcome:
             self._seen_outcome = outcome
             await self._show_outcome(outcome)
-        sync_bindings(self, self._save_button.disabled)
+        sync_bindings(self, self._can_save())
 
     async def _show_outcome(self, outcome: SaveOutcome) -> None:
         log.info("save - Outcome: %s", outcome.kind.name)
@@ -123,31 +122,26 @@ class SaveScreen(Screen[None]):
         binary = event.pressed.id == "format-binary"
         self._format = ExportFormat.BINARY if binary else ExportFormat.TEXT
 
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        actions = {
-            "browse-folder-button": self.action_choose_folder,
-            "save-button": self.action_save,
-        }
-        action = actions.get(event.button.id or "")
-        if action is not None:
-            event.stop()
-            await action()
+    def _can_save(self) -> bool:
+        return self._has_blocks and self._directory is not None and not self._saving
 
+    @on(Button.Pressed, "#browse-folder-button")
     async def action_choose_folder(self) -> None:
         def chosen(path: str | None) -> None:
             if path is not None:
                 self._directory = path
                 self._folder_label.update(printable_label(path))
-                self._save_button.disabled = self._saving
-                self.set_focus(self._save_button)
-                sync_bindings(self, self._save_button.disabled)
+                sync_bindings(self, self._can_save())
+                self.call_after_refresh(self._focus_save)
 
         self.app.push_screen(PathPickerScreen("directory", self._directory), chosen)
 
+    def _focus_save(self) -> None:
+        self.query_one("#save-button", Button).focus()
+
     async def action_save(self) -> None:
-        if self._directory is None or self._saving:
-            return
-        self._start_save(consent=None)
+        if self._can_save():
+            self._start_save(consent=None)
 
     def _start_save(self, *, consent: str | None) -> None:
         directory = self._directory
@@ -156,8 +150,7 @@ class SaveScreen(Screen[None]):
         result = self._app.controller.save_selection(directory, self._format, consent=consent)
         if result is SaveStart.STARTED:
             self._saving = True
-            self._save_button.disabled = True
-            self._save_button.label = "Saving"
+            sync_bindings(self, self._can_save())
         else:
             self.notify(result.value.capitalize() + ".", severity="warning")
 
@@ -180,6 +173,6 @@ class SaveScreen(Screen[None]):
         self.dismiss()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "save" and self._save_button.disabled:
+        if action == "save" and not self._can_save():
             return None
         return True

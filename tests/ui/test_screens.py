@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from textual import events
 from textual.widgets import Button, DirectoryTree, Input, Label, Select, TextArea
+from textual.widgets._footer import FooterKey
 
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import SourcePhase
@@ -27,7 +28,8 @@ from recoverpy.ui.screens.modal import ConfirmModal
 from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.screens.screen_save import SaveScreen
 from recoverpy.ui.screens.screen_search import SearchScreen
-from recoverpy.ui.widgets.source_list import SourceList
+from recoverpy.ui.widgets.disk_map import DiskMap
+from recoverpy.ui.widgets.source_list import ChoiceMark, SourceList
 from recoverpy.ui.widgets.top_bar import TopBar
 from tests.ui.support import (
     BLOCK,
@@ -209,8 +211,8 @@ async def test_result_shows_offsets_and_a_block_can_be_removed(tmp_path):
     async with app.run_test(size=(120, 40)) as pilot:
         await start_search(pilot)
         result = await open_first_result(pilot)
-        offset = str(result.query_one("#block-offset", Label).render())
-        assert offset == f"offset {3 * BLOCK:,} (0x{3 * BLOCK:x})"
+        card = result.query_one("#block-card")
+        assert card.border_subtitle == f"offset {3 * BLOCK:,} (0x{3 * BLOCK:x})"
         found = [segment.text for line in result._content.lines for segment in line
                  if segment.style is not None and segment.style.bold]
         assert found == ["Lorem ipsum"]  # the searched text stands out
@@ -451,12 +453,44 @@ async def test_choosing_a_device_replaces_the_disk_image():
     async with app.run_test(size=(120, 40)) as pilot:
         listed = app.screen.query_one(SourceList)
         await until(pilot, lambda: len(listed.children) == 2)
-        assert listed.has_class("-unused")  # the image is what would be searched
+
+        def chosen() -> list[bool]:
+            return [mark.has_class("-chosen") for mark in app.screen.query(ChoiceMark)]
+
+        assert chosen() == [False, False, True]  # the image, below the devices
         listed.focus()
-        await pilot.press("down", "enter")
-        await until(pilot, lambda: not listed.has_class("-unused"))
-        assert app.screen.query_one("#image-path-input", Input).value == ""
-        assert listed.selected() is not None
+        await pilot.press("down")
+        await until(pilot, lambda: sum(chosen()[:2]) == 1)
+        assert not chosen()[2]
+        app.screen.query_one("#image-path-input", Input).focus()
+        await until(pilot, lambda: chosen() == [False, False, True])
+        await pilot.click("#source-1")
+        await until(pilot, lambda: chosen() == [False, True, False])
+
+
+@pytest.mark.asyncio
+async def test_an_action_is_shown_once_as_a_button_or_in_the_footer(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        await open_first_result(pilot)
+
+        def in_footer() -> bool:
+            return "select_block" in {key.action for key in app.screen.query(FooterKey)}
+
+        assert app.screen.query_one("#select-block-button").region.area > 0
+        await until(pilot, lambda: not in_footer())
+        await pilot.resize_terminal(60, 20)
+        await until(pilot, in_footer)  # no room for buttons
+        assert app.screen.query_one("#select-block-button").region.area == 0
+
+
+def test_the_disk_map_places_what_matters():
+    disk_map = DiskMap()
+    disk_map.show(read=50, size=100, found=[25], unreadable=[(0, 10)])
+    assert disk_map.cells(10) == ["unreadable", "read", "found", *["read"] * 2, *["unread"] * 5]
+    disk_map.show(read=100, size=100, found=[], unreadable=[(0, 10)])
+    assert disk_map.cells(10)[2:] == ["found", *["read"] * 7]
 
 
 @pytest.mark.asyncio

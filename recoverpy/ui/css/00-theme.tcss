@@ -1,14 +1,13 @@
 /* Shared look. Colours come from the active theme (recoverpy/ui/theme.py).
 
-   A screen is one page with wide margins: fields have a thin rounded line,
-   lists have none, and nothing is framed twice. */
+   A screen is a page of cards, then its actions, then the other keys. */
 
 Screen {
     background: $background;
     color: $foreground;
     scrollbar-color: $foreground 20%;
     scrollbar-color-hover: $foreground 40%;
-    scrollbar-color-active: $primary;
+    scrollbar-color-active: $mark-line;
     scrollbar-background: $background;
     scrollbar-background-hover: $background;
     scrollbar-background-active: $background;
@@ -18,14 +17,14 @@ Screen {
 
 TopBar {
     height: 3;
-    padding: 1 4; /* a margin would shrink the page below on both sides */
+    padding: 1 3; /* a margin would shrink the page below on both sides */
     text-wrap: nowrap;
     text-overflow: ellipsis;
 }
 
 .page {
     height: 1fr;
-    padding: 0 4;
+    padding: 0 2;
 }
 
 .-narrow TopBar { padding: 1 1; }
@@ -34,7 +33,7 @@ TopBar {
 
 Footer {
     background: $background;
-    padding: 0 3;
+    padding: 0 2;
 }
 
 .-narrow Footer { padding: 0; }
@@ -46,7 +45,7 @@ FooterKey {
 
 FooterKey .footer-key--key {
     background: $background;
-    color: $primary;
+    color: $foreground;
 }
 
 FooterKey .footer-key--description {
@@ -54,103 +53,112 @@ FooterKey .footer-key--description {
     color: $foreground-muted;
 }
 
-.title { text-style: bold; }
-
-/* ---------- Fields: one line, side by side ---------- */
-.field-row {
+/* ---------- Cards: the sections of a screen ---------- */
+.card {
     height: auto;
-    margin-bottom: 1;
-}
-
-.-short .field-row { margin-bottom: 0; }
-
-Input, TextArea, #save-folder, Select > SelectCurrent, RadioSet, Button {
-    background: transparent;
+    padding: 0 1;
     border: round $border;
-    border-title-color: $foreground-muted;
+    border-title-color: $foreground;
+    border-title-style: bold;
+    border-subtitle-color: $foreground-muted;
 }
 
-Input, #save-folder { width: 1fr; height: 3; padding: 0 1; }
+.card:focus-within { border: round $foreground 75%; }
+.card.-error { border: round $error; }
 
-Input:focus, TextArea:focus, RadioSet:focus, Select:focus > SelectCurrent {
-    background: transparent;
-    background-tint: transparent;
-    border: round $primary;
-    border-title-color: $primary;
+/* ---------- Fields: filled, inside a card ---------- */
+Input, TextArea, Select > SelectCurrent {
+    height: 1;
+    padding: 0 1;
+    border: none;
+    background: $panel;
+}
+
+Input, TextArea { width: 1fr; }
+
+Input:focus, TextArea:focus, Select:focus > SelectCurrent {
+    border: none;
+    background: $panel;
+    background-tint: $foreground 8%;
 }
 
 Input > .input--cursor, TextArea .text-area--cursor {
-    background: $primary;
+    background: $foreground;
     color: $background;
     text-style: none;
 }
 
-Input > .input--placeholder, TextArea .text-area--placeholder {
-    color: $foreground-muted;
-}
+Input > .input--placeholder, TextArea .text-area--placeholder { color: $foreground-muted; }
 
-Select { margin-left: 1; }
-Select > SelectCurrent { padding: 0 1; }
+Select { height: 1; margin-left: 1; }
 Select > SelectOverlay, Select > SelectOverlay:focus {
-    border: round $primary;
+    border: round $foreground 75%;
     background: $background;
     background-tint: transparent;
 }
 
-/* ---------- Buttons: an outline, filled only when focused ---------- */
+/* ---------- Buttons: a soft shape, half a line smaller than its box ---------- */
 Button {
     width: auto;
-    min-width: 10;
+    min-width: 8;
     height: 3;
-    margin-left: 1;
-    padding: 0 1;
+    padding: 0 2;
     color: $foreground;
-    text-style: none;
+    text-style: bold;
+    background: $panel;
+    border: inner $panel;
 }
 
-Button:hover, Button.-active {
-    background: transparent;
-    border: round $foreground-muted;
-    tint: transparent;
-}
-
-Button:focus {
-    background: transparent;
+Button:hover, Button:focus {
+    background: $foreground 28%;
     background-tint: transparent;
-    border: round $foreground;
+    border: inner $foreground 28%;
     text-style: bold;
 }
 
 Button.-primary {
-    background: transparent;
-    border: round $primary 60%;
-    color: $primary;
+    color: $on-mark;
+    background: $primary;
+    border: inner $primary;
 }
 
 Button.-primary:hover, Button.-primary:focus {
-    background: transparent;
-    border: round $primary;
-    color: $primary;
+    color: $on-mark;
+    background: $primary-lighten-1;
+    border: inner $primary-lighten-1;
 }
 
-Button.-warning {
-    background: transparent;
-    border: round $warning 60%;
-    color: $warning;
-}
-
+Button.-warning { color: $background; background: $warning; border: inner $warning; }
 Button.-warning:hover, Button.-warning:focus {
-    background: transparent;
-    border: round $warning;
-    color: $warning;
+    color: $background;
+    background: $warning-lighten-1;
+    border: inner $warning-lighten-1;
 }
+
+Button.-active { tint: transparent; }
 
 Button:disabled, Button.-primary:disabled {
-    background: transparent;
-    border: round $border;
     color: $foreground-muted;
-    text-opacity: 60%;
+    text-opacity: 70%;
+    background: $surface;
+    border: inner $surface;
 }
+
+/* Inside a card: on the line of the field. */
+.card Button {
+    height: 1;
+    margin-left: 1;
+    border: none;
+    padding: 0 2;
+}
+
+ActionBar {
+    height: 3;
+    padding: 0 3;
+}
+
+ActionBar > Button { margin-right: 1; }
+.-narrow ActionBar, .-short ActionBar { display: none; }
 
 /* ---------- Lists ---------- */
 ListView {
@@ -166,9 +174,9 @@ ListView > ListItem {
     text-style: none;
 }
 
-ListView > ListItem:hover { background: $primary 8%; }
-ListView > ListItem.-highlight { background: $primary 12%; color: $foreground; text-style: none; }
-ListView:focus > ListItem.-highlight { background: $primary 22%; color: $foreground; text-style: none; }
+ListView > ListItem:hover { background: $foreground 6%; }
+ListView > ListItem.-highlight { background: $foreground 9%; color: $foreground; text-style: none; }
+ListView:focus > ListItem.-highlight { background: $foreground 16%; color: $foreground; text-style: none; }
 
 ListItem Label {
     background: transparent;
@@ -182,7 +190,7 @@ ListView > ListItem.-highlight Label { text-style: none; }
 Toast {
     padding: 0 2;
     background: $panel;
-    border-left: outer $primary;
+    border-left: outer $mark-line;
 }
 
 Toast.-warning { border-left: outer $warning; }

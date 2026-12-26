@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="RecoverPy" width="auto">
+  <img src="docs/assets/logo.svg" alt="RecoverPy" width="auto">
   <h2>RecoverPy</h2>
   <em>Search disks, partitions and disk images for lost or deleted text, block by block.</em>
 

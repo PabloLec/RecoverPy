@@ -107,6 +107,10 @@ async def render(out: Path, theme: str | None, size: tuple[int, int], folder: Pa
 
         await shot("1-start")
         app.screen.query_one("#search-input", TextArea).load_text(QUERY)
+        app.screen.query_one("#source-list").focus()
+        await pilot.press("down", "down", "down")
+        await shot("1-device")
+        app.screen.query_one("#search-input").focus()
         app.screen.query_one("#image-path-input", Input).value = str(_sample_image(folder))
         await shot("2-ready")
         await pilot.press("ctrl+s")

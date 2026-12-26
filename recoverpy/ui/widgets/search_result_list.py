@@ -19,7 +19,7 @@ _ROW_CHROME_WIDTH = 6
 _MIN_BLOCK_DIGITS = 5
 _BLOCK_GAP = 2
 _FALLBACK_PREVIEW_WIDTH = 200
-_HIGHLIGHT_STYLE = "bold $accent"
+_HIGHLIGHT_STYLE = "bold $on-mark on $primary"
 _ELLIPSIS = "…"
 
 
@@ -27,7 +27,7 @@ def render_preview(line: str, max_width: int, highlight: str = "") -> Content:
     """Return the preview line fitted to `max_width` cells.
 
     The window is shifted so that the first occurrence of `highlight` is
-    visible, and every visible occurrence is styled with the accent color.
+    visible, and every visible occurrence is highlighted.
     Text is wrapped in `Content` verbatim, so it is never parsed as markup.
     """
     match = line.find(highlight) if highlight else -1
@@ -81,7 +81,9 @@ def _build_row(hit: Hit, key: str, form: TextForm) -> _ResultRow:
 class SearchResultList(ListView):
     """Shows one page of retained hits; never one widget per retained hit."""
 
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("enter", "select_cursor", "Open")]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("enter", "screen.open_result", "Open")
+    ]
 
     def __init__(self, *children: Any, **kwargs: Any) -> None:
         super().__init__(*children, **kwargs)
@@ -108,14 +110,14 @@ class SearchResultList(ListView):
         elif len(hits) == len(self._rows):
             return
         tag = "-".join(str(part) for part in key)
-        new_rows = [
-            _build_row(hit, tag, self.form) for hit in hits[len(self._rows) :]
-        ]
+        new_rows = [_build_row(hit, tag, self.form) for hit in hits[len(self._rows) :]]
         if not new_rows:
             return
         first_new = len(self._rows)
         self._rows.extend(new_rows)
-        digits = max(self._block_digits, *(len(str(r.hit.block_index)) for r in new_rows))
+        digits = max(
+            self._block_digits, *(len(str(r.hit.block_index)) for r in new_rows)
+        )
         if digits != self._block_digits:
             self._block_digits = digits
             self.on_resize()
@@ -151,4 +153,6 @@ class SearchResultList(ListView):
     def _resize_item(self, index: int) -> None:
         row = self._rows[index]
         row.block_label.styles.width = self._block_digits + _BLOCK_GAP
-        row.label.update(render_preview(row.line, self._preview_width(), self.highlight))
+        row.label.update(
+            render_preview(row.line, self._preview_width(), self.highlight)
+        )

@@ -11,7 +11,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Footer, Label, ListView, ProgressBar
+from textual.widgets import Digits, Label, ListView, ProgressBar
 
 from recoverpy.lib.application.models import ControllerSnapshot, SourcePhase
 from recoverpy.lib.search.models import MAX_PAGE_SIZE, Encoding, RunSnapshot, ScanState
@@ -19,9 +19,12 @@ from recoverpy.lib.text.text_processing import TextForm
 from recoverpy.log.logger import log
 from recoverpy.ui.host import Host, host, sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal
-from recoverpy.ui.theme import brand_gradient
+from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
+from recoverpy.ui.widgets.disk_map import DiskMap
+from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.search_result_list import SearchResultList
 from recoverpy.ui.widgets.search_status_pulse import SearchStatusPulse
+from recoverpy.ui.widgets.source_list import format_size
 from recoverpy.ui.widgets.top_bar import TopBar
 
 # Scan state -> (label, visual state).
@@ -32,11 +35,12 @@ _STATUS: Final[dict[ScanState, tuple[str, str]]] = {
     ScanState.PAUSED_LIMIT: ("Paused", "paused"),
     ScanState.CANCELLING: ("Stopping", "paused"),
     ScanState.COMPLETED: ("Completed", "completed"),
-    ScanState.COMPLETED_WITH_GAPS: ("Completed, except unreadable parts", "paused"),
+    ScanState.COMPLETED_WITH_GAPS: ("Completed with gaps", "paused"),
     ScanState.CANCELLED: ("Stopped", "paused"),
     ScanState.FAILED: ("Failed", "failed"),
 }
 _WHOLE_SOURCE: Final = (ScanState.COMPLETED, ScanState.COMPLETED_WITH_GAPS)
+_MAP_PAGES_PER_TICK: Final = 5
 _PAUSED: Final = (ScanState.PAUSED, ScanState.PAUSING)
 
 
@@ -52,6 +56,7 @@ def _plural(count: int, noun: str) -> str:
 
 class SearchScreen(Screen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("enter", "open_result", "Open", show=False),
         Binding("p", "pause", "Pause"),
         Binding("p", "resume", "Resume"),
         Binding("x", "stop", "Stop"),
@@ -73,6 +78,7 @@ class SearchScreen(Screen[None]):
         self._epoch = 0
         self._started_at: float | None = None
         self._finished_at: float | None = None
+        self._mapped = 0
 
     @property
     def _app(self) -> Host:
@@ -80,33 +86,62 @@ class SearchScreen(Screen[None]):
 
     def compose(self) -> ComposeResult:
         self._status_pulse = SearchStatusPulse(id="search-pulse")
-        self._status_label = Label("Opening", id="search-status", markup=False)
-        self._summary_label = Label("", id="search-summary", markup=False)
+        self._status_label = LiveLabel("Opening", id="search-status", markup=False)
+        self._progress_label = LiveLabel("0%", id="search-progress")
         self._progress_bar = ProgressBar(
-            total=100,
-            show_eta=False,
-            show_percentage=False,
-            gradient=brand_gradient(),
-            id="search-progress-bar",
+            total=100, show_eta=False, show_percentage=False, id="search-progress-bar"
         )
+        self._count = Digits("0", id="search-count")
+        self._count_noun = LiveLabel("results", id="search-count-noun")
+        self._map = DiskMap(id="disk-map")
+        self._read_label = LiveLabel("", classes="fact")
+        self._speed_label = LiveLabel("", classes="fact")
+        self._elapsed_label = LiveLabel("", classes="fact")
+        self._left_label = LiveLabel("", classes="fact")
         # What the user must know about the scan; it stays on the screen.
-        self._notice = Label("", id="search-notice", markup=False)
+        self._notice = LiveLabel("", id="search-notice", markup=False)
         self._notice.display = False
-        self._no_match = Label("No match", id="no-match")
+        self._no_match = LiveLabel("No match", id="no-match")
         self._no_match.display = False
         self._result_list = SearchResultList()
 
         yield TopBar()
-        with Vertical(classes="page"):
-            with Horizontal(id="search-state"):
-                yield self._status_pulse
-                yield self._status_label
-                yield self._summary_label
-            yield self._progress_bar
-            yield self._notice
-            yield self._no_match
-            yield self._result_list
-        yield Footer(show_command_palette=False)
+        with Horizontal(classes="page"):
+            with Vertical(id="results-card", classes="card") as self._results_card:
+                self._results_card.border_title = "Results"
+                yield self._no_match
+                yield self._result_list
+            with Vertical(id="scan-card", classes="card") as scan_card:
+                scan_card.border_title = "Scan"
+                with Horizontal(id="search-state"):
+                    yield self._status_pulse
+                    yield self._status_label
+                    yield self._progress_label
+                yield self._progress_bar
+                yield self._notice
+                with Horizontal(id="search-count-row"):
+                    yield self._count
+                    yield self._count_noun
+                yield self._map
+                for name, value in (
+                    ("Read", self._read_label),
+                    ("Speed", self._speed_label),
+                    ("Elapsed", self._elapsed_label),
+                    ("Left", self._left_label),
+                ):
+                    with Horizontal(classes="fact-row"):
+                        yield Label(name, classes="fact-name")
+                        yield value
+        yield ActionBar(
+            Action("open_result", "Open", "⏎", "primary"),
+            Action("pause", "Pause", "p"),
+            Action("resume", "Resume", "p"),
+            Action("stop", "Stop", "x"),
+            Action("release_lot", "Clear and continue", "l"),
+            Action("skip_unreadable", "Skip unreadable parts", "u"),
+            Action("back", "New search", "b"),
+        )
+        yield Keys()
 
     def on_screen_suspend(self) -> None:
         self._status_pulse.pause()
@@ -128,6 +163,8 @@ class SearchScreen(Screen[None]):
         self._epoch = 0
         self._started_at = None
         self._finished_at = None
+        self._mapped = 0
+        self._map.clear()
         self._result_list.form = TextForm(encoding.codec, encoding.unit)
         self._result_list.highlight = self._app.searched_line
         self._show_notice("")
@@ -171,10 +208,15 @@ class SearchScreen(Screen[None]):
         if run.retention_epoch != self._epoch:
             self._epoch = run.retention_epoch
             self._page = 0
+            self._mapped = 0
         self._page = min(self._page, self._pages(run) - 1)
         page = self._app.controller.page(self._page)
         if page is not None:
             await self._result_list.show_page((run.run_id, page.retention_epoch, self._page), page.rows)
+        title = f"page {self._page + 1}/{self._pages(run)}" if self._pages(run) > 1 else ""
+        if run.counters.discarded:
+            title = f"{run.counters.discarded:,} cleared  {title}".rstrip()
+        self._results_card.border_subtitle = title
         self._no_match.display = run.state in _WHOLE_SOURCE and run.counters.admitted == 0
 
     @staticmethod
@@ -183,25 +225,48 @@ class SearchScreen(Screen[None]):
 
     def _refresh_state(self, run: RunSnapshot) -> None:
         label, visual = _STATUS[run.state]
-        whole = run.state in _WHOLE_SOURCE
-        self._status_label.update(label if whole else f"{label}  {run.progress}%")
+        self._status_label.update(label)
         self._status_pulse.set_state(visual)
+        self._progress_label.update(f"{run.progress}%")
         self._progress_bar.update(progress=run.progress)
-        self._summary_label.update(self._summary(run))
+        self._count.update(f"{run.counters.admitted}")
+        self._count_noun.update("result" if run.counters.admitted == 1 else "results")
+        self._refresh_map(run)
+        self._refresh_facts(run)
         self._explain(run)
         self._sync_bindings()
 
-    def _summary(self, run: RunSnapshot) -> str:
-        parts = [_plural(run.counters.admitted, "result")]
-        if run.counters.discarded:
-            parts.append(f"{run.counters.discarded:,} cleared")
-        if self._pages(run) > 1:
-            parts.append(f"page {self._page + 1}/{self._pages(run)}")
-        if self._started_at is not None:
-            if run.state.terminal and self._finished_at is None:
-                self._finished_at = monotonic()
-            parts.append(_format_elapsed((self._finished_at or monotonic()) - self._started_at))
-        return "   ".join(parts)
+    def _refresh_map(self, run: RunSnapshot) -> None:
+        """Place the new results; the many of a large page come over a few ticks."""
+        found: list[int] = []
+        for _ in range(_MAP_PAGES_PER_TICK):
+            number, start = divmod(self._mapped, MAX_PAGE_SIZE)
+            page = self._app.controller.page(number)
+            rows = page.rows[start:] if page is not None else ()
+            found += [hit.offset for hit in rows]
+            self._mapped += len(rows)
+            if start + len(rows) < MAX_PAGE_SIZE:
+                break
+        gaps = run.unreadable.gaps if run.unreadable is not None else ()
+        self._map.show(
+            read=run.frontier,
+            size=run.size,
+            found=found,
+            unreadable=[(gap.start, gap.end) for gap in gaps],
+        )
+
+    def _refresh_facts(self, run: RunSnapshot) -> None:
+        if self._started_at is None:
+            return
+        if run.state.terminal and self._finished_at is None:
+            self._finished_at = monotonic()
+        elapsed = (self._finished_at or monotonic()) - self._started_at
+        speed = run.frontier / elapsed if elapsed > 0 else 0.0
+        self._read_label.update(f"{format_size(run.frontier)} of {format_size(run.size)}")
+        self._speed_label.update(f"{format_size(int(speed))}/s")
+        self._elapsed_label.update(_format_elapsed(elapsed))
+        left = (run.size - run.frontier) / speed if speed and not run.state.terminal else 0.0
+        self._left_label.update("—" if run.state.terminal else _format_elapsed(left))
 
     def _explain(self, run: RunSnapshot) -> None:
         if run.state is ScanState.FAILED:
@@ -240,7 +305,7 @@ class SearchScreen(Screen[None]):
         )
 
     @on(ListView.Selected)
-    async def _open_result(self) -> None:
+    async def action_open_result(self) -> None:
         hit = self._result_list.selected_hit()
         if hit is not None:
             log.info("search - Opening a result")
@@ -312,8 +377,10 @@ class SearchScreen(Screen[None]):
         self.dismiss()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        # Only the actions that apply now are shown.
+        # None greys an action out; False hides what does not apply now.
         run = self._run
+        if action == "open_result":
+            return True if self._result_list.selected_hit() is not None else None
         active = run is not None and not run.state.terminal
         paused = run is not None and run.state in _PAUSED
         if action == "pause":

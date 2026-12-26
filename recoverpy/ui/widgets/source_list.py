@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from textual.content import Content
+from textual.message import Message
 from textual.widgets import Label, ListItem, ListView
 
 from recoverpy.lib.storage.models import AccessState, MountState, SourceDescriptor
 from recoverpy.lib.text.text_processing import printable_label
+from recoverpy.ui.widgets.live_label import LiveLabel
 
 _NAME_WIDTH_RANGE = (6, 24)
 _FS_WIDTH = 8
@@ -37,18 +39,36 @@ def _fit(text: str, width: int) -> str:
 
 def name_width(sources: tuple[SourceDescriptor, ...]) -> int:
     low, high = _NAME_WIDTH_RANGE
-    longest = max((len(printable_label(source.label)) for source in sources), default=low)
+    longest = max(
+        (len(printable_label(source.label)) for source in sources), default=low
+    )
     return min(max(longest, low), high)
+
+
+def columns_header(width: int) -> str:
+    return "  ".join(
+        (
+            "DEVICE".ljust(width),
+            "SIZE".rjust(_SIZE_WIDTH),
+            "TYPE".ljust(_KIND_WIDTH),
+            "FORMAT".ljust(_FS_WIDTH),
+            "STATE",
+        )
+    )
 
 
 def _state(source: SourceDescriptor) -> tuple[str, str]:
     """What the user must know before choosing this source, if anything."""
     if source.mount_state is MountState.MOUNTED:
-        where = f" on {printable_label(source.mount_points[0])}" if source.mount_points else ""
+        where = (
+            f" on {printable_label(source.mount_points[0])}"
+            if source.mount_points
+            else ""
+        )
         return f"mounted{where}", "$warning"
     if source.access is AccessState.DENIED:
         return "no access", "$error"
-    return "", "$foreground-muted"
+    return "", "$foreground"
 
 
 def _row(source: SourceDescriptor, width: int) -> Label:
@@ -57,8 +77,9 @@ def _row(source: SourceDescriptor, width: int) -> Label:
     return Label(
         Content.assemble(
             (_fit(printable_label(source.label), width), "bold"),
-            (format_size(source.size_hint).rjust(_SIZE_WIDTH + 2), "$foreground"),
-            "   ",
+            "  ",
+            format_size(source.size_hint).rjust(_SIZE_WIDTH),
+            "  ",
             (_fit(source.kind.value, _KIND_WIDTH), "$foreground-muted"),
             "  ",
             (_fit(filesystem, _FS_WIDTH), "$foreground-muted"),
@@ -70,7 +91,26 @@ def _row(source: SourceDescriptor, width: int) -> Label:
     )
 
 
+class ChoiceMark(LiveLabel):
+    """Radio mark in front of a source."""
+
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__("○", id=id, classes="choice-mark", markup=False)
+
+    def set_chosen(self, chosen: bool) -> None:
+        self.update("●" if chosen else "○")
+        self.set_class(chosen, "-chosen")
+
+
 class SourceList(ListView):
+    """The highlighted device is the chosen one, unless an image is."""
+
+    class Submitted(Message):
+        """Enter was pressed on a device."""
+
+    class Chosen(Message):
+        """The user moved to a device or clicked on it."""
+
     def __init__(self, *children: Any, **kwargs: Any) -> None:
         super().__init__(*children, id="source-list", **kwargs)
         self._sources: tuple[SourceDescriptor, ...] = ()
@@ -81,8 +121,10 @@ class SourceList(ListView):
         self._sources = sources
         await self.clear()
         width = name_width(sources)
-        for index, source in enumerate(sources):
-            await self.append(ListItem(_row(source, width), id=f"source-{index}"))
+        await self.extend(
+            ListItem(ChoiceMark(), _row(source, width), id=f"source-{index}")
+            for index, source in enumerate(sources)
+        )
 
     @property
     def sources(self) -> tuple[SourceDescriptor, ...]:
@@ -93,3 +135,21 @@ class SourceList(ListView):
         if index is None or not 0 <= index < len(self._sources):
             return None
         return self._sources[index]
+
+    def mark(self, *, in_use: bool) -> None:
+        for index, mark in enumerate(self.query(ChoiceMark)):
+            mark.set_chosen(in_use and index == self.index)
+
+    def action_select_cursor(self) -> None:
+        self.post_message(self.Submitted())
+
+    def action_cursor_down(self) -> None:
+        super().action_cursor_down()
+        self.post_message(self.Chosen())
+
+    def action_cursor_up(self) -> None:
+        super().action_cursor_up()
+        self.post_message(self.Chosen())
+
+    def on_list_view_selected(self) -> None:
+        self.post_message(self.Chosen())

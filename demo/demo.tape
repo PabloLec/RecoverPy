@@ -10,17 +10,17 @@ Set Shell bash
 Set FontFamily "JetBrains Mono"
 Set FontSize 20
 Set Columns 104
-Set Rows 30
+Set Rows 34
 Set Padding 16
 Set Margin 24
-Set MarginFill "#1A2440"
+Set MarginFill "#2C2622"
 Set BorderRadius 10
 Set WindowBar Colorful
 Set Framerate 20
 Set TypingSpeed 55ms
 Set CursorBlink false
 # The colours of the "recoverpy" theme (recoverpy/ui/theme.py).
-Set Theme { "name": "recoverpy", "background": "#0B1020", "foreground": "#E2E8F0", "cursor": "#22D3EE", "selection": "#1A2440", "black": "#1A2440", "red": "#F87171", "green": "#34D399", "yellow": "#FBBF24", "blue": "#818CF8", "magenta": "#F472B6", "cyan": "#22D3EE", "white": "#E2E8F0", "brightBlack": "#64748B", "brightRed": "#F87171", "brightGreen": "#34D399", "brightYellow": "#FBBF24", "brightBlue": "#A78BFA", "brightMagenta": "#F472B6", "brightCyan": "#22D3EE", "brightWhite": "#F8FAFC" }
+Set Theme { "name": "recoverpy", "background": "#151210", "foreground": "#F3ECE6", "cursor": "#F79A5E", "selection": "#524840", "black": "#2C2622", "red": "#F2706A", "green": "#F79A5E", "yellow": "#E9CF74", "blue": "#ADA097", "magenta": "#F79A5E", "cyan": "#F79A5E", "white": "#F3ECE6", "brightBlack": "#85786F", "brightRed": "#F2706A", "brightGreen": "#F79A5E", "brightYellow": "#E9CF74", "brightBlue": "#ADA097", "brightMagenta": "#F79A5E", "brightCyan": "#F79A5E", "brightWhite": "#FFFFFF" }
 
 Hide
 Type "source /demo/prompt.sh" Enter
@@ -72,8 +72,7 @@ Sleep 400ms
 Enter
 Wait+Screen /│ .*sam\/recovered/
 Sleep 700ms
-Shift+Tab
-Enter
+Ctrl+S
 Wait+Screen /Exact bytes/
 Sleep 500ms
 Shift+Tab

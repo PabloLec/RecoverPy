@@ -1,84 +1,55 @@
 /* What is particular to each screen. */
 
 /* ---------- Search and source ---------- */
+#banner { margin: 1 0 1 0; }
+.-short #banner { margin: 0; }
+
+#query-card { padding: 1 2; }
 #search-input {
-    width: 1fr;
     min-width: 12; /* Textual cannot wrap the placeholder in no width */
     height: auto;
-    min-height: 3;
-    max-height: 6;
-    padding: 0 1;
+    max-height: 5;
 }
 
-#encoding-select { width: 18; }
+#encoding-select { width: 17; }
 .-narrow #encoding-select { width: 14; }
-.-narrow #start-search-button { display: none; }
-.-short #search-input { max-height: 3; }
 
-#devices-title {
-    height: 1;
-    margin-bottom: 1;
-    padding: 0 1;
+#source-card {
+    height: 1fr;
+    margin-top: 1;
+    padding: 1 2;
+    border-subtitle-color: $warning;
 }
 
-.-short #devices-title { display: none; }
+.-short #query-card, .-short #source-card { padding: 0 1; margin: 0; }
+.-short #source-columns { display: none; }
 
-#device-note {
-    margin-left: 2;
-    color: $warning;
-}
+#source-columns { height: 1; padding: 0 3; color: $foreground-muted; }
 
+SourceList > ListItem { layout: horizontal; }
+.choice-mark { width: 2; color: $foreground-muted; }
+.choice-mark.-chosen { color: $mark-line; }
 .source-row { width: 1fr; }
 
-/* A disk image is given: no device is used. */
-SourceList.-unused > ListItem.-highlight,
-SourceList.-unused:focus > ListItem.-highlight { background: transparent; }
-SourceList.-unused { opacity: 45%; }
+#image-row { height: 1; margin-top: 1; padding-left: 1; }
+.-short #image-row { margin-top: 0; }
 
 #no-source, #no-match {
     width: 1fr;
-    height: 1fr;
+    height: 1;
     padding: 0 1;
     color: $foreground-muted;
 }
 
-#image-row { margin-top: 1; }
-.-short #image-row { margin-top: 0; }
+/* ---------- Results and scan ---------- */
+#results-card { width: 1fr; height: 1fr; }
+#results-card, #scan-card { padding: 1 2; }
+#scan-card { width: 42; height: 1fr; margin-left: 1; overflow-y: auto; }
 
-/* ---------- Results ---------- */
-#search-state {
-    height: 1;
-    padding: 0 1;
-}
-
-#search-pulse { width: 2; color: $foreground-muted; }
-#search-pulse.-searching { color: $primary; }
-#search-pulse.-paused { color: $warning; }
-#search-pulse.-completed { color: $success; }
-#search-pulse.-failed { color: $error; }
-
-#search-summary {
-    width: 1fr;
-    text-align: right;
-    color: $foreground-muted;
-}
-
-#search-progress-bar {
-    width: 1fr;
-    height: 1;
-    margin: 0 1 1 1;
-}
-
-#search-progress-bar > Bar { width: 1fr; }
-#search-progress-bar > Bar > .bar--bar,
-#search-progress-bar > Bar > .bar--complete { background: $foreground 12%; }
-
-#search-notice {
-    margin: 0 1 1 1;
-    color: $warning;
-}
-
-#search-notice.-error { color: $error; }
+.-narrow #results-card, .-short #results-card,
+.-narrow #scan-card, .-short #scan-card { padding: 0 1; }
+.-narrow #scan-card { width: 22; margin-left: 0; }
+.-short #disk-map { display: none; }
 
 SearchResultList > ListItem { layout: horizontal; }
 
@@ -90,99 +61,117 @@ SearchResultList > ListItem { layout: horizontal; }
 
 .search-line { width: 1fr; }
 
-/* ---------- Block ---------- */
-#block-info {
-    height: 1;
-    padding: 0 1;
-}
+#search-state { height: 1; }
+#search-pulse { width: 2; color: $foreground; }
+#search-pulse.-paused { color: $warning; }
+#search-pulse.-completed { color: $success; }
+#search-pulse.-failed { color: $error; }
+#search-progress { width: 1fr; text-align: right; text-style: bold; }
 
-#block-offset { margin-left: 2; color: $foreground-muted; }
-#block-changed { margin-left: 2; color: $warning; }
-#block-count { width: 1fr; text-align: right; color: $success; }
+#search-progress-bar { width: 1fr; height: 1; }
+#search-progress-bar > Bar { width: 1fr; }
+#search-progress-bar > Bar > .bar--bar,
+#search-progress-bar > Bar > .bar--complete { color: $foreground; background: $panel; }
+
+#search-notice { margin-top: 1; color: $warning; }
+#search-notice.-error { color: $error; }
+
+#search-count-row { height: 3; margin: 1 0; }
+#search-count { width: auto; color: $mark-line; text-style: bold; }
+#search-count-noun { height: 3; margin-left: 1; content-align: left bottom; color: $foreground-muted; }
+
+.-short #search-count-row { margin: 0; }
+
+#disk-map { height: 1fr; min-height: 3; max-height: 9; margin-bottom: 1; }
+
+.fact-row { height: 1; }
+.fact-name { width: 9; color: $foreground-muted; }
+.fact { width: 1fr; text-align: right; }
+
+/* ---------- Block ---------- */
+#block-changed { padding: 0 2; color: $warning; }
+
+#block-card { height: 1fr; padding: 1 2; }
+.-short #block-card { padding: 0 1; }
+#block-card.-selected {
+    border: round $mark-line;
+    border-title-color: $mark-line;
+    border-subtitle-color: $foreground;
+}
+#block-card.-error { border: round $error; color: $error; }
 
 #block-content {
     height: 1fr;
-    margin-bottom: 1;
-    padding: 0 1;
     background: transparent;
-    border: round $border;
     overflow-y: auto;
     scrollbar-size-vertical: 1;
 }
 
 #block-content:focus { background-tint: transparent; }
-#block-content.-selected { border: round $success; }
-#block-content.-error { border: round $error; color: $error; }
 
 /* ---------- Save ---------- */
-#save-count { margin: 0 1 1 1; }
+#folder-card, #format-card { padding: 1 2; }
+#format-card { margin-top: 1; }
+.-short #folder-card, .-short #format-card { padding: 0 1; margin: 0; }
+#save-folder { width: 1fr; height: 1; padding: 0 1; background: $panel; }
 
-RadioSet {
-    width: auto;
-    height: 3;
+RadioSet, RadioSet:focus {
+    width: 1fr;
+    height: 1;
     layout: horizontal;
-    margin-bottom: 1;
-    padding: 0 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+    background-tint: transparent;
 }
 
-RadioSet > RadioButton { width: auto; margin-right: 3; }
+RadioSet > RadioButton { width: auto; margin-right: 4; }
 RadioSet > RadioButton > .toggle--button { background: transparent; color: $border; }
-RadioSet > RadioButton.-on > .toggle--button { background: transparent; color: $primary; }
+RadioSet > RadioButton.-on > .toggle--button { background: transparent; color: $mark-line; }
 RadioSet > RadioButton.-selected > .toggle--label,
-RadioSet:focus > RadioButton.-selected > .toggle--label,
 RadioSet:blur > RadioButton.-selected > .toggle--label {
     background: transparent;
     color: $foreground;
     text-style: none;
 }
-RadioSet:focus > RadioButton.-selected > .toggle--label { color: $primary; }
-SaveScreen #save-button { margin-left: 0; }
+RadioSet:focus > RadioButton.-selected > .toggle--label { background: transparent; text-style: underline; color: $foreground; }
 
 /* ---------- Path picker ---------- */
+#path-card { padding: 1 2; }
+.-short #path-card { padding: 0 1; }
 #path-places { width: 26; }
 .-narrow #path-places { display: none; }
-
-#path-tree {
-    height: 1fr;
-    padding: 0 1;
-    background: transparent;
-}
+#tree-card { height: 1fr; margin-top: 1; }
+.-short #tree-card { margin-top: 0; }
+#path-tree { height: 1fr; padding: 0 1; background: transparent; }
 
 #path-tree > .tree--guides,
 #path-tree > .tree--guides-hover,
 #path-tree > .tree--guides-selected { color: $border; }
-#path-tree > .tree--cursor { background: $primary 12%; color: $foreground; text-style: none; }
-#path-tree:focus > .tree--cursor { background: $primary 22%; }
+#path-tree > .tree--cursor { background: $foreground 9%; color: $foreground; text-style: none; }
+#path-tree:focus > .tree--cursor { background: $foreground 20%; text-style: bold; }
 #path-tree > .tree--highlight-line { background: transparent; }
 #path-tree > .directory-tree--folder { color: $foreground; text-style: none; }
 
 /* ---------- Dialogs ---------- */
-ModalScreen {
-    align: center middle;
-    background: $background 75%;
-}
+ModalScreen { align: center middle; background: $background 75%; }
 
 #modal {
     width: 64;
     max-width: 94%;
     height: auto;
     max-height: 94%;
-    padding: 1 3;
-    border: round $border;
+    padding: 1 3 0 3;
+    border: round $foreground 75%;
     background: $background;
     overflow-y: auto;
 }
 
-#modal-title { margin-bottom: 1; text-style: bold; color: $primary; }
+#modal-title { margin-bottom: 1; text-style: bold; }
 ModalScreen.-success #modal-title { color: $success; }
 ModalScreen.-warning #modal-title { color: $warning; }
 ModalScreen.-error #modal-title { color: $error; }
-
 #modal-message { width: 1fr; height: auto; }
-.shortcut-key { width: 14; color: $primary; }
-
-#modal-buttons {
-    height: auto;
-    margin-top: 1;
-    align-horizontal: right;
-}
+.shortcut-key { width: 14; text-style: bold; }
+#modal-buttons { height: auto; margin-top: 1; align-horizontal: right; }
+#modal-buttons > Button { margin-left: 1; }

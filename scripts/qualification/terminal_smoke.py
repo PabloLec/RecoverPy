@@ -51,7 +51,7 @@ def installed_command() -> str:
 def run(image: Path) -> None:
     terminal = Terminal.start([installed_command(), "--source", str(image)], SIZE)
     try:
-        terminal.wait_for_text("Disk image", STEP_TIMEOUT)
+        terminal.wait_for_text("UTF-8", STEP_TIMEOUT)
         check(True, "first screen drawn in a real terminal")
         changed = terminal.modes_changed()
         if changed is not None:
@@ -61,14 +61,15 @@ def run(image: Path) -> None:
         terminal.wait_for_text("Keyboard shortcuts", STEP_TIMEOUT, since=mark)
         mark = terminal.mark()
         terminal.type("\x1b", pause=0.6)  # Escape (alone, not a sequence prefix)
-        terminal.wait_for_text("Disk image", STEP_TIMEOUT, since=mark)  # screen redrawn
+        terminal.wait_for_text("UTF-8", STEP_TIMEOUT, since=mark)  # screen redrawn
         check(True, "F1 opens the keyboard help, Escape closes it")
         mark = terminal.mark()
         terminal.type(MARKER)
         terminal.wait_for_text(MARKER[:18], STEP_TIMEOUT, since=mark)  # echoed in the query
         terminal.type("\x13")  # Ctrl+S
         terminal.wait_for_text("Completed", STEP_TIMEOUT)
-        terminal.wait_for_text("1 result", STEP_TIMEOUT)
+        # The dot comes before the text on the disk: this is the result, not the query.
+        terminal.wait_for_text("." + MARKER[:18], STEP_TIMEOUT)
         check(True, "non-ASCII search typed, started with Ctrl+S, found its one match")
         for size in ((80, 24), (40, 12), SIZE):
             mark = terminal.mark()

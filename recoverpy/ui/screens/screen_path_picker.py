@@ -19,10 +19,11 @@ from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import Button, DirectoryTree, Footer, Input, Select
+from textual.widgets import DirectoryTree, Input, Select
 
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.ui.host import host
+from recoverpy.ui.widgets.actions import Action, ActionBar, Keys
 from recoverpy.ui.widgets.top_bar import TopBar
 
 PickMode = Literal["file", "directory"]
@@ -49,6 +50,7 @@ class _Tree(DirectoryTree):
 
 class PathPickerScreen(Screen[str | None]):
     BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("ctrl+s", "confirm", "Use this folder", priority=True),
         Binding("backspace", "up", "Parent folder"),
         Binding("escape", "cancel", "Cancel", priority=True),
     ]
@@ -63,17 +65,21 @@ class PathPickerScreen(Screen[str | None]):
     def compose(self) -> ComposeResult:
         directory = self._mode == "directory"
         self._path_input = Input(value=self._start, id="path-input")
-        self._path_input.border_title = "Folder" if directory else "Disk image"
         self._places = Select[str]([], prompt="Places", id="path-places", allow_blank=True)
-        yield TopBar(trail=directory)
+        yield TopBar()
         with Vertical(classes="page"):
-            with Horizontal(classes="field-row"):
+            with Horizontal(id="path-card", classes="card") as path_card:
+                path_card.border_title = "Folder" if directory else "Disk image"
                 yield self._path_input
                 yield self._places
-                if directory:
-                    yield Button("Use this folder", id="confirm-button", variant="primary")
-            yield _Tree(self._start, folders_only=directory, id="path-tree")
-        yield Footer(show_command_palette=False)
+            with Vertical(id="tree-card", classes="card"):
+                yield _Tree(self._start, folders_only=directory, id="path-tree")
+        yield ActionBar(
+            Action("confirm", "Use this folder", "^s", "primary"),
+            Action("up", "Parent folder", "⌫"),
+            Action("cancel", "Cancel", "esc"),
+        )
+        yield Keys()
 
     async def on_mount(self) -> None:
         self.query_one(DirectoryTree).focus()
@@ -131,9 +137,11 @@ class PathPickerScreen(Screen[str | None]):
         if self._mode == "file":
             self.dismiss(str(event.path))
 
-    @on(Button.Pressed, "#confirm-button")
-    async def _confirmed(self, event: Button.Pressed) -> None:
-        event.stop()
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        # An image is chosen in the tree, a folder also needs this action.
+        return action != "confirm" or self._mode == "directory"
+
+    async def action_confirm(self) -> None:
         typed = self._path_input.value
         if typed != self._selected:
             await self._navigate(typed)  # typed without Enter: check it first
