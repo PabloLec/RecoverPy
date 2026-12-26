@@ -1,13 +1,17 @@
 """Animated "RecoverPy" logo of the first screen.
 
 It shows what the application does: grains scattered over the screen come
-together and form the name, which then gains its depth. A light crosses it now and then, while stray
-grains drift on both sides.
+together and form the name, which then gains its depth. A light crosses it now
+and then, while stray grains drift on both sides.
+
+The animation follows the clock: a busy application shows fewer images of it,
+not a slower one.
 """
 
 from __future__ import annotations
 
 from itertools import groupby
+from time import monotonic
 from typing import NamedTuple
 
 from rich.segment import Segment
@@ -32,6 +36,10 @@ LOGO_LINES = (len(LOGO) + DEPTH + 3) // 4
 MIN_WIDTH = 92
 MIN_HEIGHT = 32
 
+_REDRAWS_PER_SECOND = 30
+_START_DELAY = 0.7  # seconds: the application is still building its first screen
+_LONGEST_STEP = 0.1  # seconds; after a longer stall the grains do not jump
+# Durations below are in frames, of which this many last one second.
 _FPS = 24
 _GATHER_FRAMES = 26  # flight of one grain
 _GATHER_SPREAD = 14  # the last letters start later
@@ -66,11 +74,49 @@ _SHADOW = _Look(1.0, 1.0, alpha=0.38)
 _Cells = dict[tuple[int, int], tuple[int, _Look]]
 
 
+class _Grain(NamedTuple):
+    """The flight of a dot of the letters, for one width of the screen."""
+
+    start: float  # frame
+    x: int  # where it ends
+    y: int
+    away_x: float  # how far from there it starts
+    away_y: float
+    looks: tuple[_Look, ...]  # by tenths of the way
+
+
+def _flights(width: int, left: int) -> list[_Grain]:
+    looks: dict[float, tuple[_Look, ...]] = {}
+    grains: list[_Grain] = []
+    for index, (x, y) in enumerate(_DOTS):
+        tone = round(y // 4 * 4 / len(LOGO), 2)
+        if tone not in looks:
+            looks[tone] = tuple(
+                _Look(tenth / 10, tone, 0.25 + 0.075 * tenth) for tenth in range(11)
+            )
+        end = 2 * left + x
+        grains.append(
+            _Grain(
+                _GATHER_SPREAD * x / len(LOGO[0]),
+                end,
+                y,
+                noise(index, 1) * width * 2 - end,
+                noise(index, 2) * LOGO_LINES * 4 - y,
+                looks[tone],
+            )
+        )
+    return grains
+
+
 def _put(cells: _Cells, x: int, y: int, look: _Look) -> None:
     """Add a dot; a cell has one colour, that of its most visible dot."""
     place = (x // 2, y // 4)
-    bits, shown = cells.get(place, (0, look))
-    cells[place] = (bits | dot_bit(x, y), max(shown, look))
+    found = cells.get(place)
+    if found is None:
+        cells[place] = (dot_bit(x, y), look)
+    else:
+        bits, shown = found
+        cells[place] = (bits | dot_bit(x, y), shown if shown is look else max(shown, look))
 
 
 class Banner(Widget):
@@ -83,17 +129,22 @@ class Banner(Widget):
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id)
         self._timer: Timer | None = None
-        self._frame = 0
+        self._frame = 0.0
+        self._start = 0.0  # time
+        self._last_step = 0.0
         self._cells: _Cells = {}
         self._still: _Cells = {}  # the finished name, and the width it was drawn for
         self._still_width = -1
-        self._drawn: tuple[int, int] | None = None  # (frame, width) of the cells
+        self._flights: list[_Grain] = []
+        self._flights_width = -1
+        self._drawn: tuple[float, int] | None = None  # (frame, width) of the cells
 
     # ---------------------------------------------------------------- animation
     def on_mount(self) -> None:
         if self.app.animation_level == "none":
             self._frame = _RAISED  # the whole name at once
-        self._timer = self.set_interval(1 / _FPS, self._advance, pause=True)
+        self._timer = self.set_interval(1 / _REDRAWS_PER_SECOND, self._advance, pause=True)
+        self._start = monotonic() + _START_DELAY
         self.resume_animation()
 
     def resume_animation(self) -> None:
@@ -103,6 +154,7 @@ class Banner(Widget):
             and not self.compact
             and self.app.animation_level != "none"
         ):
+            self._last_step = monotonic()
             self._timer.resume()
 
     def pause_animation(self) -> None:
@@ -110,9 +162,13 @@ class Banner(Widget):
             self._timer.pause()
 
     def _advance(self) -> None:
-        self._frame += 1
-        moving = self._frame <= _RAISED or self._glint_center() is not None
-        if moving or self._frame % _DRIFT_EVERY == 0:
+        now, before = monotonic(), self._frame
+        elapsed, self._last_step = now - self._last_step, now
+        if now < self._start:
+            return
+        self._frame += min(elapsed, _LONGEST_STEP) * _FPS
+        moving = before <= _RAISED or self._glint_center() is not None
+        if moving or before // _DRIFT_EVERY != self._frame // _DRIFT_EVERY:
             self.refresh()
 
     def _glint_center(self) -> float | None:
@@ -162,24 +218,20 @@ class Banner(Widget):
 
     def _put_letters(self, cells: _Cells, width: int, left: int) -> None:
         """The grains of the letters, on their way or arrived."""
-        for index, (x, y) in enumerate(_DOTS):
-            tone = round(y // 4 * 4 / len(LOGO), 2)
-            start = _GATHER_SPREAD * x / len(LOGO[0])
-            progress = min(1.0, max(0.0, (self._frame - start) / _GATHER_FRAMES))
-            rest = (1.0 - progress) ** 3
-            from_x, from_y = (
-                noise(index, 1) * width * 2,
-                noise(index, 2) * LOGO_LINES * 4,
-            )
-            at_x = 2 * left + x + (from_x - 2 * left - x) * rest
-            at_y = y + (from_y - y) * rest
-            near = round(1.0 - rest, 1) if rest else 1.0
-            _put(cells, int(at_x), int(at_y), _Look(near, tone, 0.25 + 0.75 * near))
+        if self._flights_width != width:
+            self._flights, self._flights_width = _flights(width, left), width
+        for start, x, y, away_x, away_y, looks in self._flights:
+            progress = (self._frame - start) / _GATHER_FRAMES
+            if progress >= 1.0:
+                _put(cells, x, y, looks[10])
+                continue
+            rest = (1.0 - max(0.0, progress)) ** 3
+            _put(cells, int(x + away_x * rest), int(y + away_y * rest), looks[round(10 - 10 * rest)])
 
     def _put_depth(self, cells: _Cells, left: int) -> None:
         """A cell has one colour: the depth only takes those free of letters."""
         behind: dict[tuple[int, int], int] = {}
-        for step in range(1, min(DEPTH, (self._frame - _GATHERED) // 3) + 1):
+        for step in range(1, min(DEPTH, int(self._frame - _GATHERED) // 3) + 1):
             for x, y in _DOTS:
                 place = (left + (x + step) // 2, (y + step) // 4)
                 if cells.get(place, _FREE)[1].lettered < 1.0:
