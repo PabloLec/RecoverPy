@@ -115,6 +115,8 @@ class SearchScreen(PageScreen[None]):
             self.dismiss()
             return
         if snapshot.phase is SourcePhase.OPEN and self._pending_query is not None:
+            if not self.settled:
+                return  # the search would slow the entrance of the screen down
             text, self._pending_query = self._pending_query, None
             if controller.start_search(
                 text, encoding=self._encoding, skip_unreadable=self._pending_skip

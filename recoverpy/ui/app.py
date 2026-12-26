@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 
 from textual.app import App
 from textual.binding import Binding, BindingType
+from textual.screen import Screen
 
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
@@ -106,6 +107,18 @@ class RecoverpyApp(App[None]):
         if error.kind is ErrorKind.ACCESS_DENIED and advice is not None and advice.platform == "darwin":
             return f"{message} {MACOS_PRIVACY_HINT}"
         return message
+
+    @property
+    def _background_screens(self) -> list[Screen[Any]]:
+        """The screens seen through the current one.
+
+        Textual always counts the one just below, even under an opaque screen:
+        each of its updates then repaints the whole terminal.
+        """
+        stack = self._screen_stack
+        if stack and stack[-1].styles.background.a == 1:
+            return []
+        return super()._background_screens  # pyright: ignore[reportUnknownVariableType]
 
     def on_unmount(self) -> None:
         # Leaving the app (any route) asks every owned worker to stop.

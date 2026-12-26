@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import groupby
+
 from textual.color import Color
 from textual.content import Content
 from textual.style import Style
@@ -11,9 +13,9 @@ from textual.widget import Widget
 from recoverpy.ui import motion
 
 _CELL = "●"
-_FPS = 12
-_FRESH_FRAMES = 10  # a new result starts white
-_BEAT_FRAMES = 14  # of the place being read
+_FPS = 25
+_FRESH_FRAMES = 20  # a new result starts white
+_BEAT_FRAMES = 30  # of the place being read
 _PLACES = 4096  # resolution kept, whatever the size of the widget
 
 
@@ -68,14 +70,17 @@ class DiskMap(Widget):
         places = {self._place(offset, size) for offset in found} - self._found
         self._found |= places
         self._reading = reading
+        animated = False
         if self._timer is not None and motion.enabled(self) and (reading or places):
+            animated = True
             self._fresh.update(dict.fromkeys(places, self._frame))
             self._timer.resume()
         for start, end in unreadable:
             self._unreadable.update(
                 range(self._place(start, size), self._place(end - 1, size) + 1)
             )
-        if before != (self._read, len(self._found), len(self._unreadable)):
+        # The animation already draws what changed at its next image.
+        if not animated and before != (self._read, len(self._found), len(self._unreadable)):
             self.refresh()
 
     def cells(self, count: int) -> list[str]:
@@ -101,7 +106,7 @@ class DiskMap(Widget):
         }
         count = columns * rows
         states = self.cells(count)
-        cells = [Content.styled(_CELL, styles[state]) for state in states]
+        cells = [styles[state] for state in states]
         if self._reading and motion.enabled(self):
             head = min(self._read * count // _PLACES, count - 1)
             if states[head] == "unread":
@@ -109,17 +114,18 @@ class DiskMap(Widget):
                     self._frame % _BEAT_FRAMES * 2 / _BEAT_FRAMES - 1
                 )
                 bright = Color.parse(colors["foreground"]).with_alpha(beat)
-                cells[head] = Content.styled(_CELL, Style(foreground=bright))
+                cells[head] = Style(foreground=bright)
         for place, born in self._fresh.items():
             age = (self._frame - born) / _FRESH_FRAMES
             fresh = Color(255, 255, 255).blend(
                 Color.parse(colors["mark-line"]), min(1.0, age)
             )
-            cells[place * count // _PLACES] = Content.styled(
-                _CELL, Style(foreground=fresh)
-            )
-        lines = [
-            Content(" ").join(cells[row : row + columns])
-            for row in range(0, count, columns)
-        ]
+            cells[place * count // _PLACES] = Style(foreground=fresh)
+        lines = [_line(cells[row : row + columns]) for row in range(0, count, columns)]
         return Content("\n").join(lines)
+
+
+def _line(cells: list[Style]) -> Content:
+    """Neighbours of the same colour are drawn together: far fewer parts to style."""
+    runs = [(f"{_CELL} " * len(list(run)), style) for style, run in groupby(cells)]
+    return Content.assemble(*runs).rstrip()

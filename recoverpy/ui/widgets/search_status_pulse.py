@@ -73,4 +73,5 @@ class SearchStatusPulse(Static):
 
     def _next_frame(self) -> None:
         self._frame = (self._frame + 1) % len(_SPINNER_FRAMES)
-        self.update(_SPINNER_FRAMES[self._frame])
+        # One cell for another: laying the whole screen out again is for nothing.
+        self.update(_SPINNER_FRAMES[self._frame], layout=False)

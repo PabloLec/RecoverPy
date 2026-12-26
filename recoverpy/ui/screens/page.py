@@ -31,6 +31,8 @@ class PageScreen(Screen[ResultT]):
         super().__init__(**kwargs)
         self.add_class(self.LAYOUT)
         self._actions_bar = ActionBar(*self.ACTIONS)
+        self._entered = False
+        self.settled = False  # is the content in place?
 
     @property
     def _app(self) -> Host:
@@ -53,4 +55,23 @@ class PageScreen(Screen[ResultT]):
 
     def on_mount(self) -> None:
         # Textual also calls the `on_mount` of the screen itself.
-        motion.rise_in(self.query(".card"), delay=self.ENTRANCE_DELAY)
+        motion.hide(self.query(".card"))
+
+    def on_screen_resume(self) -> None:
+        if not self._entered:
+            self._entered = True
+            # Building the screen takes longer than the animation, which would
+            # be over before the first image.
+            self.call_after_refresh(self._enter)
+
+    def _enter(self) -> None:
+        cards = self.query(".card")
+        motion.rise_in(cards, delay=self.ENTRANCE_DELAY)
+        if motion.enabled(self):
+            lasts = self.ENTRANCE_DELAY + len(cards) * motion.STAGGER + motion.BASE
+            self.set_timer(lasts, self._settle)
+        else:
+            self._settle()
+
+    def _settle(self) -> None:
+        self.settled = True

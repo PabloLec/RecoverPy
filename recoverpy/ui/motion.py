@@ -82,6 +82,13 @@ def slide_in(
     fade_in(widget, delay=delay, duration=duration)
 
 
+def hide(widgets: Iterable[Widget]) -> None:
+    """Keep widgets out of sight until they are brought in."""
+    for widget in widgets:
+        if enabled(widget):
+            widget.styles.opacity = 0.0
+
+
 def rise_in(widgets: Iterable[Widget], *, delay: float = 0.0) -> None:
     """Bring the parts of a screen in, one after the other, from just below."""
     for index, widget in enumerate(widgets):
