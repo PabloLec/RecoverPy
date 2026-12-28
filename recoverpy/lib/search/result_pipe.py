@@ -22,6 +22,7 @@ from threading import Condition
 from recoverpy.lib.search.models import (
     MAX_PAGE_SIZE,
     MAX_PREVIEW_BYTES,
+    RESULTS_PER_POLL,
     Hit,
     ResultCounters,
     ResultPage,
@@ -148,7 +149,7 @@ class ResultPipe:
             return self._done
 
     # ------------------------------------------------------------ consumer side
-    def drain(self, batch: int = 256) -> int:
+    def drain(self, batch: int = RESULTS_PER_POLL) -> int:
         """Move at most `batch` queued hits to the store (never blocks)."""
         moved = 0
         with self._cv:

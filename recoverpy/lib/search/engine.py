@@ -23,6 +23,7 @@ from collections.abc import Callable, Generator, Iterator
 from threading import Condition, Thread
 
 from recoverpy.lib.search.models import (
+    RESULTS_PER_POLL,
     Hit,
     RetentionBudget,
     RunSnapshot,
@@ -130,7 +131,7 @@ class ScanRun:
             self._thread.join(timeout)
         return not self._thread.is_alive()
 
-    def poll(self, batch: int = 256) -> RunSnapshot:
+    def poll(self, batch: int = RESULTS_PER_POLL) -> RunSnapshot:
         """Drain a bounded batch and return a coherent snapshot (UI thread)."""
         if self._terminal is None:
             self.pipe.drain(batch)

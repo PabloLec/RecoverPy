@@ -10,6 +10,9 @@ from recoverpy.lib.storage.errors import StorageError
 HIT_ACCOUNTING_OVERHEAD = 192
 MAX_PREVIEW_BYTES = 4096
 MAX_PAGE_SIZE = 200
+# Results in transit, and taken at each poll (20 per second): a search with many
+# results waits for the interface beyond that.
+RESULTS_PER_POLL = 2048
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +113,7 @@ class ScanSettings:
 class RetentionBudget:
     max_items: int = 50_000
     max_bytes: int = 32 << 20
-    queue_size: int = 256
+    queue_size: int = RESULTS_PER_POLL
 
     def __post_init__(self) -> None:
         values = (self.max_items, self.max_bytes, self.queue_size)
