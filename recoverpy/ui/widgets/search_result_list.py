@@ -23,6 +23,7 @@ _BLOCK_GAP = 2
 _FALLBACK_PREVIEW_WIDTH = 200
 _HIGHLIGHT_STYLE = "bold $on-mark on $primary"
 _ELLIPSIS = "…"
+_NEW_ROWS = 40  # at each call: a whole page at once would freeze the screen
 
 
 def render_preview(line: str, max_width: int, highlight: re.Pattern[str] | None = None) -> Content:
@@ -118,7 +119,7 @@ class SearchResultList(ListView):
         """Display `rows` for page `key` = (run id, version of the view, page).
 
         Same key: append the new rows only, and update the number of copies.
-        New key: rebuild (bounded page).
+        New key: rebuild (bounded page). Many new rows come over a few calls.
         """
         if key != self._page_key:
             self._page_key = key
@@ -131,7 +132,7 @@ class SearchResultList(ListView):
         if len(rows) == len(self._rows):
             return
         tag = "-".join(str(part) for part in key)
-        new_rows = [_build_row(row, tag, self.form) for row in rows[len(self._rows) :]]
+        new_rows = [_build_row(row, tag, self.form) for row in rows[len(self._rows) :][:_NEW_ROWS]]
         if not new_rows:
             return
         first_new = len(self._rows)

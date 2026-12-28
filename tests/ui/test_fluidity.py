@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import pytest
 
+from recoverpy.lib.search.models import MAX_PAGE_SIZE
 from recoverpy.ui.screens.modal import HelpModal
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.widgets.actions import Keys
 from recoverpy.ui.widgets.dots import DotCount
+from recoverpy.ui.widgets.search_result_list import SearchResultList
 from recoverpy.ui.widgets.search_status_pulse import SearchStatusPulse
-from tests.ui.support import in_place, make_app, make_image, start_search, until
+from tests.ui.support import (
+    BLOCK,
+    in_place,
+    make_app,
+    make_image,
+    start_search,
+    until,
+)
 
 
 @pytest.mark.asyncio
@@ -114,3 +123,23 @@ async def test_the_keys_are_built_again_only_when_they_change(tmp_path, monkeypa
         assert built == []
         await pilot.press("g")  # "Group copies" becomes "Ungroup copies"
         await until(pilot, lambda: len(built) == 1)
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_results_is_built_in_several_steps(tmp_path, monkeypatch):
+    image = tmp_path / "many.img"
+    image.write_bytes(b"a\n" * (300 * BLOCK // 2))  # a result per block
+    built = []
+    extend = SearchResultList.extend
+
+    def counted(self, items):
+        items = list(items)
+        built.append(len(items))
+        return extend(self, items)
+
+    monkeypatch.setattr(SearchResultList, "extend", counted)
+    app = make_app(image)
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = await start_search(pilot, "a")
+        await until(pilot, lambda: len(screen._result_list.hits) == MAX_PAGE_SIZE)
+    assert max(built) <= 40 and sum(built) == MAX_PAGE_SIZE
