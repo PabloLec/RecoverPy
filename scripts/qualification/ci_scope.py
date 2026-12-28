@@ -52,6 +52,7 @@ SYSTEM_TESTS = (
 _COMMON = (
     ("docs/", NONE),
     ("demo/", NONE),
+    ("packaging/", NONE),
     ("scripts/ui_preview.py", NONE),
     ("scripts/check.sh", NONE),
     ("scripts/qualification/architecture_guard.py", NONE),

@@ -71,6 +71,7 @@ Compared with 2.3:
   starting, and never reports a failed scan as completed.
 - Device names such as `dm-0` and `dm0` collided, and some names crashed
   the list. Sources get opaque identifiers.
+- The Arch package (AUR) had been stuck at 2.1.5, without its dependency.
 - Labels and mount paths containing markup or control characters were
   interpreted. They are now displayed literally and sanitized.
 - `--debug` wrote a log file at a predictable temporary path. The debug log

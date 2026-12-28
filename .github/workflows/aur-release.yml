@@ -12,28 +12,27 @@ permissions: {}
 
 jobs:
   aur-publish:
-    runs-on: ubuntu-latest
-    permissions: {}
-    env:
-      # Third-party tool pinned to a reviewed commit.
-      PIP2PKGBUILD_SHA: ed6ec2574ae835ddcbad84d297d5eca0f84e5b8e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.14"
+          persist-credentials: false
 
-      - name: Install and fix pip2pkgbuild
+      # From PyPI, as those who install the package will get it.
+      - name: Write the PKGBUILD of the published version
         run: |
-          git clone https://github.com/wenLiangcan/pip2pkgbuild.git
-          git -C pip2pkgbuild checkout --detach "$PIP2PKGBUILD_SHA"
-          sed -i "s/\/usr\/share\/licenses\/common/\//g" pip2pkgbuild/pip2pkgbuild/pip2pkgbuild.py
-
-      - name: Create PKGBUILD
-        run: |
-          python3 pip2pkgbuild/pip2pkgbuild/pip2pkgbuild.py --pep517 recoverpy
-      - name: Fix license
-        run: |
-          sed -i "s/license\=$PARTITION_COLUMN.*/license\=(GNU GPLv3)/" PKGBUILD
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          archive="recoverpy-$version.tar.gz"
+          curl --fail --silent --show-error --location --retry 10 --retry-delay 15 --retry-all-errors \
+            --output "$RUNNER_TEMP/$archive" \
+            "https://files.pythonhosted.org/packages/source/r/recoverpy/$archive"
+          packaging/aur/render.sh "$RUNNER_TEMP/$archive" "$RUNNER_TEMP/aur"
+          cp "$RUNNER_TEMP/aur/PKGBUILD" PKGBUILD
+          cat PKGBUILD
 
       - name: Publish AUR package
         uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0

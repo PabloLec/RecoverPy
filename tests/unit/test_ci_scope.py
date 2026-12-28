@@ -52,6 +52,7 @@ def _runners(changed, kind=QUALIFY, **options):
         ("docs/ARCHITECTURE.md", {LINUX}, {LINUX}),
         ("README.md", {LINUX}, {LINUX}),
         ("demo/demo.tape", {LINUX}, {LINUX}),
+        ("packaging/aur/PKGBUILD", {LINUX}, {LINUX}),
         # Not classified: every system.
         ("recoverpy/lib/new_zone/module.py", EVERY, EVERY),
         ("recoverpy/lib/platforms/new_adapter.py", EVERY, EVERY),

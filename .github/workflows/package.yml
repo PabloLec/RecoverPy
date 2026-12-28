@@ -5,6 +5,7 @@ name: Package smoke
 # No secret, no publication: this workflow only proves the artifacts. It runs
 # when what is packaged, started or displayed changes, on the machines chosen
 # by scripts/qualification/ci_scope.py; "[full ci]" works as in pytest.yml.
+# The releases call it, on every machine, and publish the artifacts it proved.
 
 on:
   push:
@@ -17,6 +18,7 @@ on:
       - recoverpy/ui/**
       - recoverpy/lib/platforms/*
       - scripts/qualification/*
+      - packaging/**
       - .github/workflows/package.yml
   pull_request:
     paths:
@@ -27,8 +29,10 @@ on:
       - recoverpy/ui/**
       - recoverpy/lib/platforms/*
       - scripts/qualification/*
+      - packaging/**
       - .github/workflows/package.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions: {}
 
@@ -99,12 +103,12 @@ jobs:
         run: |
           full=""
           case "$EVENT" in
-            workflow_dispatch) full="--full" ;;
             pull_request) base=$PULL_REQUEST_BASE ;;
             push)
               if git log -1 --format=%B | grep -qF '[full ci]'; then full="--full"; fi
               base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/package.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' || true)
               ;;
+            *) full="--full" ;;  # by hand, or called by a release
           esac
           python3 scripts/qualification/ci_scope.py package --base "${base:-}" $full | tee -a "$GITHUB_OUTPUT"
 
@@ -176,3 +180,25 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           "$PY" -I "$GITHUB_WORKSPACE/scripts/qualification/terminal_smoke.py"
+
+  arch:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: archlinux:latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the built artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Build, install and start the Arch package
+        run: bash packaging/aur/check.sh dist/recoverpy-*.tar.gz
