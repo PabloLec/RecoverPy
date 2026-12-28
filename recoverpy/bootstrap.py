@@ -8,6 +8,7 @@ builds the components and runs the Textual application.
 from __future__ import annotations
 
 import gc
+import signal
 import sys
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
     from recoverpy.lib.application.controller import Controller
     from recoverpy.lib.export.contracts import Destination
     from recoverpy.lib.storage.contracts import StorageBackend
+    from recoverpy.ui.app import RecoverpyApp
 
 TERMINAL_UNAVAILABLE_EXIT_CODE = 2
 # The search thread waits this long for the interface to give way. Longer than
@@ -153,6 +155,7 @@ def launch(*, debug: bool, source: str | None = None) -> int:
         initial_image=source,
         places=lambda: places.existing(sys.platform),
     )
+    _quit_when_terminated(app)
     # A full garbage collection stops the animations for a tenth of a second: it
     # leaves out what is loaded, which stays until the end, and is rarer.
     gc.freeze()
@@ -166,6 +169,17 @@ def launch(*, debug: bool, source: str | None = None) -> int:
         if ring is not None:
             _print_debug_log(ring.snapshot())
     return app.return_code if app.return_code is not None else 0
+
+
+def _quit_when_terminated(app: RecoverpyApp) -> None:
+    """`kill` gives the terminal back as it was, and lets a save end. Asked a
+    second time, or if a read never ends, it stops the process at once."""
+
+    def terminated(number: int, _frame: object) -> None:
+        signal.signal(number, signal.SIG_DFL)
+        app.end_from_signal(number)
+
+    signal.signal(signal.SIGTERM, terminated)
 
 
 def _print_debug_log(records: tuple[str, ...]) -> None:

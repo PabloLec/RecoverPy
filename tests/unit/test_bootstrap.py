@@ -78,8 +78,8 @@ def test_build_controller_registers_raw_devices_only_where_supported():
     linux = bootstrap.build_controller("linux")
     other = bootstrap.build_controller("freebsd14")
     try:
-        assert "linux-block" in linux._storage.backend_names and linux._topology is not None
-        assert other._storage.backend_names == ("image",) and other._topology is None
+        assert "linux-block" in linux._storage.backend_names and linux._saver._topology is not None
+        assert other._storage.backend_names == ("image",) and other._saver._topology is None
     finally:
         linux.shutdown()
         other.shutdown()
@@ -90,9 +90,9 @@ def test_windows_wiring_registers_the_raw_backend_only_with_the_api():
     try:
         names = controller._storage.backend_names
         if sys.platform == "win32":
-            assert "windows-raw" in names and controller._topology is not None
+            assert "windows-raw" in names and controller._saver._topology is not None
         else:
-            assert names == ("image",) and controller._topology is None
+            assert names == ("image",) and controller._saver._topology is None
     finally:
         controller.shutdown()
 
@@ -105,9 +105,9 @@ def test_macos_advice_and_wiring_need_the_native_surface(monkeypatch):
     try:
         names = controller._storage.backend_names
         if sys.platform == "darwin":
-            assert "darwin-raw" in names and controller._topology is not None
+            assert "darwin-raw" in names and controller._saver._topology is not None
         else:
-            assert names == ("image",) and controller._topology is None
+            assert names == ("image",) and controller._saver._topology is None
     finally:
         controller.shutdown()
 

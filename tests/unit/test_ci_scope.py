@@ -96,7 +96,7 @@ def test_tests_that_differ_by_system_are_repeated_there():
     listed here with its reason."""
     accepted = {
         "tests/raw_fakes.py",  # helper of the tests below
-        "tests/ui/test_screens.py",  # one test skipped on Windows
+        "tests/ui/test_results.py",  # one test skipped on Windows
         "tests/unit/application/test_controller.py",  # picks a real destination
         "tests/unit/test_ci_scope.py",
         "tests/architecture/test_architecture_guard.py",  # source samples

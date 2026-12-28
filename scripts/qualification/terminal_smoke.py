@@ -9,7 +9,8 @@ Windows) on a synthetic image, exactly as a user would launch it: the
 first screen is drawn, F1 opens the keyboard help and Escape closes it, a
 non-ASCII query typed and started with Ctrl+S runs to its end, the screen
 is redrawn after resizes down to 40x12, and Ctrl+Q quits with exit code 0.
-On POSIX the terminal modes must be restored afterwards.
+On POSIX the terminal modes must be restored afterwards, also when a signal
+ends the command.
 """
 
 from __future__ import annotations
@@ -85,9 +86,24 @@ def run(image: Path) -> None:
         terminal.close()
 
 
+def run_until_terminated(image: Path) -> None:
+    terminal = Terminal.start([installed_command(), "--source", str(image)], SIZE)
+    try:
+        terminal.wait_for_text("UTF-8", STEP_TIMEOUT)
+        if not terminal.terminate():
+            terminal.kill()
+            return
+        check(terminal.wait_exit(STEP_TIMEOUT) == 128 + 15, "ended by a termination signal")
+        check(terminal.modes_restored() is not False, "terminal modes restored after the signal")
+    finally:
+        terminal.close()
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as folder:
-        run(synthetic_image(Path(folder)))
+        image = synthetic_image(Path(folder))
+        run(image)
+        run_until_terminated(image)
     print("terminal smoke PASS")
     return 0
 

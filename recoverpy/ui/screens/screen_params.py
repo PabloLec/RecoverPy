@@ -21,8 +21,9 @@ from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
 from recoverpy.ui.widgets.actions import Action, ActionBar
 from recoverpy.ui.widgets.banner import Banner
 from recoverpy.ui.widgets.live_label import LiveLabel
+from recoverpy.ui.widgets.path_input import PathInput
 from recoverpy.ui.widgets.query_area import QueryArea
-from recoverpy.ui.widgets.rounded import Card, RoundCheckbox, RoundInput, RoundSelect
+from recoverpy.ui.widgets.rounded import Card, RoundCheckbox, RoundSelect
 from recoverpy.ui.widgets.source_list import (
     ChoiceMark,
     SourceList,
@@ -88,7 +89,7 @@ class ParamsScreen(PageScreen[None]):
         self._columns = LiveLabel("", id="source-columns")
         self._no_source = LiveLabel("", id="no-source", classes="empty")
         self._image_mark = ChoiceMark(id="image-mark")
-        self._image_input = RoundInput(
+        self._image_input = PathInput(
             value=self._initial_image or "", placeholder="Disk image", id="image-path-input"
         )
         self._banner = Banner(id="banner")
@@ -174,6 +175,10 @@ class ParamsScreen(PageScreen[None]):
     def _chosen_device(self) -> SourceDescriptor | None:
         return None if self._use_image else self._source_list.selected()
 
+    def _typed_device(self, path: str | None) -> SourceDescriptor | None:
+        """The device whose path (`/dev/sdb1`) was given instead of an image."""
+        return next((source for source in self._discovered if source.locator == path), None)
+
     def _can_start(self) -> bool:
         has_source = self._chosen_image() is not None or self._chosen_device() is not None
         return has_source and bool(self._search_input.text.strip())
@@ -238,8 +243,10 @@ class ParamsScreen(PageScreen[None]):
             return
         ignore_case = self._ignore_case.value and encoding is not Encoding.HEX
         terms = SearchTerms(text, encoding, ignore_case)
+        image = self._chosen_image()
+        device = self._chosen_device() or self._typed_device(image)
         self.app.post_message(
-            self.StartRequested(terms, self._chosen_image(), self._chosen_device())
+            self.StartRequested(terms, None if device is not None else image, device)
         )
 
     def action_browse_image(self) -> None:

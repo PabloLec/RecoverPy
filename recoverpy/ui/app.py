@@ -19,6 +19,7 @@ from textual.screen import Screen
 
 from recoverpy.lib.application.controller import Controller
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
+from recoverpy.lib.export.models import SaveOutcome
 from recoverpy.lib.search.models import Encoding, Hit, SearchTerms
 from recoverpy.lib.storage.errors import ErrorKind, StorageError
 from recoverpy.lib.text.text_processing import printable_label
@@ -27,7 +28,7 @@ from recoverpy.ui.css import get_css
 from recoverpy.ui.screens.modal import ConfirmModal, HelpModal
 from recoverpy.ui.screens.screen_params import ParamsScreen
 from recoverpy.ui.screens.screen_result import ResultScreen
-from recoverpy.ui.screens.screen_save import SaveScreen
+from recoverpy.ui.screens.screen_save import SaveScreen, outcome_dialog
 from recoverpy.ui.screens.screen_search import SearchScreen
 from recoverpy.ui.theme import DEFAULT_THEME, LAYOUT, THEMES
 
@@ -77,6 +78,9 @@ class RecoverpyApp(App[None]):
         self._initial_image = initial_image
         self._quitting = False
         self._polling = False
+        self._announced: SaveOutcome | None = None
+        self._end_signal: int | None = None
+        self.save_folder: str | None = None
         self.trail: tuple[str, ...] = ()
         self.searched: re.Pattern[str] | None = None
 
@@ -136,10 +140,25 @@ class RecoverpyApp(App[None]):
                 apply = getattr(screen, "apply_snapshot", None)
                 if apply is not None and screen.is_mounted:
                     await apply(snapshot)
+            await self._announce(snapshot.save_outcome)
+            if self._end_signal is not None and not self._quitting:
+                self._begin_quit()
             if self._quitting and self.controller.idle:
-                self.exit()
+                self.exit(return_code=128 + self._end_signal if self._end_signal else 0)
         finally:
             self._polling = False
+
+    async def _announce(self, outcome: SaveOutcome | None) -> None:
+        """Tell the end of a save, once, wherever the user has gone meanwhile."""
+        if outcome is None or outcome is self._announced:
+            return
+        self._announced = outcome
+        log.info("save - Outcome: %s", outcome.kind.name)
+        for screen in self.screen_stack:
+            if isinstance(screen, SaveScreen):
+                await screen.show_outcome(outcome)
+                return
+        await self.push_screen(outcome_dialog(outcome))
 
     # -------------------------------------------------------------- navigation
     async def on_params_screen_start_requested(self, message: ParamsScreen.StartRequested) -> None:
@@ -208,6 +227,11 @@ class RecoverpyApp(App[None]):
             )
             return
         self._begin_quit()
+
+    def end_from_signal(self, number: int) -> None:
+        """Quit at the next poll, without a question: nothing else is safe to do
+        in a signal handler, which runs in the middle of anything."""
+        self._end_signal = number
 
     def _begin_quit(self) -> None:
         self._quitting = True

@@ -69,6 +69,10 @@ class PosixTerminal(Terminal):
     def exit_code(self) -> int | None:
         return self._process.poll()
 
+    def terminate(self) -> bool:
+        self._process.terminate()
+        return True
+
     def kill(self) -> None:
         self._process.kill()
 

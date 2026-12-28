@@ -16,6 +16,7 @@ class Host(Protocol):
     controller: Controller
     trail: tuple[str, ...]  # the source, then the searched text
     searched: re.Pattern[str] | None  # its first line as displayed, to highlight it
+    save_folder: str | None  # the last one chosen
     places: Callable[[], list[str]]  # shortcut folders; may block
 
     async def open_result(self, hit: Hit) -> None: ...

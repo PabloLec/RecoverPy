@@ -14,11 +14,11 @@ return, then closes the transport exactly once.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from itertools import count
-from threading import Event, Thread
+from threading import Thread
 
-from recoverpy.lib.application.consent import ExportAttempt
+from recoverpy.lib.application.closing import SourceCloser, close_opened
 from recoverpy.lib.application.models import (
     ControllerSnapshot,
     Preview,
@@ -27,22 +27,20 @@ from recoverpy.lib.application.models import (
     Surroundings,
 )
 from recoverpy.lib.application.priority import InterfacePriority
-from recoverpy.lib.application.result_view import ResultView
-from recoverpy.lib.application.surroundings import BlockReader, find_surroundings
-from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
-from recoverpy.lib.export.contracts import no_guard
-from recoverpy.lib.export.models import (
-    AddResult,
-    ExportFormat,
-    SaveKind,
-    SaveOutcome,
-    SelectedBlock,
+from recoverpy.lib.application.reading import (
+    Answer,
+    PreviewRequest,
+    Request,
+    SurroundingsRequest,
+    answer,
 )
-from recoverpy.lib.export.policy import ExportRefused
+from recoverpy.lib.application.result_view import ResultView
+from recoverpy.lib.application.saving import Saver
+from recoverpy.lib.application.workers import HandoffState, LatestWorker, OpenHandoff
+from recoverpy.lib.export.models import AddResult, ExportFormat, SelectedBlock
 from recoverpy.lib.export.selection import Selection
 from recoverpy.lib.export.service import ExportService
-from recoverpy.lib.search.capture import Capture, compare_hit
-from recoverpy.lib.search.engine import ScanCancelled, ScanRun
+from recoverpy.lib.search.engine import ScanRun
 from recoverpy.lib.search.models import (
     Encoding,
     Hit,
@@ -55,159 +53,15 @@ from recoverpy.lib.search.models import (
 )
 from recoverpy.lib.search.query import QueryError, SearchQuery, parse_query
 from recoverpy.lib.storage.contracts import TopologyProbe
-from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError
+from recoverpy.lib.storage.errors import ErrorKind, StorageError
 from recoverpy.lib.storage.models import (
     DiscoveryReport,
     HealthState,
     SourceDescriptor,
-    SourceKind,
 )
 from recoverpy.lib.storage.service import StorageService
-from recoverpy.lib.storage.session import ROLE_PREVIEW, OpenedSource
-from recoverpy.lib.storage.topology import Proof, unknown_proof
+from recoverpy.lib.storage.session import OpenedSource
 from recoverpy.lib.text.text_processing import UTF8, TextForm
-
-
-@dataclass(frozen=True, slots=True)
-class _PreviewRequest:
-    source: OpenedSource
-    block_index: int
-    hit: Hit | None
-    anchor: bytes | None
-    form: TextForm
-
-
-@dataclass(frozen=True, slots=True)
-class _SurroundingsRequest:
-    source: OpenedSource
-    preview: Preview
-    max_blocks: int
-
-
-# Reads asked by the user: one worker, and only the latest request matters.
-_Request = _PreviewRequest | _SurroundingsRequest
-_Answer = Preview | Surroundings
-
-
-def _answer(request: _Request, stop: Event) -> _Answer:
-    def cancel_check() -> None:
-        if stop.is_set():
-            raise ScanCancelled
-
-    if isinstance(request, _PreviewRequest):
-        return _read_preview(request, cancel_check)
-    return _read_surroundings(request, cancel_check)
-
-
-def _read_surroundings(
-    request: _SurroundingsRequest, cancel_check: Callable[[], None]
-) -> Surroundings:
-    source, preview = request.source, request.preview
-    size = source.info.display_block_size
-
-    def read(first: int, count: int) -> bytes:
-        cancel_check()
-        return source.read_at(first * size, count * size, cancel_check, role=ROLE_PREVIEW)
-
-    return find_surroundings(
-        BlockReader(read, size, source.info.block_count()),
-        preview.block_index,
-        preview.data,
-        preview.form,
-        request.max_blocks,
-    )
-
-
-def _read_preview(request: _PreviewRequest, cancel_check: Callable[[], None]) -> Preview:
-    info = request.source.info
-    offset = request.block_index * info.display_block_size
-    data = request.source.read_at(
-        offset, info.display_block_size, cancel_check, role=ROLE_PREVIEW
-    )
-    comparison = None
-    if request.hit is not None and request.anchor is not None:
-        comparison = compare_hit(request.hit, request.anchor, Capture(offset, data))
-    return Preview(
-        ticket=0,
-        session_id=info.session_id,
-        source_id=info.source_id,
-        block_index=request.block_index,
-        offset=offset,
-        data=data,
-        comparison=comparison,
-        form=request.form,
-    )
-
-
-class _Closer:
-    """Waits for every owner of a session to return, then closes it once."""
-
-    def __init__(
-        self,
-        *,
-        handoff: OpenHandoff[OpenedSource] | None,
-        source: OpenedSource | None,
-        run: ScanRun | None,
-        preview: LatestWorker[_Request, _Answer] | None,
-        thread_factory: Callable[..., Thread],
-    ) -> None:
-        self._handoff = handoff
-        self._source = source
-        self._run = run
-        self._preview = preview
-        self.error: StorageError | None = None
-        self._thread = thread_factory(target=self._close, name="recoverpy-close", daemon=False)
-        self._thread.start()
-
-    def _close(self) -> None:
-        if self._handoff is not None:
-            self._handoff.join()
-            self.error = self._handoff.close_error
-        if self._run is not None:
-            self._run.join()
-        if self._preview is not None:
-            self._preview.join()
-        if self._source is not None:
-            self._source.finish_close()
-            self.error = self._source.close_error
-
-    @property
-    def done(self) -> bool:
-        return not self._thread.is_alive()
-
-    def join(self, timeout: float | None = None) -> bool:
-        self._thread.join(timeout)
-        return self.done
-
-
-class _SaveJob:
-    """One export on its own non-daemon thread; the outcome is immutable."""
-
-    def __init__(
-        self,
-        run: Callable[[], SaveOutcome],
-        thread_factory: Callable[..., Thread],
-    ) -> None:
-        self._run = run
-        self.outcome: SaveOutcome | None = None
-        self._thread = thread_factory(target=self._work, name="recoverpy-save", daemon=False)
-        self._thread.start()
-
-    def _work(self) -> None:
-        self.outcome = self._run()
-
-    @property
-    def done(self) -> bool:
-        return not self._thread.is_alive()
-
-    def join(self, timeout: float | None = None) -> bool:
-        self._thread.join(timeout)
-        return self.done
-
-
-def _close_opened(source: OpenedSource) -> None:
-    source.request_close()
-    source.finish_close()
 
 
 class Controller:
@@ -235,21 +89,18 @@ class Controller:
         self._view: ResultView | None = None
         self._run_snapshot: RunSnapshot | None = None
         self._text_form = UTF8
-        self._preview_worker: LatestWorker[_Request, _Answer] | None = None
+        self._preview_worker: LatestWorker[Request, Answer] | None = None
         self._nav_ticket: int | None = None
         self._preview: Preview | None = None
         self._preview_error: StorageError | None = None
         self._around_ticket: int | None = None
         self._surroundings: Surroundings | None = None
-        self._closer: _Closer | None = None
+        self._closer: SourceCloser | None = None
         self._open_error: StorageError | None = None
         self._close_error: StorageError | None = None
         self._shutdown = False
         self.selection = Selection()
-        self._export = export
-        self._topology = topology
-        self._save_job: _SaveJob | None = None
-        self._save_outcome: SaveOutcome | None = None
+        self._saver = Saver(export, topology, thread_factory)
         self._discovery_worker: LatestWorker[int, DiscoveryReport] | None = None
         self._discovery_ticket: int | None = None
         self._discovery: DiscoveryReport | None = None
@@ -280,7 +131,7 @@ class Controller:
         storage = self._storage
         self._handoff = OpenHandoff(
             lambda: storage.open(descriptor),
-            _close_opened,
+            close_opened,
             thread_factory=self._thread_factory,
         )
         self._phase = SourcePhase.OPENING
@@ -290,7 +141,7 @@ class Controller:
         """Non-blocking: stop everything, then close on a dedicated worker."""
         if self._phase is SourcePhase.OPENING and self._handoff is not None:
             self._handoff.abandon()
-            self._closer = _Closer(
+            self._closer = SourceCloser(
                 handoff=self._handoff,
                 source=None,
                 run=None,
@@ -305,7 +156,7 @@ class Controller:
             if self._preview_worker is not None:
                 self._preview_worker.request_stop()
             self._source.request_close()
-            self._closer = _Closer(
+            self._closer = SourceCloser(
                 handoff=None,
                 source=self._source,
                 run=self._run,
@@ -331,7 +182,7 @@ class Controller:
         """True once no owned worker is alive (safe to exit the process)."""
         if self._phase in (SourcePhase.OPENING, SourcePhase.OPEN):
             return False
-        if self._save_job is not None and not self._save_job.done:
+        if not self._saver.done:
             return False
         if self._discovery_worker is not None and self._discovery_worker.alive:
             return False
@@ -340,7 +191,7 @@ class Controller:
     def wait_idle(self, timeout: float | None = None) -> bool:
         """For an outer supervisor only (never the UI thread)."""
         done = True
-        for owner in (self._save_job, self._discovery_worker, self._closer):
+        for owner in (self._saver, self._discovery_worker, self._closer):
             if owner is not None:
                 done = owner.join(timeout) and done
         return done
@@ -382,93 +233,13 @@ class Controller:
     ) -> SaveStart:
         """Start saving the selection into a new file of `directory`.
 
-        For a raw source the destination is proven at every stage; an
-        UNKNOWN relation ends with an outcome carrying `confirmation`, to be
-        passed back as `consent` once the user accepted that exact evidence.
-        """
-        if self._export is None or self._shutdown:
+        An outcome that carries a `confirmation` created nothing: pass it back
+        as `consent` once the user accepted that exact destination."""
+        if self._shutdown:
             return SaveStart.REFUSED
-        if self._save_job is not None and not self._save_job.done:
-            return SaveStart.BUSY
-        summary = self.selection.summary()
-        if summary.count == 0 or summary.source_kind is None:
-            return SaveStart.EMPTY
-        blocks = self.selection.blocks()
-        service = self._export
-        attempt: ExportAttempt | None = None
-        if summary.source_kind is not SourceKind.IMAGE:
-            context = (summary.source_id, summary.version, export_format.value)
-            attempt = ExportAttempt(self._prover(blocks[0].session_id, context), consent)
-        guard = attempt.guard if attempt is not None else no_guard
-
-        def not_created(detail: str) -> SaveOutcome:
-            error = StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, detail=detail)
-            return SaveOutcome(
-                SaveKind.NOT_CREATED, export_format, 0, 0, None, summary.version, error
-            )
-
-        def run() -> SaveOutcome:
-            try:
-                outcome = service.save(
-                    directory,
-                    blocks,
-                    export_format,
-                    selection_version=summary.version,
-                    guard=guard,
-                )
-            except ExportRefused:
-                outcome = not_created("refused")
-            except Exception as failure:  # noqa: BLE001 - worker boundary, typed below
-                outcome = not_created(type(failure).__name__)
-            if (
-                attempt is not None
-                and outcome.error is not None
-                and outcome.error.kind is ErrorKind.CONSENT_REQUIRED
-            ):
-                outcome = replace(outcome, confirmation=attempt.confirmation)
-            return outcome
-
-        self._save_outcome = None
-        self._save_job = _SaveJob(run, self._thread_factory)
-        return SaveStart.STARTED
-
-    def _prover(
-        self, session_id: int, context: tuple[object, ...]
-    ) -> Callable[[int | None], Proof]:
-        """Fresh proof per call, on the save worker (never the UI thread)."""
-        topology = self._topology
-        source = self._source
-        identity = (
-            source.info.baseline.identity
-            if source is not None and source.info.session_id == session_id
-            else None
+        return self._saver.start(
+            self.selection, self._source, directory, export_format, consent=consent
         )
-        bound = (*context, session_id, identity)
-
-        def prove(parent: int | None) -> Proof:
-            if topology is None:
-                return unknown_proof(bound, "no_topology_probe")
-            if identity is None:
-                return unknown_proof(bound, "source_closed")
-            if parent is None:
-                return unknown_proof(bound, "no_pinned_directory")
-            return topology.prove(identity, parent, bound)
-
-        return prove
-
-    def _poll_save(self) -> None:
-        job = self._save_job
-        if job is None or not job.done:
-            return
-        self._save_job = None
-        outcome = job.outcome
-        self._save_outcome = outcome
-        if (
-            outcome is not None
-            and outcome.kind is SaveKind.SAVED
-            and outcome.selection_version == self.selection.summary().version
-        ):
-            self.selection.clear()
 
     # ------------------------------------------------------------------ search
     @staticmethod
@@ -573,7 +344,7 @@ class Controller:
         anchor = self._run.query.matched(hit) if self._run is not None and hit is not None else None
         if hit is not None:
             self._text_form = self._text_form.aligned_to(hit.offset)
-        ticket = worker.submit(_PreviewRequest(source, block_index, hit, anchor, self._text_form))
+        ticket = worker.submit(PreviewRequest(source, block_index, hit, anchor, self._text_form))
         self._clear_navigation()
         self._nav_ticket = ticket
         return ticket
@@ -596,7 +367,7 @@ class Controller:
             return False
         room = max(1, self.selection.room(source.info.display_block_size, preview.session_id))
         self._surroundings = None
-        self._around_ticket = worker.submit(_SurroundingsRequest(source, preview, room))
+        self._around_ticket = worker.submit(SurroundingsRequest(source, preview, room))
         return self._around_ticket is not None
 
     def add_preview_to_selection(self, *, replace: bool = False) -> AddResult:
@@ -645,7 +416,7 @@ class Controller:
 
     def remove_preview_from_selection(self) -> bool:
         """Drop the block shown now from the selection; refused while saving."""
-        if self._save_job is not None or not self.preview_is_selected():
+        if self._saver.saving or not self.preview_is_selected():
             return False
         preview = self._preview
         return preview is not None and self.selection.remove((preview.block_index,))
@@ -659,14 +430,14 @@ class Controller:
 
     def remove_surroundings_from_selection(self) -> bool:
         """Drop these blocks from the selection; refused while saving."""
-        if self._save_job is not None or not self.surroundings_are_selected():
+        if self._saver.saving or not self.surroundings_are_selected():
             return False
         around = self._surroundings
         return around is not None and self.selection.remove(around.indexes)
 
     def discard_selection(self) -> bool:
         """Forget every selected block (the user confirmed); refused while saving."""
-        if self._save_job is not None:
+        if self._saver.saving:
             return False
         self.selection.clear()
         return True
@@ -684,7 +455,7 @@ class Controller:
         self._poll_opening()
         self._poll_closing()
         self._poll_discovery()
-        self._poll_save()
+        self._saver.poll(self.selection)
         source = self._source
         health = source.health if source is not None else None
         if self._run is not None:
@@ -716,8 +487,8 @@ class Controller:
             close_error=self._close_error,
             discovery=self._discovery,
             discovering=self._discovery_worker is not None and self._discovery_worker.busy,
-            saving=self._save_job is not None,
-            save_outcome=self._save_outcome,
+            saving=self._saver.saving,
+            save_outcome=self._saver.outcome,
         )
 
     def _poll_opening(self) -> None:
@@ -737,7 +508,7 @@ class Controller:
             self._phase = SourcePhase.OPEN
             try:
                 self._preview_worker = LatestWorker(
-                    _answer, name="recoverpy-preview", thread_factory=self._thread_factory
+                    answer, name="recoverpy-preview", thread_factory=self._thread_factory
                 )
             except BaseException:
                 # The controller owns the session now: close it, never orphan it.

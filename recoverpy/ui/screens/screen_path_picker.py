@@ -23,7 +23,8 @@ from textual.widgets import DirectoryTree, Input, Select
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.ui.screens.page import PageScreen
 from recoverpy.ui.widgets.actions import Action
-from recoverpy.ui.widgets.rounded import Card, RoundInput, RoundSelect
+from recoverpy.ui.widgets.path_input import PathInput
+from recoverpy.ui.widgets.rounded import Card, RoundSelect
 
 PickMode = Literal["file", "directory"]
 
@@ -69,7 +70,7 @@ class PathPickerScreen(PageScreen[str | None]):
 
     def compose_body(self) -> ComposeResult:
         directory = self._mode == "directory"
-        self._path_input = RoundInput(value=self._start, id="path-input")
+        self._path_input = PathInput(value=self._start, id="path-input")
         self._places = RoundSelect[str]([], prompt="Places", id="path-places", allow_blank=True)
         with Card(title="Folder" if directory else "Disk image", id="picker-card"):
             with Horizontal(id="path-row"):
@@ -94,6 +95,7 @@ class PathPickerScreen(PageScreen[str | None]):
         """Show `path` in the tree (folder) or pick it (file mode)."""
         if not path:
             return
+        path = os.path.expanduser(path)
         if await asyncio.to_thread(os.path.isdir, path):
             self.query_one(DirectoryTree).path = path
             self._select(path)
@@ -141,7 +143,7 @@ class PathPickerScreen(PageScreen[str | None]):
         typed = self._path_input.value
         if typed != self._selected:
             await self._navigate(typed)  # typed without Enter: check it first
-        if typed == self._selected:
+        if os.path.expanduser(typed) == self._selected:
             self.dismiss(self._selected)
 
     def action_cancel(self) -> None:

@@ -6,7 +6,7 @@ import pytest
 from textual.widgets import Button, RichLog, TextArea
 
 from recoverpy.lib.application.models import EnvironmentAdvice, SourcePhase
-from recoverpy.lib.export.models import SaveKind
+from recoverpy.lib.export.models import ExportFormat, SaveKind
 from recoverpy.lib.search.models import ScanState
 from recoverpy.ui.app import NO_RAW_DEVICES_NOTE, RecoverpyApp
 from recoverpy.ui.screens.modal import ConfirmModal
@@ -19,6 +19,7 @@ from tests.ui.support import (
     choose_folder,
     digest,
     images_controller,
+    in_place,
     make_app,
     make_image,
     open_first_result,
@@ -76,6 +77,54 @@ async def test_double_save_creates_a_single_file(tmp_path):
         await until(pilot, lambda: app.screen.name == "save-modal")
         await until(pilot, lambda: app.focused is not None and app.focused.id == "ok-button")
     assert len(list(out.iterdir())) == 1
+
+
+@pytest.mark.asyncio
+async def test_each_save_creates_its_file_and_is_told_once(tmp_path):
+    # The end of the first save was shown again instead of saving the second.
+    out = tmp_path / "out"
+    out.mkdir()
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        await open_first_result(pilot)
+        for number in (1, 2):
+            await add_shown_block(pilot)
+            await pilot.press("s")
+            await until(pilot, lambda: isinstance(app.screen, SaveScreen))
+            if number == 1:
+                await choose_folder(pilot, out)
+            await in_place(pilot)
+            assert isinstance(app.screen, SaveScreen)
+            assert app.save_folder == str(out)  # kept for the next saves
+            await pilot.press("s")
+            await until(pilot, lambda: app.screen.name == "save-modal")
+            assert len(list(out.iterdir())) == number
+            await pilot.press("enter")
+            await until(pilot, lambda: isinstance(app.screen, ResultScreen))
+
+
+@pytest.mark.asyncio
+async def test_the_end_of_a_save_is_told_even_after_leaving_its_screen(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        await open_first_result(pilot)
+        await add_shown_block(pilot)
+        app.controller.save_selection(str(tmp_path / "missing"), ExportFormat.TEXT)
+        await until(pilot, lambda: app.screen.name == "save-error-modal")
+
+
+@pytest.mark.asyncio
+async def test_a_termination_signal_quits_without_a_question(tmp_path):
+    app = make_app(make_image(tmp_path))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await start_search(pilot)
+        await open_first_result(pilot)
+        await add_shown_block(pilot)  # would ask before Ctrl+Q
+        app.end_from_signal(15)
+        await until(pilot, lambda: app.return_code is not None)
+    assert app.return_code == 128 + 15 and app.controller.idle
 
 
 @pytest.mark.asyncio

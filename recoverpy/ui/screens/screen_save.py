@@ -13,7 +13,6 @@ from textual.widgets import Button, Label, RadioButton, RadioSet
 from recoverpy.lib.application.models import ControllerSnapshot, SaveStart
 from recoverpy.lib.export.models import ExportFormat, SaveKind, SaveOutcome
 from recoverpy.lib.text.text_processing import printable_label
-from recoverpy.log.logger import log
 from recoverpy.ui.formatting import format_size, plural
 from recoverpy.ui.host import sync_bindings
 from recoverpy.ui.screens.modal import ConfirmModal, MessageModal
@@ -43,6 +42,13 @@ def describe_outcome(outcome: SaveOutcome) -> str:
     )
 
 
+def outcome_dialog(outcome: SaveOutcome) -> MessageModal:
+    message = describe_outcome(outcome)
+    if outcome.kind is SaveKind.SAVED:
+        return MessageModal("save-modal", "Saved", message, "success")
+    return MessageModal("save-error-modal", "Not saved", message, "error")
+
+
 class SaveScreen(PageScreen[None]):
     LAYOUT = "-form"
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -57,15 +63,14 @@ class SaveScreen(PageScreen[None]):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self._directory: str | None = None
         self._format = ExportFormat.TEXT
-        self._seen_outcome: SaveOutcome | None = None
         self._saving = False
         self._has_blocks = False
         self._contiguous = True
 
     def compose_body(self) -> ComposeResult:
         self._folder = RoundLabel("No folder", id="save-folder", classes="-empty", markup=False)
+        self._show_folder()
         self._text_choice = RadioButton("Text", value=True, id="format-text")
         self._binary_choice = RadioButton("Exact bytes", id="format-binary")
         self._card = Card(title="Save", id="save-card", classes="-form")
@@ -79,7 +84,10 @@ class SaveScreen(PageScreen[None]):
                 yield RadioSet(self._text_choice, self._binary_choice, id="save-format")
 
     def on_mount(self) -> None:
-        self.query_one("#choose-folder-button", Button).focus()
+        if self._app.save_folder is None:
+            self.query_one("#choose-folder-button", Button).focus()
+        else:
+            self._focus_save()
 
     # ---------------------------------------------------------------- snapshot
     async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
@@ -92,46 +100,41 @@ class SaveScreen(PageScreen[None]):
             self._text_choice.value = True
         self._saving = snapshot.saving
         self._has_blocks = summary.count > 0
-        outcome = snapshot.save_outcome
-        if outcome is not None and outcome is not self._seen_outcome:
-            self._seen_outcome = outcome
-            await self._show_outcome(outcome)
         sync_bindings(self, self._can_save())
 
-    async def _show_outcome(self, outcome: SaveOutcome) -> None:
-        log.info("save - Outcome: %s", outcome.kind.name)
+    async def show_outcome(self, outcome: SaveOutcome) -> None:
         if outcome.confirmation is not None:
             # Nothing was created: ask for this exact destination evidence.
             self._ask_consent(outcome.confirmation)
             return
-        message = describe_outcome(outcome)
         if outcome.kind is SaveKind.SAVED:
             self.dismiss()
-            await self.app.push_screen(MessageModal("save-modal", "Saved", message, "success"))
-        else:
-            await self.app.push_screen(
-                MessageModal("save-error-modal", "Not saved", message, "error")
-            )
+        await self.app.push_screen(outcome_dialog(outcome))
 
     # ----------------------------------------------------------------- actions
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         binary = event.pressed.id == "format-binary"
         self._format = ExportFormat.BINARY if binary else ExportFormat.TEXT
 
+    def _show_folder(self) -> None:
+        folder = self._app.save_folder
+        if folder is not None:
+            self._folder.update(printable_label(folder))
+            self._folder.remove_class("-empty")
+
     def _can_save(self) -> bool:
-        return self._has_blocks and self._directory is not None and not self._saving
+        return self._has_blocks and self._app.save_folder is not None and not self._saving
 
     @on(events.Click, "#save-folder")
     async def action_choose_folder(self) -> None:
         def chosen(path: str | None) -> None:
             if path is not None:
-                self._directory = path
-                self._folder.update(printable_label(path))
-                self._folder.remove_class("-empty")
+                self._app.save_folder = path
+                self._show_folder()
                 sync_bindings(self, self._can_save())
                 self.call_after_refresh(self._focus_save)
 
-        self.app.push_screen(PathPickerScreen("directory", self._directory), chosen)
+        self.app.push_screen(PathPickerScreen("directory", self._app.save_folder), chosen)
 
     def _focus_save(self) -> None:
         self.query_one("#save-button", Button).focus()
@@ -141,7 +144,7 @@ class SaveScreen(PageScreen[None]):
             self._start_save(consent=None)
 
     def _start_save(self, *, consent: str | None) -> None:
-        directory = self._directory
+        directory = self._app.save_folder
         if directory is None:
             return
         result = self._app.controller.save_selection(directory, self._format, consent=consent)

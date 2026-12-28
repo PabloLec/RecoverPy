@@ -54,7 +54,7 @@ class ImageBackend:
 
     def describe(self, path: str, generation: int) -> SourceDescriptor:
         """Descriptor for a path typed or picked by the user (no I/O)."""
-        locator = os.path.abspath(path)
+        locator = os.path.abspath(os.path.expanduser(path))
         return SourceDescriptor(
             source_id=f"image-{generation}-{next(self._ordinals)}",
             generation=generation,

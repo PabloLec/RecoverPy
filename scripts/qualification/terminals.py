@@ -105,6 +105,10 @@ class Terminal(ABC):
     @abstractmethod
     def exit_code(self) -> int | None: ...
 
+    def terminate(self) -> bool:
+        """Ask the command to end, as `kill` does; False where nothing can."""
+        return False
+
     @abstractmethod
     def kill(self) -> None: ...
 
