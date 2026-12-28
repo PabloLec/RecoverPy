@@ -1,4 +1,4 @@
-"""Read-only sysfs observations: block inventory and backing graph (§7.1, §15.3, §29.6).
+"""Read-only sysfs observations: block inventory and backing graph.
 
 Every node is reached through the kernel's real symlinks and verified twice:
 its `subsystem` is the block class and `/sys/dev/block/<major>:<minor>`
@@ -307,6 +307,12 @@ class Sysfs:
                 label = f"mapper/{mapped}"
         except _FAILURES:
             pass
+        if not partition:  # what is written on the disk helps to choose it
+            try:
+                model = self._attr(path / "device" / "model").decode("ascii", "replace").strip()
+                label = f"{label} ({model})" if model else label
+            except _FAILURES:
+                pass  # a virtual device has none
         return BlockEntry(
             dev=dev,
             name=name,

@@ -1,4 +1,4 @@
-"""sysfs inventory and backing graph on a synthetic tree (§15.3, §29.6)."""
+"""sysfs inventory and backing graph on a synthetic tree."""
 
 import os
 
@@ -56,13 +56,17 @@ def test_broken_or_outside_slave_keeps_the_known_shared_parent(tree):
     assert _relation(s, (253, 0), (8, 0)) is Relation.SHARED
 
 
-def test_inventory_lists_devices_with_sizes_and_mapper_labels(tree):
-    root, _ = tree
+def test_inventory_lists_devices_with_sizes_and_labels(tree):
+    root, nodes = tree
+    (nodes["sda"] / "device").mkdir()
+    (nodes["sda"] / "device" / "model").write_text("Samsung SSD 990 \n")
     entries, failures = Sysfs(root).entries()
     by_name = {e.name: e for e in entries}
     assert failures == 0
     assert set(by_name) == {"sda", "sdb", "sda1", "sda2", "dm-0", "loop0", "loop1"}
     assert by_name["sda"].size_bytes == 8 << 20 and not by_name["sda"].partition
+    assert by_name["sda"].label == "sda (Samsung SSD 990)" and by_name["sdb"].label == "sdb"
+    assert by_name["sda1"].label == "sda1"
     assert by_name["sda1"].partition and by_name["sda1"].seq == 101  # inherits the disk
     assert by_name["dm-0"].virtual and by_name["dm-0"].label == "mapper/vault"
 
