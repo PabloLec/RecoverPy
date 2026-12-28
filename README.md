@@ -99,7 +99,7 @@ A save always creates a new file and never replaces an existing one.
 | Volumes | LVM, LUKS (unlocked), loop | drive letters, volumes without a letter | APFS volumes and containers, as raw bytes |
 | Architectures | x86-64, arm64 | x86-64, arm64 | arm64, x86-64 |
 
-All of this is tested on real systems at every release, with disks that the system attaches from a file: whole disks and partitions, beyond 8 GiB, freshly formatted ext4, NTFS and APFS with deleted files. **Physical drives, RAID, BitLocker and FileVault have not been through these tests**: they may work, and [reports are welcome](https://github.com/PabloLec/RecoverPy/issues). What was proven and how: [qualification](https://github.com/PabloLec/RecoverPy/blob/main/docs/QUALIFICATION.md).
+All of this is tested on real systems at every release, with disks that the system attaches from a file: whole disks and partitions, beyond 8 GiB, freshly formatted ext4, NTFS and APFS with deleted files. A real USB stick was also searched and recovered from, on Linux. **Other physical drives, RAID, BitLocker and FileVault have not been through these tests**: they may work, and [reports are welcome](https://github.com/PabloLec/RecoverPy/issues). What was proven and how: [qualification](https://github.com/PabloLec/RecoverPy/blob/main/docs/QUALIFICATION.md).
 
 A VHD, VMDK, QCOW2 or DMG *file* is read as plain bytes, not unpacked: attach it with your system first to search what it contains.
 

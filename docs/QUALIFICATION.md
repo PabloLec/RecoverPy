@@ -3,16 +3,16 @@
 What was proven on real systems, how, and what was not. Fakes prove the logic of the
 code, never that a system works: this page only counts runs on the system itself.
 
-Everything runs in CI, on GitHub's machines; no step is manual. A push repeats what its
+Everything but the [USB stick](#a-real-usb-stick) runs in CI, on GitHub's machines. A push repeats what its
 changes concern (`scripts/qualification/ci_scope.py`). **A full run is required before a
 merge or a release**: by hand, or with `[full ci]` in the message of the pushed commit.
 
 ## Not qualified
 
-Every device below is a file that the system attaches as a disk. These were never tested:
+In CI, every device is a file that the system attaches as a disk. These were never tested:
 
-- physical disks, USB sticks, SD cards and what is specific to them (bad sectors of a real
-  drive, disconnection, 4Kn media on Windows);
+- physical disks on Windows and macOS, and on Linux any other than one USB stick; the bad
+  sectors of a real drive; 4Kn media on Windows;
 - encrypted volumes: BitLocker, FileVault, the internal disk of a recent Mac (LUKS: only the
   proof of its destination);
 - RAID and Storage Spaces;
@@ -99,6 +99,22 @@ The ABI job compiles `abi_check.c` against the real SDK headers on each
 runner, for the native architecture and the other one (macOS arm64 and
 x86_64; Windows x64 and ARM64), and checks the product's ctypes layouts and
 constants (`product_abi.py`) on the native one.
+
+## A real USB stick
+
+By hand, on 2026-12-28: a 32 GB USB 3 stick (Corsair Voyager 3.0), Linux Mint 22 x86-64, the
+interface driven as in the tests, the stick open to it for reading only.
+
+- **Whole stick**: read to its last byte at 78 MiB/s, which is the speed of the stick; the
+  results on the first 4 GiB were those of an independent search.
+- **Deleted files**: on ext4, exFAT and NTFS, a small file, a 55 KB one and one in UTF-16 were
+  written, synced and deleted. All nine were found, selected with one key and saved
+  identical to the originals. This is where compressed data next to a UTF-16 file was seen to
+  come with it; the results are those of the corrected version.
+- **Destination**: another partition of the stick is refused, and nothing is written there; the
+  internal disk (ext4 on LVM on LUKS) is proven distinct.
+- **Disconnected during a search**: the search fails at once, the stick leaves the list, the
+  application goes on.
 
 ## The interface and the package
 
