@@ -193,3 +193,42 @@ def test_waiting_roles_alternate_instead_of_starving():
     preview.join(TIMEOUT)
     scan.join(TIMEOUT)
     assert order == ["preview", "scan"]
+
+
+def _failing(observations):
+    """A session whose reads fail, and what it sees of the source each time."""
+    transport = FakeTransport()
+    transport.read_error = StorageError(ErrorKind.READ_ERROR, Stage.READ, offset=0, length=512)
+    seen = iter(observations)
+
+    def observe():
+        found = next(seen)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    transport.observe = observe
+    waits = []
+    info = OpenedInfo(1, "image-1-1", SourceKind.IMAGE, View(len(DATA), 0, len(DATA)), 512, BASE)
+    return OpenedSource(info, transport, wait=waits.append), waits
+
+
+@pytest.mark.parametrize("answers_first", [0, 1])
+def test_a_read_that_fails_because_the_disk_was_unplugged_says_so(answers_first):
+    gone = StorageError(ErrorKind.NO_MEDIA, Stage.IDENTITY)
+    source, waits = _failing([*[BASE] * answers_first, gone])
+    with pytest.raises(StorageError) as raised:
+        source.read_exact(0, 512)
+    assert raised.value.kind is ErrorKind.SOURCE_REMOVED
+    assert source.health is HealthState.SOURCE_REMOVED
+    assert len(waits) == answers_first
+
+
+def test_a_bad_sector_stays_a_read_error_and_is_waited_for_once():
+    source, waits = _failing([BASE] * 9)
+    for _ in range(3):
+        with pytest.raises(StorageError) as raised:
+            source.read_exact(0, 512)
+        assert raised.value.kind is ErrorKind.READ_ERROR
+    assert source.health is HealthState.VALID
+    assert len(waits) == 1

@@ -6,6 +6,8 @@
 - Native calls run outside the internal lock; the lock only guards state.
 - `request_close` is non-blocking and idempotent; `finish_close` runs once,
   off the UI thread, after every in-flight read has really returned.
+- A failed read asks whether the source is still there: a disk that was
+  unplugged first answers with the same error as a bad sector.
 - After an invalidation (media changed, removed, proof lost) no new I/O is
   started; the invalidation is terminal for the session.
 """
@@ -16,7 +18,7 @@ from collections import Counter
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from threading import Condition
-from time import monotonic_ns
+from time import monotonic_ns, sleep
 
 from recoverpy.lib.storage.contracts import Checkpoint, NativeTransport, no_checkpoint
 from recoverpy.lib.storage.errors import ErrorKind, Stage, StorageError, from_os_error
@@ -29,6 +31,9 @@ _HEALTH_ERRORS = {
     HealthState.SOURCE_REMOVED: ErrorKind.SOURCE_REMOVED,
     HealthState.PROOF_LOST: ErrorKind.PROOF_LOST,
 }
+
+# The system takes a moment to withdraw a disk whose reads already fail.
+REMOVAL_SECONDS = 0.5
 
 ROLE_SCAN = "scan"
 ROLE_PREVIEW = "preview"
@@ -51,8 +56,11 @@ class OpenedSource:
         transport: NativeTransport,
         *,
         clock: Callable[[], int] = monotonic_ns,
+        wait: Callable[[float], None] = sleep,
     ) -> None:
         self._info = info
+        self._wait = wait
+        self._read_failed = False
         self._transport = transport
         self._health = HealthMonitor(info.baseline, transport.observe, clock=clock)
         self._cv = Condition()
@@ -166,12 +174,10 @@ class OpenedSource:
                     checkpoint=checkpoint,
                 )
             except StorageError as error:
-                self._invalidate_for(error)
-                raise
+                raise self._explained(error) from None
             except OSError as error:
                 converted = from_os_error(error, Stage.READ, offset=offset, length=length)
-                self._invalidate_for(converted)
-                raise converted from None
+                raise self._explained(converted) from None
             # A periodic check that fails withholds the bytes just read.
             with self._cv:
                 due = self._health.account(len(data))
@@ -196,6 +202,23 @@ class OpenedSource:
             current = evaluate(self._info.baseline, self._transport.observe)
         with self._cv:
             return self._health.record(current)
+
+    def _explained(self, error: StorageError) -> StorageError:
+        """The failure of a read, or the removal of the source behind it."""
+        self._invalidate_for(error)
+        if error.kind is not ErrorKind.READ_ERROR:
+            return error
+        state = self._observe_and_record()
+        if state is HealthState.VALID and not self._read_failed:
+            # Once: a failing disk may give thousands of errors.
+            self._wait(REMOVAL_SECONDS)
+            state = self._observe_and_record()
+        self._read_failed = True
+        if state is HealthState.VALID:
+            return error
+        return StorageError(
+            _HEALTH_ERRORS[state], Stage.IDENTITY, offset=error.offset, length=error.length
+        )
 
     def _invalidate_for(self, error: StorageError) -> None:
         state = _INVALIDATION_STATES.get(error.kind)

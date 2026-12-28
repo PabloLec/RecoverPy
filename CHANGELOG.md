@@ -44,6 +44,7 @@ telling you. The interface is new too.
   ranges (explicit choice, single-line queries). Failing reads are split
   down to a sector, the unreadable ranges are reported, nothing is
   invented for them, and the isolation is bounded.
+- A disk unplugged during a search is told as such, not as a disk with bad sectors.
 - Hints when a source is refused: missing privileges, and on macOS the
   privacy settings (Full Disk Access).
 
