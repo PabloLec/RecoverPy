@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--source",
         metavar="PATH",
-        help="disk image or device to search, filled in for you (nothing is read until you start)",
+        help="disk image to search, or path of a device on Linux and macOS (nothing is read until you start)",
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {_version()}"

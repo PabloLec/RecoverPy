@@ -26,7 +26,7 @@ telling you. The interface is new too.
   disk, proven distinct when all are on other disks. On Windows, a mounted
   virtual disk (VHD, VHDX, ISO) is refused when its file is on the same disk
   as the source, or the reverse.
-- `--source PATH` fills in a disk image or a device; `--version`. A file dropped on the
+- `--source PATH` fills in a disk image, or a device on Linux and macOS; `--version`. A file dropped on the
   terminal is accepted as terminals paste it, quoted or escaped.
 - Multi-line search queries (pasted text keeps its lines).
 - Search encodings: UTF-8 (default), UTF-16 LE/BE, Windows-1252, or

@@ -56,7 +56,7 @@ Install RecoverPy **before** you need it, and never on the disk you want to reco
 
 ```bash
 recoverpy                        # pick a device or open an image file
-recoverpy --source disk.img      # fill in the disk image, or the device, to search
+recoverpy --source disk.img      # fill in the disk image to search, or a device (/dev/sdb1)
 recoverpy --debug                # print a redacted technical log on exit (never written to disk)
 ```
 

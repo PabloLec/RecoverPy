@@ -256,12 +256,13 @@ async def test_a_file_dropped_on_the_path_field_is_searched(tmp_path):
 
 @pytest.mark.asyncio
 async def test_a_device_can_be_given_by_its_path():
-    app = RecoverpyApp(_devices_controller([("sda", None)]), initial_image="/dev/null"  # path of the fake devices
-    )
+    app = RecoverpyApp(_devices_controller([("sda", None)]))
     asked = []
     async with app.run_test(size=(120, 40)) as pilot:
         screen = app.screen
         await until(pilot, lambda: screen._discovered != ())
+        # As the system writes it: Windows adds a drive.
+        screen.query_one("#image-path-input", Input).value = screen._discovered[0].locator
         app.controller.open_source = lambda descriptor: bool(asked.append(descriptor.label))
         screen.query_one("#search-input", TextArea).load_text("text")
         await pilot.pause()
