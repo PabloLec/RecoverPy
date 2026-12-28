@@ -1,34 +1,26 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Something does not work
 title: ''
 labels: bug
 assignees: ''
 
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened, and what did you expect?**
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '...'
-3. Type '...'
-4. See error
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+**How to see it again**
+1. 
+2. 
 
-**System (please complete the following information, either manually or just paste the output of given commands):**
- - OS and version: [e.g. Ubuntu 20.04]
-`lsb_release -a` or `cat /etc/*-release`
-- Terminal [e.g. Terminator]
-`$(ps -p $(ps -p $$ -o ppid=) o args=) --version`
-- Shell [e.g. Bash]
-`ps -p $$`
-- TERM environment variable
-`echo $TERM`
+**Your system**
+- RecoverPy (`recoverpy --version`):
+- System and version:
+- Terminal:
+- Source: disk image, disk, partition, volume, USB stick...
+- Run as an administrator (`sudo`): yes / no
 
-**Additional context**
-Add any other context about the problem here.
+**Log**
+The end of `recoverpy --debug`, if you can. It holds no path, searched text or recovered data.
+Never attach a disk image or a recovered file.

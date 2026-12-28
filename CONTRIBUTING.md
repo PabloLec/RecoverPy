@@ -1,61 +1,52 @@
-<!-- omit in toc -->
 # Contributing to RecoverPy
 
-First off, thanks for taking the time to contribute! ❤️
+Thank you for taking the time! Questions, bugs and ideas all go to
+[the issues](https://github.com/PabloLec/RecoverPy/issues); have a look at the existing ones
+first. A security problem is reported [privately](SECURITY.md).
 
-All types of contributions are encouraged and valued. See the [Table of Contents](#table-of-contents) for different ways to help and details about how this project handles them. Please make sure to read the relevant section before making your contribution.
+By contributing, you agree that your work is yours to give and is published under the
+license of the project, the GNU GPL v3.
 
-> And if you like the project, but just don't have time to contribute, that's fine. There are other easy ways to support the project and show your appreciation, which we would also be very happy about:
-> - Star the project
-> - Tweet about it
-> - Mention the project at local meetups and tell your friends/colleagues
+## Report a bug
 
-<!-- omit in toc -->
-## Table of Contents
+Tell what you did, what you expected and what happened, with your system, your terminal and
+`recoverpy --version`. `recoverpy --debug` prints a technical log when it ends: it holds no
+path, no searched text and no recovered data, so it can be shared.
 
-- [I Have a Question](#i-have-a-question)
-- [I Want To Contribute](#i-want-to-contribute)
-  - [Reporting Bugs](#reporting-bugs)
-  - [Suggesting Enhancements](#suggesting-enhancements)
-  - [Pull requests](#pull-requests)
+**Never attach a disk image or a recovered file**: they hold more than you think.
 
+## Work on the code
 
-## I Have a Question
+You need [uv](https://docs.astral.sh/uv/). On Linux or macOS:
 
-Before you ask a question, it is best to search for existing [Issues](https://github.com/PabloLec/RecoverPy/issues) that might help you. In case you have found a suitable issue and still need clarification, you can write your question in this issue.
+```bash
+uv sync
+uv run recoverpy --source some.img
+scripts/check.sh                    # everything the CI checks on your system
+```
 
-If you then still feel the need to ask a question and need clarification:
+On Windows, run the commands of `scripts/check.sh` one by one: `uv run pytest`,
+`uv run ruff check recoverpy scripts tests demo`, and so on.
 
-- Open an [Issue](https://github.com/PabloLec/RecoverPyissues/new).
-- Provide as much context as you can about what you're running into.
-- Provide project and platform versions, depending on what seems relevant.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the parts fit together and why. Some
+rules come first:
 
-## I Want To Contribute
+- **The source is only ever opened to be read.** No option, no exception.
+- **Never develop or test on a real disk.** The tests use files they create; the raw reads of
+  devices are qualified in CI, on disks the job makes itself.
+- No path, searched text or recovered byte in an error, a log or a traceback.
+- What depends on the system lives in `recoverpy/lib/platforms/`. The architecture guard
+  checks it.
+- A fix comes with a test that fails without it.
 
-> ### Legal Notice <!-- omit in toc -->
-> When contributing to this project, you must agree that you have authored 100% of the content, that you have the necessary rights to the content and that the content you contribute may be provided under the project license.
+For a large change, open an issue first. Documentation follows the code in the same pull
+request, and `CHANGELOG.md` says what users will notice.
 
-### Reporting Bugs
+## Useful scripts
 
-
-- Open an [Issue](https://github.com/PabloLec/RecoverPy/issues/new).
-- Explain the behavior you would expect and the actual behavior.
-- Please provide as much context as possible and describe the *reproduction steps* that someone else can follow to recreate the issue on their own.
-- Provide information about OS, Platform and Version.
-
-### Suggesting Enhancements
-
-
-Enhancement suggestions are tracked as [GitHub issues](https://github.com/PabloLec/RecoverPy/issues).
-
-- Use a **clear and descriptive title** for the issue to identify the suggestion.
-- Provide a **description of the suggested enhancement** in as many details as possible.
-- **Describe the current behavior** and **explain which behavior you expected to see instead** and why. At this point you can also tell which alternatives do not work for you.
-- **Explain why this enhancement would be useful** to most RecoverPy users. You may also want to point out the other projects that solved it better and which could serve as inspiration.
-
-### Pull requests
-
-- PRs are always welcome, please consider opening an [issue](https://github.com/PabloLec/RecoverPy/issues/new) first.
-- Current coding style is `black`.
-- Add relevant documentation.
-- Make sure the unit tests pass and add new unit tests if you are adding a new feature.
+| | |
+|---|---|
+| `scripts/ui_preview.py` | Images of every screen, on fake disks |
+| `demo/record.sh` | Records the demo of the README again (Docker only) |
+| `scripts/qualification/perf_bench.py` | Measures the search |
+| `uv run --group mutation mutmut run` | Looks for mistakes no test notices |

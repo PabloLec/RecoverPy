@@ -49,7 +49,7 @@ def _runners(changed, kind=QUALIFY, **options):
         ("scripts/qualification/driver.py", EVERY, EVERY),
         (".github/workflows/platform.yml", EVERY, {LINUX}),
         (".github/workflows/package.yml", {LINUX}, EVERY),
-        ("docs/v3/LEDGER.md", {LINUX}, {LINUX}),
+        ("docs/ARCHITECTURE.md", {LINUX}, {LINUX}),
         ("README.md", {LINUX}, {LINUX}),
         ("demo/demo.tape", {LINUX}, {LINUX}),
         # Not classified: every system.

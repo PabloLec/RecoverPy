@@ -1,13 +1,15 @@
 # Changelog
 
-## 3.0.0a1 — unreleased
+## 3.0.0 — unreleased
 
-RecoverPy 3 is a rewrite of the storage, search and save layers behind the
-same terminal interface. It is an **alpha**: see the support table of the
-README for what is qualified.
+RecoverPy 3 is a rewrite: it runs on Linux, Windows and macOS, searches faster, reads
+devices without any external command, and never saves on the disk being recovered without
+telling you. The interface is new too.
 
 ### Added
 
+- A new interface: every screen has its actions as buttons and keys, works with the mouse,
+  and shows the search as it goes on: a map of the disk, speed, time left.
 - Windows and macOS support. Disk image files work on all three platforms
   without administrator rights.
 - Native device backends with no external command: Linux (sysfs, procfs,
@@ -24,7 +26,8 @@ README for what is qualified.
   disk, proven distinct when all are on other disks. On Windows, a mounted
   virtual disk (VHD, VHDX, ISO) is refused when its file is on the same disk
   as the source, or the reverse.
-- `--source IMAGE` pre-fills a disk image; `--version`.
+- `--source PATH` fills in a disk image or a device; `--version`. A file dropped on the
+  terminal is accepted as terminals paste it, quoted or escaped.
 - Multi-line search queries (pasted text keeps its lines).
 - Search encodings: UTF-8 (default), UTF-16 LE/BE, Windows-1252, or
   hexadecimal bytes. Results, blocks and text exports are read with the
@@ -45,6 +48,8 @@ README for what is qualified.
   privacy settings (Full Disk Access).
 
 ### Fixed
+
+Compared with 2.3:
 
 - Text exports broke the line, and could lose the letter, that was cut
   between two consecutive blocks. Those are now read as one text, without
@@ -79,6 +84,8 @@ README for what is qualified.
 
 - The search reports exact byte offsets; inspection reads blocks from the
   same opened handle and stops if the device changes or disappears.
+- Disks are listed with their model.
+- A search is read in smaller pieces: pause and stop answer at once.
 - Running as root is no longer assumed: each source is opened on demand
   and a refusal is reported for that source only.
 

@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from pathlib import PurePosixPath
 from typing import Any
 
-from architecture_guard_v3 import OS_GROUPS, module_name, systems_using
+from architecture_guard import OS_GROUPS, module_name, systems_using
 
 LINUX, WINDOWS, MACOS = "linux", "windows", "darwin"  # the groups of the guard
 ALL = OS_GROUPS
@@ -38,7 +38,7 @@ Entry = dict[str, object]
 QUALIFY, PACKAGE = "qualify", "package"
 DEPENDENCY_FILES = frozenset({"pyproject.toml", "uv.lock"})
 # Development tools: they run on Linux only, whatever their version.
-DEVELOPMENT_TOOLS = ("ruff", "isort", "pyright", "pytest", "coverage", "mutmut")
+DEVELOPMENT_TOOLS = ("ruff", "pyright", "pytest", "coverage", "mutmut")
 
 # Tests of what depends on the system: the only ones macOS and Windows repeat.
 SYSTEM_TESTS = (
@@ -53,7 +53,8 @@ _COMMON = (
     ("docs/", NONE),
     ("demo/", NONE),
     ("scripts/ui_preview.py", NONE),
-    ("scripts/qualification/architecture_guard_v3.py", NONE),
+    ("scripts/check.sh", NONE),
+    ("scripts/qualification/architecture_guard.py", NONE),
     ("scripts/qualification/check_test_isolation.py", NONE),
     ("scripts/qualification/ci_scope.py", NONE),
     ("scripts/qualification/mutation_report.py", NONE),

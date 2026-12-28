@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/logo.svg" alt="RecoverPy" width="auto">
+  <img src="https://raw.githubusercontent.com/PabloLec/RecoverPy/main/docs/assets/logo.svg" alt="RecoverPy" width="auto">
   <h2>RecoverPy</h2>
   <em>Search disks, partitions and disk images for lost or deleted text, block by block.</em>
 
@@ -12,19 +12,16 @@
 
 ---
 
-> **RecoverPy 3 is an alpha.** It now runs on Linux, Windows and macOS, on x86-64
-> and arm64. Searching disk image files is qualified on all three; reading
-> devices directly is qualified on a disk attached by the OS (loop device,
-> hdiutil, VHD), not yet on physical hardware (see [Support](#-support)).
-> Do not rely on it as your only copy of a recovery.
+> **RecoverPy 3** runs on Linux, Windows and macOS, with a new engine and a new interface:
+> see [what changed](https://github.com/PabloLec/RecoverPy/blob/main/CHANGELOG.md).
 
 ## 🎬 Demo
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="RecoverPy lists the disks of a computer, finds on one of them the .env file that was just deleted, by the name of a variable, and saves it on another.">
+  <img src="https://raw.githubusercontent.com/PabloLec/RecoverPy/main/docs/assets/demo.gif" alt="RecoverPy lists the disks of a computer, finds on one of them the .env file that was just deleted, by the name of a variable, and saves it on another.">
 </p>
 
-<p align="center"><sub>A file really deleted from an ext4 filesystem, on a demonstration computer, recorded by <a href="demo/demo.tape">a script</a>.</sub></p>
+<p align="center"><sub>A file really deleted from an ext4 filesystem, on a demonstration computer, recorded by <a href="https://github.com/PabloLec/RecoverPy/blob/main/demo/demo.tape">a script</a>.</sub></p>
 
 ## 🔎 Overview
 
@@ -50,7 +47,7 @@ RecoverPy does not interpret filesystem structures or restore file names. It doe
 Requirements: Python 3.11 or newer on Linux, Windows or macOS. Nothing else: no system command is called at runtime.
 
 ```bash
-uv tool install --prerelease allow recoverpy   # or: python -m pip install --pre recoverpy
+uv tool install recoverpy   # or: pipx install recoverpy, or: python -m pip install recoverpy
 ```
 
 Install RecoverPy **before** you need it, and never on the disk you want to recover: installing or caching anything there may overwrite the data you are looking for.
@@ -59,11 +56,11 @@ Install RecoverPy **before** you need it, and never on the disk you want to reco
 
 ```bash
 recoverpy                        # pick a device or open an image file
-recoverpy --source disk.img      # pre-fill a disk image to search
+recoverpy --source disk.img      # fill in the disk image, or the device, to search
 recoverpy --debug                # print a redacted technical log on exit (never written to disk)
 ```
 
-1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>). Loop devices, RAM disks and other technical devices are listed on demand (<kbd>Ctrl</kbd>+<kbd>T</kbd>).
+1. Choose a source: a device from the list, or an image file (<kbd>Ctrl</kbd>+<kbd>O</kbd>, or drop it on the field). Loop devices, RAM disks and other technical devices are listed on demand (<kbd>Ctrl</kbd>+<kbd>T</kbd>).
 2. Enter a distinctive search string and press <kbd>Enter</kbd>.
 3. If there are many results, filter them (<kbd>F</kbd>) or group the copies (<kbd>G</kbd>).
 4. Open a result (<kbd>Enter</kbd>), then select its whole file (<kbd>F</kbd>), or move between blocks (<kbd>←</kbd> <kbd>→</kbd>) and select the useful ones (<kbd>A</kbd>).
@@ -89,7 +86,7 @@ Saving into the same storage as the source can overwrite what you are trying to 
 * storage proven distinct: the save goes ahead;
 * anything else: you are asked to **confirm** that exact situation.
 
-Proof is conservative. Today a folder is proven distinct on Windows when it lives on another directly attached disk (SATA, NVMe, USB...); on Linux when it is on another disk with a FAT or exFAT filesystem, an ext3/ext4 filesystem whose journal is on that same disk, an XFS filesystem without an external log, or a Btrfs filesystem with no device on the source disk, directly or on LVM or LUKS volumes; on macOS when it is a FAT or exFAT filesystem on another disk (a USB stick, typically). Other filesystems, LVM volumes with a classic snapshot, software RAID, APFS containers, Storage Spaces, disk images and network shares ask for confirmation.
+RecoverPy only says "distinct" when it knows every layer down to the disk. A USB stick in FAT or exFAT is proven on the three systems; so are most ordinary disks on Linux (ext4, XFS, Btrfs, on LVM and LUKS too) and Windows. RAID, APFS, virtual disks and network shares ask for confirmation. [The details](https://github.com/PabloLec/RecoverPy/blob/main/docs/ARCHITECTURE.md#is-the-destination-on-another-disk).
 
 A save always creates a new file and never replaces an existing one.
 
@@ -97,13 +94,14 @@ A save always creates a new file and never replaces an existing one.
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| Disk image files (`.img`, `.dd`, `.bin`...) | qualified | qualified | qualified |
-| Disks, partitions | qualified on an attached disk (loop) | qualified on an attached disk (VHD) | qualified on an attached disk (hdiutil) |
-| Volumes / logical views | LVM, device-mapper, loop | volume GUID paths | APFS volumes and containers (raw view) |
-| Destination check | block devices + mount table | volume extents + bus type | IOKit providers + `fstatfs` |
-| Architectures tested | x86-64, arm64 | x86-64, arm64 | arm64, x86-64 |
+| Disk image files (`.img`, `.dd`, `.bin`...) | ✅ | ✅ | ✅ |
+| Disks and partitions | ✅ | ✅ | ✅ |
+| Volumes | LVM, LUKS (unlocked), loop | drive letters, volumes without a letter | APFS volumes and containers, as raw bytes |
+| Architectures | x86-64, arm64 | x86-64, arm64 | arm64, x86-64 |
 
-"Qualified" means the whole route runs in CI on that OS and architecture. For image files: open, search, inspect, save and source unchanged, from the built wheel and sdist, also launched in a real terminal. For devices: a synthetic GPT disk is attached read-only by the OS, attested to be that file, then read in full as a disk and as a partition (every byte, end of media, unaligned reads), searched and saved from as an administrator; an ordinary account is refused. A second disk of more than 8 GiB checks reads beyond 4 GiB and up to the last sector. A fresh ext4 (Linux), NTFS (Windows) or APFS (macOS) filesystem, where files were written, deleted and replaced, is searched and every hit compared with an independent byte oracle. On Linux, a device with an unreadable range must end the search as failed, never as complete; searched again skipping unreadable ranges, it must report exactly that range and find every readable block. The test machines' own disks are never opened. Physical hardware (USB, NVMe, SD cards), encrypted volumes and RAID remain to be qualified. When you open a VHD or DMG *file* directly, it is read as plain bytes, not unpacked.
+All of this is tested on real systems at every release, with disks that the system attaches from a file: whole disks and partitions, beyond 8 GiB, freshly formatted ext4, NTFS and APFS with deleted files. **Physical drives, RAID, BitLocker and FileVault have not been through these tests**: they may work, and [reports are welcome](https://github.com/PabloLec/RecoverPy/issues). What was proven and how: [qualification](https://github.com/PabloLec/RecoverPy/blob/main/docs/QUALIFICATION.md).
+
+A VHD, VMDK, QCOW2 or DMG *file* is read as plain bytes, not unpacked: attach it with your system first to search what it contains.
 
 ## ⚙️ How it works
 
@@ -123,24 +121,6 @@ A source that is still in use changes under the search: a mounted filesystem kee
 
 ## 🤝 Contributing
 
-If you run into a bug or think something could be improved, feel free to open an issue. And if you'd like to work on it yourself, pull requests are always appreciated.
+Found a bug, or have an idea? [Open an issue](https://github.com/PabloLec/RecoverPy/issues). Pull requests are welcome: [how to work on RecoverPy](https://github.com/PabloLec/RecoverPy/blob/main/CONTRIBUTING.md), [how it is built](https://github.com/PabloLec/RecoverPy/blob/main/docs/ARCHITECTURE.md).
 
-## 🛠 Development
-
-* `recoverpy/ui/` — Textual interface
-* `recoverpy/lib/application/` — controller shared by every platform
-* `recoverpy/lib/search/` — streaming search engine
-* `recoverpy/lib/storage/`, `recoverpy/lib/export/` — sources, sessions, safe saves
-* `recoverpy/lib/platforms/` — Linux, Windows and macOS adapters
-* `tests/` — unit, contract and UI tests
-* `demo/` — the demo above: `demo/record.sh` records it again (needs Docker only)
-* `scripts/qualification/` — CI qualification: native raw bench, ABI check, package and terminal smoke tests, architecture guard
-
-```bash
-uv sync --dev
-uv run pytest -q
-uv run recoverpy --source some.img
-uv run ruff check recoverpy scripts tests
-uv run pyright
-python scripts/qualification/architecture_guard_v3.py .
-```
+RecoverPy is free software under the [GNU GPL v3](https://github.com/PabloLec/RecoverPy/blob/main/LICENSE).

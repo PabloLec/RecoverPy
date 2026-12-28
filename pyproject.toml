@@ -8,7 +8,7 @@ dependencies = [
     "textual==8.2.8",
 ]
 name = "recoverpy"
-version = "3.0.0a1"
+version = "3.0.0"
 description = "A TUI to search disks, partitions and disk images for lost or deleted text."
 readme = "README.md"
 keywords = [
@@ -47,7 +47,7 @@ keywords = [
     "async",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Operating System :: POSIX :: Linux",
     "Operating System :: Microsoft :: Windows",
@@ -71,21 +71,20 @@ classifiers = [
     "Topic :: System :: Systems Administration",
     "Topic :: Terminals",
     "Topic :: Utilities",
-    "Typing :: Typed",
-    "Framework :: AsyncIO",
 ]
 
 [project.urls]
 homepage = "https://github.com/PabloLec/recoverpy"
 repository = "https://github.com/PabloLec/recoverpy"
 documentation = "https://github.com/PabloLec/recoverpy#readme"
+changelog = "https://github.com/PabloLec/recoverpy/blob/main/CHANGELOG.md"
+issues = "https://github.com/PabloLec/recoverpy/issues"
 
 [project.scripts]
 recoverpy = "recoverpy.cli:main"
 
 [dependency-groups]
 dev = [
-    "isort>=5.13.2",
     "pyright>=1.1.392.post0",
     "pytest-asyncio>=0.24.0",
     "pytest>=8.3.4",
@@ -100,6 +99,10 @@ mutation = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# Not needed to build or test the package.
+[tool.hatch.build.targets.sdist]
+exclude = ["/.github", "/.whitesource", "/demo/mouse", "/docs/assets"]
 
 [[tool.uv.index]]
 name = "testpypi"
@@ -124,7 +127,7 @@ testpaths = ["tests"]
 faulthandler_timeout = 120
 faulthandler_exit_on_timeout = true
 
-# Mutation testing of the pure core (reference §28): `uv run --group mutation
+# Mutation testing of the pure core: `uv run --group mutation
 # mutmut run`, weekly in CI (`mutation.yml`). Messages are not mutated: a test
 # pinning an error text proves nothing about the bytes.
 [tool.mutmut]
