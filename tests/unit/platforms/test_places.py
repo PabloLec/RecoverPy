@@ -20,5 +20,15 @@ def test_only_existing_folders_are_offered_once(tmp_path, monkeypatch):
     assert places.existing("linux") == [str(tmp_path)]
 
 
+def test_under_sudo_the_places_are_those_of_the_caller(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setenv("SUDO_USER", "me")
+    monkeypatch.setenv("USER", "root")
+    monkeypatch.setattr(places.os.path, "expanduser", {"~me": str(tmp_path), "~": "/"}.get)
+    monkeypatch.setattr(places, "candidates", lambda *given: asked.append(given) or [])
+    assert places.existing("linux") == [str(tmp_path)]
+    assert asked[0][2] == "me"
+
+
 def test_the_running_system_offers_at_least_the_home_folder():
     assert places.existing(sys.platform)
