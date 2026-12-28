@@ -74,6 +74,8 @@ class WindowsDestination:
         cancelled: Callable[[], bool],
         guard: Guard = no_guard,
     ) -> WriteReport:
+        if is_device_namespace(directory):  # refused before any access
+            return WriteReport(False, 0, None, output_error("device namespace"))
         api = self._api
         if api is None:
             return self._write_new(directory, name, data, cancelled, guard, None)
@@ -100,8 +102,6 @@ class WindowsDestination:
     ) -> WriteReport:
         if not is_portable_basename(name):
             raise ValueError("invalid output name")
-        if is_device_namespace(directory):  # refused before any access
-            return WriteReport(False, 0, None, output_error("device namespace"))
         try:
             before = os.stat(directory)
         except OSError as failure:
