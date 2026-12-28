@@ -71,5 +71,7 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/aur-release.yml
+    with:
+      publish: true
     secrets:
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}

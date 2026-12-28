@@ -1,9 +1,21 @@
 name: Release on AUR
 
+# Called by "Release on PyPI" once the PyPI publish succeeded. Run by hand, it
+# is a rehearsal unless `publish` is checked: everything is done, the connection
+# to the AUR with the key included, but nothing is sent.
+
 on:
   workflow_dispatch:
-  # Called by "Release on PyPI" once the PyPI publish succeeded.
+    inputs:
+      publish:
+        description: Send the package (a rehearsal otherwise)
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: true
     secrets:
       AUR_SSH_PRIVATE_KEY:
         required: true
@@ -23,24 +35,31 @@ jobs:
           persist-credentials: false
 
       # From PyPI, as those who install the package will get it.
-      - name: Write the PKGBUILD of the published version
+      - name: Download the published version
+        if: inputs.publish
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           archive="recoverpy-$version.tar.gz"
+          mkdir dist
           curl --fail --silent --show-error --location --retry 10 --retry-delay 15 --retry-all-errors \
-            --output "$RUNNER_TEMP/$archive" \
+            --output "dist/$archive" \
             "https://files.pythonhosted.org/packages/source/r/recoverpy/$archive"
-          packaging/aur/render.sh "$RUNNER_TEMP/$archive" "$RUNNER_TEMP/aur"
-          cp "$RUNNER_TEMP/aur/PKGBUILD" PKGBUILD
-          cat PKGBUILD
 
-      - name: Publish AUR package
-        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+      - name: Install uv
+        if: ${{ !inputs.publish }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          pkgname: python-recoverpy
-          pkgbuild: ./PKGBUILD
-          commit_username: PabloLec
-          commit_email: pablolec@pm.me
-          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          commit_message: Update AUR package
-          ssh_keyscan_types: rsa,ecdsa,ed25519
+          enable-cache: false
+
+      - name: Build the version to rehearse
+        if: ${{ !inputs.publish }}
+        run: uv build --sdist --no-sources --out-dir dist
+
+      - name: Send the package
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          DRY_RUN: ${{ !inputs.publish && '--dry-run' || '' }}
+        run: |
+          test -n "$AUR_SSH_PRIVATE_KEY"
+          docker run --rm --env AUR_SSH_PRIVATE_KEY --env DRY_RUN --volume "$PWD:/src:ro" archlinux:latest \
+            bash -c '/src/packaging/aur/publish.sh /src/dist/recoverpy-*.tar.gz $DRY_RUN'

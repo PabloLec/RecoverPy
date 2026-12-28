@@ -146,6 +146,7 @@ Memory does not grow with the source. A block is shown in about 1 ms.
    package once, tests it on every system, and sends these very files to PyPI, then updates
    the AUR package. A tag that is not the version stops it; a *pre-release* does not start it.
 
-`test-pypi-release.yml` rehearses the same steps on test.pypi.org. The Arch package
+`test-pypi-release.yml` rehearses the same steps on test.pypi.org. `aur-release.yml`, run by
+hand, rehearses the sending to the AUR with the real key, up to the last step. The Arch package
 (`packaging/aur/`) is built, installed and started in an Arch container each time
 `package.yml` runs.
