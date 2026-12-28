@@ -1,4 +1,4 @@
-"""Pure geometry: view bounds, read planning and exact progress (reference §22.2).
+"""Pure geometry: view bounds, read planning and exact progress.
 
 Offsets and sizes are exact Python ints within the signed 64-bit range used by
 every native API. `bool` is rejected even though it is an `int` subclass.

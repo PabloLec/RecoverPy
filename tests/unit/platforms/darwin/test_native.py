@@ -2,7 +2,7 @@
 
 Inventory, provider walks and statfs only: no device node is opened and no
 sector of any disk is read. Raw reads of a real medium stay a manual,
-attested gate (G5).
+attested gate.
 """
 
 from __future__ import annotations

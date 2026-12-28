@@ -1,4 +1,4 @@
-"""Storage service: discovery aggregation and the open handoff (§25.3, §26.2).
+"""Storage service: discovery aggregation and the open handoff.
 
 Backends are injected by bootstrap; this module never imports a platform.
 `open` runs on a worker. On success, ownership of the native transport moves

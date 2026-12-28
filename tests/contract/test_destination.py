@@ -1,4 +1,4 @@
-"""Destination adapters on real temporary directories (§15.7, §21.3)."""
+"""Destination adapters on real temporary directories."""
 
 import errno
 import hashlib

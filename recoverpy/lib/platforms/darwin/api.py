@@ -63,7 +63,7 @@ class Ancestry:
 
 class Native(Protocol):
     def media(self) -> Collection[Media]:
-        """All published IOMedia objects (§18.2 iterator rules)."""
+        """All published IOMedia objects."""
         ...
 
     def lookup(self, bsd: str) -> Media | None:

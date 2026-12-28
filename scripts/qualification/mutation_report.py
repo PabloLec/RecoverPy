@@ -1,4 +1,4 @@
-"""Markdown report of the last `mutmut run` (reference §28).
+"""Markdown report of the last `mutmut run`.
 
     uv run --group mutation python scripts/qualification/mutation_report.py
 

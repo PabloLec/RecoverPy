@@ -1,4 +1,4 @@
-"""Linux raw block backend (reference §7, §14.5, §22.2, §30.2).
+"""Linux raw block backend.
 
 Discovery reads sysfs and mountinfo only: no device node is opened, no
 external command runs. Opening is read-only and verifies, on the opened

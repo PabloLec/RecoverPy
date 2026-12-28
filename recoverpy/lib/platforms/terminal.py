@@ -1,4 +1,4 @@
-"""Interactive terminal preflight (reference §26.3).
+"""Interactive terminal preflight.
 
 Textual's POSIX driver reads stdin and draws on stderr; its Windows driver
 reads stdin and draws on stdout. Before starting the TUI (and before any

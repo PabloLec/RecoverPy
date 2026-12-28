@@ -1,4 +1,4 @@
-"""Smoke test of an installed RecoverPy artifact (reference §20.8, gate G7).
+"""Smoke test of an installed RecoverPy artifact.
 
 Run with the interpreter of a fresh environment where the wheel or sdist was
 installed, from an empty working directory outside the checkout:

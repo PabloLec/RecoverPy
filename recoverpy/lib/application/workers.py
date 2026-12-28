@@ -1,4 +1,4 @@
-"""Owned worker threads of the application layer (reference §26.2, §26.5).
+"""Owned worker threads of the application layer.
 
 Every thread is non-daemon and owned by the controller, which joins it off
 the UI thread before closing the source. No method here blocks the caller

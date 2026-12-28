@@ -1,4 +1,4 @@
-"""The image route, as an ordinary user walks it (gates G5 and G7).
+"""The image route, as an ordinary user walks it.
 
 Open an image file, search it, preview the last hit, add it to the
 selection and save it: the saved file must hold the exact bytes of the

@@ -1,4 +1,4 @@
-"""Search query parsing (reference §16.5).
+"""Search query parsing.
 
 Historical semantics, kept on purpose: the text is stripped globally and split
 with `str.splitlines` (Unicode separators included); empty lines add nothing.
@@ -7,7 +7,7 @@ normalization). Every non-empty line must also be present, as bytes, in the
 proximity window of the hit; order and distance are free. On request, each
 letter may also have its other case (`needle.py`).
 
-Each line is turned into bytes with the encoding the user chose (§6.3):
+Each line is turned into bytes with the encoding the user chose:
 UTF-8 by default, UTF-16 LE/BE or Windows-1252 on request, without byte
 order mark; or written as hexadecimal bytes. Nothing is guessed: a disk has
 no single encoding. A UTF-16 match may start at any offset, odd included.

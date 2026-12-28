@@ -1,4 +1,4 @@
-"""Selection models (reference §16.5).
+"""Selection models.
 
 A selected block is an immutable in-memory copy of the bytes actually loaded
 when the user pressed Add. Saving never re-reads the source for it.

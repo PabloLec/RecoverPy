@@ -1,7 +1,7 @@
 """One export attempt against a raw source: proof at every stage, targeted consent.
 
 The destination calls the guard just before the exclusive create and again
-before the first byte (§15.2, §29.3). Each call takes a fresh proof:
+before the first byte. Each call takes a fresh proof:
 - SHARED stops the attempt for good, whatever was consented;
 - DISJOINT proceeds;
 - UNKNOWN proceeds only with a consent given for that exact evidence digest.

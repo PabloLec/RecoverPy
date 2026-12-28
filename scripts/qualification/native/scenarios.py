@@ -1,4 +1,4 @@
-"""What RecoverPy must do with a real attached device (gates G2–G5).
+"""What RecoverPy must do with a real attached device.
 
 Each scenario drives the production application through `AppDriver` and
 states its expectations step by step. The device scenarios only ever touch
@@ -282,7 +282,7 @@ def check_filesystem_disk(
 
 def check_stale_descriptor(app: AppDriver, stale: SourceDescriptor) -> str:
     """A descriptor listed before its disk was detached and another disk was
-    attached must never open that other disk (reference §30.7 RAW-CHANGE)."""
+    attached must never open that other disk."""
     error = app.open_refusal(stale)
     expect(error.kind in STALE_REFUSALS, f"refused for another reason: {error}")
     return error.kind.value
@@ -295,7 +295,7 @@ def check_read_error(platform: str, label: str, error_start: int, error_end: int
     Reads before and after the bad range succeed, every read touching it
     fails as a read error (never zeros, never a short success), and a search
     ends FAILED with the frontier at or before the bad range: never
-    COMPLETED, never past bytes it could not read (reference §24.5).
+    COMPLETED, never past bytes it could not read.
     """
     with AppDriver.for_platform(platform) as app:
         device = app.source(lambda source: source.label == label, "read-error device")
@@ -355,7 +355,7 @@ def check_skip_bounded(app: AppDriver, error_start: int, error_end: int) -> dict
 
 def check_skip_unreadable(app: AppDriver, size: int, error_start: int,
                           error_end: int) -> dict[str, object]:
-    """The same device searched again, skipping unreadable ranges (§24.4):
+    """The same device searched again, skipping unreadable ranges:
     the scan covers the whole device, reports exactly the bad range, and
     invents nothing for it. The device reads as zeros elsewhere, so a NUL
     query hits every display block outside the bad range, and none inside."""

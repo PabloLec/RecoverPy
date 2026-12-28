@@ -1,4 +1,4 @@
-"""Import neutrality of the package, CLI and bootstrap (reference §25.4, R02).
+"""Import neutrality of the package, CLI and bootstrap.
 
 Each check runs in a fresh interpreter with a meta path finder that refuses
 native and UI modules, so the result does not depend on what earlier tests

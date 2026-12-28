@@ -1,7 +1,7 @@
 """The real Win32 bindings on the Windows runner (no sector of any disk is read).
 
 Enumeration and metadata use query-only handles; reads go to an ordinary
-temporary file. Raw reads of real devices stay a manual, attested gate (G4).
+temporary file. Raw reads of real devices belong to the native bench.
 """
 
 from __future__ import annotations

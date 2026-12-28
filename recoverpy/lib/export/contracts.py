@@ -1,4 +1,4 @@
-"""Destination adapter contract (reference §15.7, §21.3)."""
+"""Destination adapter contract."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Storage topology proof: may a destination share storage with a source? (§15.2, §29.3)
+"""Storage topology proof: may a destination share storage with a source?
 
 Pure and portable. Platform adapters observe storage objects and their
 *backing* relations (never `holders`, never names); this module closes the

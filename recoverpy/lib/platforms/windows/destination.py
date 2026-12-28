@@ -1,4 +1,4 @@
-"""Windows regular-file destination (reference §15.7, §21.3).
+"""Windows regular-file destination.
 
 Path-based exclusive create (O_BINARY, no handle inheritance): Python has no
 portable dir_fd on Windows, so the parent identity is compared before and

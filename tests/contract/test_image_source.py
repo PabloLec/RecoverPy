@@ -1,4 +1,4 @@
-"""Image source contract on real files (reference §25.4, R03).
+"""Image source contract on real files.
 
 No mock of the storage stack: real ordinary files under tmp_path, the real
 ImageBackend, StorageService and OpenedSource. Both read paths (pread and

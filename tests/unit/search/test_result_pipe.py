@@ -1,4 +1,4 @@
-"""Ported from the result_pipe.py reference scenarios (§20.5)."""
+"""Admission of the results: budgets, stop, counters and clearing."""
 
 import random
 import threading

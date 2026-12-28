@@ -1,6 +1,6 @@
 /* Native SDK layout proof only. No disk access. Compile as C++17 on Windows,
    C11 on POSIX. Fail closed on mismatch.
-   The kit values (reference §23.2) are checked against the SDK, then the
+   The expected values are checked against the SDK, then the
    values RecoverPy actually uses (product_abi.h, generated from the Python
    adapters by scripts/qualification/product_abi.py) against the SDK. */
 #define _FILE_OFFSET_BITS 64

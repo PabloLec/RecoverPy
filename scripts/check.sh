@@ -28,7 +28,7 @@ uv sync --quiet --locked || exit 1
 pytest=(uv run --no-sync pytest -q -p no:cacheprovider)
 
 check ruff uv run --no-sync ruff check recoverpy scripts tests demo &
-check architecture uv run --no-sync python scripts/qualification/architecture_guard_v3.py . &
+check architecture uv run --no-sync python scripts/qualification/architecture_guard.py . &
 check tests "${pytest[@]}" tests/unit tests/contract tests/architecture &
 for file in tests/ui/test_*.py; do
     name=$(basename "$file" .py)

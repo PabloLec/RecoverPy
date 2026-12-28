@@ -1,4 +1,4 @@
-"""Devices of a mounted Btrfs filesystem (reference §15.3), read-only.
+"""Devices of a mounted Btrfs filesystem, read-only.
 
 A Btrfs filesystem spans any number of devices and shows none of them in
 `st_dev`. The descriptor of a directory gives the filesystem identifier and

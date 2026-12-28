@@ -1,4 +1,4 @@
-"""Display forms of recovered bytes and of untrusted names (reference §16.5, §20.4). Pure.
+"""Display forms of recovered bytes and of untrusted names. Pure.
 
 They produce *display* text only: never used to decide whether a pattern is
 present, never used for export, never turned back into a path. Nothing that

@@ -1,4 +1,4 @@
-"""Linux source/destination storage proof (reference §15.2–3, §29.1–6).
+"""Linux source/destination storage proof.
 
 The destination is a pinned directory descriptor: its mount comes from
 `/proc/self/fdinfo/<fd>` joined to `mountinfo` by mount ID (never a path

@@ -1,6 +1,6 @@
 name: Mutation testing
 
-# Reference §28: mutmut mutates the pure core (`[tool.mutmut]` in
+# mutmut mutates the pure core (`[tool.mutmut]` in
 # pyproject.toml) and runs the unit and contract tests against each mutant.
 # A surviving mutant is a mistake no test notices. Weekly and on demand, from
 # the default branch only; run it locally before that. The report is the job

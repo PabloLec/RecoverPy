@@ -1,4 +1,4 @@
-"""Bounded selection of captured blocks (reference §16.5, §20.4).
+"""Bounded selection of captured blocks.
 
 Budgets: 16 MiB of block bytes and 32768 blocks. A refused Add never purges
 anything. Blocks of different sources are never mixed. Re-adding the same

@@ -1,4 +1,4 @@
-"""Headless application controller (reference §16.4, §26.2, §30.3).
+"""Headless application controller.
 
 Ownership is per controller, not per screen. Every public method is
 non-blocking and meant for the UI thread: native opens, reads, joins and the

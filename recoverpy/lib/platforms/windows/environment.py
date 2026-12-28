@@ -1,4 +1,4 @@
-"""Windows environment advice: token elevation (UX hint only, §8, [W09]).
+"""Windows environment advice: token elevation (UX hint only).
 
 Never an access gate and never a UAC prompt: whether a device opens is
 decided by the open itself. Any failure reports an unknown state.

@@ -1,4 +1,4 @@
-"""Historical capture vs current bytes (reference §30.4).
+"""Historical capture vs current bytes.
 
 A hit preview is what the scan read at that time. When the block is read
 again later, only the absolute byte ranges known on both sides are compared:

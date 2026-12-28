@@ -1,4 +1,4 @@
-"""Volumes hosting the file behind a virtual disk (reference §19.5).
+"""Volumes hosting the file behind a virtual disk.
 
 A mounted VHD, VHDX or ISO is a disk of its own whose bytes live in a file of
 another volume. `GetStorageDependencyInformation` names that volume. The

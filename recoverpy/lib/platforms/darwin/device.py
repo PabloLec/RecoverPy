@@ -1,4 +1,4 @@
-"""macOS raw backend over `/dev/rdiskN` (reference §9.1–4, §14.7, §18.2, §21.4).
+"""macOS raw backend over `/dev/rdiskN`.
 
 Discovery lists published IOMedia objects through IOKit and stats their raw
 character nodes; it opens nothing. Kinds come from the provider chain, not
@@ -45,7 +45,7 @@ from recoverpy.lib.storage.models import (
 BACKEND_NAME = "darwin-raw"
 
 # Provider classes that make a medium virtual or shared: never a physical
-# endpoint, and never complete for a topology proof (§15.4).
+# endpoint, and never complete for a topology proof.
 VIRTUAL_MARKERS = ("APFS", "DiskImage", "HDIX", "RAID", "CoreStorage", "Fusion", "Ramdisk")
 
 _OPEN_FLAGS = (
@@ -138,7 +138,7 @@ def _geometry_error(detail: str) -> StorageError:
 
 
 def read_geometry(fd: int, ioctl: Ioctl) -> Geometry:
-    """Block size and count of an opened raw node, from the handle (§9.3)."""
+    """Block size and count of an opened raw node, from the handle."""
     try:
         block_buffer = bytearray(4)
         ioctl(fd, wire.DKIOCGETBLOCKSIZE, block_buffer, True)
@@ -218,7 +218,7 @@ class DarwinTransport:
 
 
 def observation(registry_id: int, rdev: int, geometry: Geometry) -> Observation:
-    # No universal media counter on macOS (§21.4): the registry entry, the
+    # No universal media counter on macOS: the registry entry, the
     # node and the geometry are what one handle can re-prove.
     return Observation(identity=identity(registry_id, rdev), version=(geometry.size, geometry.logical))
 

@@ -1,4 +1,4 @@
-"""Native raw qualification on a disposable GitHub-hosted runner (G2–G5).
+"""Native raw qualification on a disposable GitHub-hosted runner.
 
     sudo python bench.py qualify        # Linux, macOS
     python bench.py qualify             # Windows, elevated runner token
@@ -622,7 +622,7 @@ def qualify_filesystem(work: Path) -> dict[str, object]:
         with attached(stale_disk) as stale_name:
             stale = app.source(fixture_disk(stale_name), "fixture disk")
         # On Linux the new disk takes the very node of the old one: same
-        # name and device number, new incarnation (reference §30.7).
+        # name and device number, new incarnation.
         reuse = stale_name if sys.platform.startswith("linux") else None
         with attached(disk, reuse) as disk_name:
             refused = check_stale_descriptor(app, stale)

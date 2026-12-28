@@ -1,4 +1,4 @@
-"""Fatal error boundary (V8-A15): no traceback with locals is printed."""
+"""Fatal error boundary: no traceback with locals is printed."""
 
 import subprocess
 import sys

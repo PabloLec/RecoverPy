@@ -1,4 +1,4 @@
-"""Topology proof against an independent fixed-point oracle (§15.2, §29.3)."""
+"""Topology proof against an independent fixed-point oracle."""
 
 import random
 

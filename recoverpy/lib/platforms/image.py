@@ -1,4 +1,4 @@
-"""Disk image backend, common to every platform (reference §1.1, §3.2).
+"""Disk image backend, common to every platform.
 
 An image is an ordinary file read byte for byte (`.img`, `.dd`, `.raw` or any
 other name: nothing is inferred from the extension). It needs no privilege,

@@ -1,4 +1,4 @@
-"""Ordinary file access shared by every platform (reference §21.2, §22.2, §25.5).
+"""Ordinary file access shared by every platform.
 
 Opening checks the type before `open` (a FIFO would block, a device or a
 directory is not an image), then revalidates the opened handle itself: the
@@ -77,7 +77,7 @@ def observe_regular_fd(fd: int) -> Observation:
     if not stat.S_ISREG(status.st_mode):
         raise StorageError(ErrorKind.SOURCE_CHANGED, Stage.IDENTITY, detail="type")
     # Size and modification time. The POSIX change time is not compared: a
-    # rename of the image (content untouched) updates it (reference §25.3).
+    # rename of the image (content untouched) updates it.
     return Observation(
         identity=(status.st_dev, status.st_ino),
         version=(status.st_size, status.st_mtime_ns),

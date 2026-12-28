@@ -1,4 +1,4 @@
-"""Storage domain models (reference §3.2, §25.3, §30.2).
+"""Storage domain models.
 
 A *source* is a linear readable byte space [0, size) with its own offset
 origin. Its descriptor (what discovery or the user designated) is distinct

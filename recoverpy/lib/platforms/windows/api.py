@@ -4,7 +4,7 @@
 Every method raises `NativeError` (an OSError carrying `winerror`) captured
 immediately after the failing call, or `ConfigError` for CONFIGRET codes,
 which are a distinct domain. The closed list of control codes lives here:
-no caller can issue an arbitrary IOCTL (§14.6).
+no caller can issue an arbitrary IOCTL.
 """
 
 from __future__ import annotations

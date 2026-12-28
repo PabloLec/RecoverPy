@@ -63,7 +63,7 @@ def _devices_controller(labels: list[tuple[str, str | None]]) -> Controller:
 
 @pytest.mark.asyncio
 async def test_pasted_lines_are_all_kept_and_question_mark_stays_typable(tmp_path):
-    # V8-A13: a single-line Input kept only "alpha". Paste goes through the App.
+    # A single-line Input kept only "alpha". Paste goes through the App.
     app = make_app(make_image(tmp_path))
     async with app.run_test(size=(120, 40)) as pilot:
         query = app.screen.query_one("#search-input", TextArea)
@@ -102,7 +102,7 @@ async def test_start_needs_both_a_query_and_a_source(tmp_path):
 
 @pytest.mark.asyncio
 async def test_device_names_get_opaque_ids_and_are_rendered_literally():
-    # V8-A6/A7: "dm-0" and "dm0" collided, digits and accents broke the ids,
+    # "dm-0" and "dm0" collided, digits and accents broke the ids,
     # markup in a mount point was interpreted, escapes reached the screen.
     labels = [
         ("dm-0", None),

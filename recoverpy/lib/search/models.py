@@ -1,4 +1,4 @@
-"""Search domain models (reference §16.4, §20.5)."""
+"""Search domain models."""
 
 from __future__ import annotations
 

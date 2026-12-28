@@ -1,4 +1,4 @@
-"""macOS source/destination storage proof (reference §9.5, §15.4, §29.7).
+"""macOS source/destination storage proof.
 
 The destination is the parent directory descriptor pinned by
 `PosixDestination`: `fstatfs` on that handle (never a path prefix) names

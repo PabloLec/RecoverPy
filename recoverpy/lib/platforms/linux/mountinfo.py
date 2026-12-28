@@ -1,4 +1,4 @@
-"""Bounded parsers for /proc mountinfo and fdinfo (reference §7.1, §14.5, §29.5).
+"""Bounded parsers for /proc mountinfo and fdinfo.
 
 Pure byte parsing plus bounded reads of procfs. The table is split on the
 exact ` - ` separator first, then the four octal escapes are decoded in one

@@ -1,4 +1,4 @@
-"""Media health: baseline evidence, invalidation epoch and check cadence (§30).
+"""Media health: baseline evidence, invalidation epoch and check cadence.
 
 The baseline is frozen when the session opens. Every later observation of
 the same handle is compared to it; any difference, removal or loss of proof

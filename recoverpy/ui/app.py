@@ -106,7 +106,7 @@ class RecoverpyApp(App[None]):
 
     def _open_error_message(self, error: StorageError) -> str:
         """A refused open on macOS may be TCC as well as POSIX: say so, never
-        as a certainty and never as a fix for encryption (§9.4)."""
+        as a certainty and never as a fix for encryption."""
         message = error.user_message
         advice = self._advice
         if error.kind is ErrorKind.ACCESS_DENIED and advice is not None and advice.platform == "darwin":
@@ -243,7 +243,7 @@ class RecoverpyApp(App[None]):
             self.notify("Finishing the current read…", timeout=30)
 
     def _handle_exception(self, error: Exception) -> None:
-        """Fatal error boundary (V8-A15).
+        """Fatal error boundary.
 
         Textual 8.2.8 renders unexpected exceptions with a Rich traceback that
         shows local variables, which may hold recovered data or searched text.

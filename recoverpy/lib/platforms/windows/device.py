@@ -1,4 +1,4 @@
-"""Windows raw backend: disks, volumes and unmounted partitions (reference §8, §14.6, §16).
+"""Windows raw backend: disks, volumes and unmounted partitions.
 
 Discovery uses the interface list, the volume enumerator and query-only
 handles: no sector is read and nothing is opened for writing. A partition
@@ -207,7 +207,7 @@ class WindowsTransport:
             except NativeError as error:
                 raise from_os_error(error, Stage.READ, offset=offset, length=length) from None
         if got != length:
-            # A raw read inside the announced size is all or nothing (§16.2).
+            # A raw read inside the announced size is all or nothing.
             raise StorageError(ErrorKind.SHORT_READ, Stage.READ, offset=offset, length=length)
         return C.string_at(address, length)
 

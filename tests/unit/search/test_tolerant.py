@@ -1,4 +1,4 @@
-"""Scan through unreadable ranges against an independent oracle (reference §24.4)."""
+"""Scan through unreadable ranges against an independent oracle."""
 
 import random
 

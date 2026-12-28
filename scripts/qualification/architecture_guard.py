@@ -1,6 +1,6 @@
-"""Static tripwire for the v3 package boundaries (reference §32, dev only).
+"""Static tripwire for the boundaries of the package (development only).
 
-    python architecture_guard_v3.py CHECKOUT
+    python architecture_guard.py CHECKOUT
 
 Parses every module of `CHECKOUT/recoverpy` without importing or running
 it, and reports with file and line:
@@ -11,7 +11,7 @@ it, and reports with file and line:
 - command execution, dynamic imports and direct I/O outside their zones;
 - code that depends on the operating system outside `platforms` and the
   composition root (`ci_scope.py` relies on it to choose the CI machines);
-- legacy v2 modules, wildcard or missing local imports, import cycles.
+- wildcard or missing local imports, import cycles.
 
 It is a tripwire, not a security sandbox nor a semantic call graph.
 """
@@ -99,11 +99,6 @@ DIRECT_IO = frozenset({
 SYSTEM_ZONES = frozenset({"platforms", "bootstrap"})
 SYSTEM_NAMES = frozenset({"sys.platform", "os.name"})
 SYSTEM_MODULES = frozenset({"os", "sys"})  # getattr(os, "listdrives", None)
-LEGACY = (
-    "recoverpy.models", "recoverpy.lib.env_check", "recoverpy.lib.saver",
-    "recoverpy.lib.storage.backends", "recoverpy.lib.storage.block_device_inventory",
-    "recoverpy.lib.storage.block_device_metadata", "recoverpy.lib.storage.byte_range_reader",
-)
 
 
 def under(name: str, prefix: str) -> bool:
@@ -230,8 +225,6 @@ class ModuleInspector:
             self.report(tree, "unclassified module")
         if self.zone == "platforms" and self.group not in KNOWN_GROUPS:
             self.report(tree, "unknown platform adapter group")
-        if any(under(self.module, legacy) for legacy in LEGACY):
-            self.report(tree, "legacy module remains")
 
     # ------------------------------------------------------------- imports
     def check_import(self, node: ast.Import) -> None:
@@ -280,8 +273,6 @@ class ModuleInspector:
             self.check_local(node, name, names_a_module=names_a_module)
 
     def check_local(self, node: ast.AST, name: str, *, names_a_module: bool) -> None:
-        if any(under(name, legacy) for legacy in LEGACY):
-            self.report(node, "legacy import: " + name)
         if name not in self.index:
             if names_a_module:
                 self.report(node, "missing local import: " + name)
@@ -375,7 +366,7 @@ def collect(checkout: Path) -> dict[str, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Static v3 architecture tripwire.")
+    parser = argparse.ArgumentParser(description="Static architecture tripwire.")
     parser.add_argument("checkout", type=Path)
     problems, graph = inspect(collect(parser.parse_args().checkout))
     for problem in problems:

@@ -1,4 +1,4 @@
-"""Deleted and replaced files on a real mounted filesystem (reference §27.6).
+"""Deleted and replaced files on a real mounted filesystem.
 
 The bench formats a fresh disk image with the filesystem of the OS (ext4,
 NTFS, APFS), mounts it read-write, and uses the ordinary file API only:

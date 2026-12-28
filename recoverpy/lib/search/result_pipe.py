@@ -1,4 +1,4 @@
-"""Bounded result admission between one scan producer and one UI consumer (§20.5).
+"""Bounded result admission between one scan producer and one UI consumer.
 
 - Both budgets apply together (items AND accounting bytes), counted over
   every reservation: in transit, queued and retained.

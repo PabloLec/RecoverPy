@@ -1,4 +1,4 @@
-"""Architecture guard (reference §32.6): strict, no accepted debt.
+"""Architecture guard: strict, no accepted debt.
 
 The guard must accept a minimal graph that follows every rule, reject each
 single-line mutation that breaks one, and find no issue in the checkout.
@@ -13,10 +13,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-GUARD = ROOT / "scripts" / "qualification" / "architecture_guard_v3.py"
+GUARD = ROOT / "scripts" / "qualification" / "architecture_guard.py"
 sys.path.insert(0, str(GUARD.parent))
 
-from architecture_guard_v3 import collect, inspect, systems_using
+from architecture_guard import collect, inspect, systems_using
 
 # Real package namespaces and allowed dependencies only: neither a copy of
 # the product nor a proof of runtime behaviour.

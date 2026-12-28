@@ -1,4 +1,4 @@
-"""Pure export rules: rendering and output names (§15.7, §16.5).
+"""Pure export rules: rendering and output names.
 
 - Text export is an interpretation, not an exact copy. Consecutive blocks are
   read as one text, with the encoding they were found with (UTF-8 by

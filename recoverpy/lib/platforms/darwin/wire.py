@@ -1,4 +1,4 @@
-"""Pure Darwin decoders and layouts (reference §9, §14.7, §18.2, §21.5).
+"""Pure Darwin decoders and layouts.
 
 Nothing here calls the system: the ctypes surface (`iokit.py`) hands raw
 replies to these functions, and the tests feed them on any platform.
@@ -44,7 +44,7 @@ def need(condition: bool, detail: str) -> None:
 
 # ------------------------------------------------------------------ strings
 def decode_bsd(payload: bytes, units: int, converted: int, used: int) -> str:
-    """BSD Name from a CFStringGetBytes reply (§21.5)."""
+    """BSD Name from a CFStringGetBytes reply."""
     need(0 < units <= MAX_BSD_UNITS and converted == units, "BSD name extent")
     need(0 <= used <= len(payload) <= MAX_BSD_BYTES, "BSD name extent")
     try:
@@ -112,7 +112,7 @@ def collect(
     attempts: int = INVENTORY_ATTEMPTS,
     cap: int = INVENTORY_CAP,
 ) -> Collection[T]:
-    """Own the iterator and every object returned by `next_object` (§18.2).
+    """Own the iterator and every object returned by `next_object`.
 
     `describe` may raise `Malformed`: that row is dropped and the collection
     is incomplete. A row value of None means "not a candidate" (no BSD node

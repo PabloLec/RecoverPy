@@ -1,4 +1,4 @@
-"""Structured storage errors (reference §5.2, §24.2).
+"""Structured storage errors.
 
 Errors carry a product category (`ErrorKind`), the stage where they happened
 and the native domain/code when one exists. They never carry a path, the

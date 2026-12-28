@@ -1,4 +1,4 @@
-"""ctypes implementation of `darwin.api.Native` (reference §9.2, §14.7, §18.2, §21.5).
+"""ctypes implementation of `darwin.api.Native`.
 
 Loaded only on macOS. Types follow the SDK headers on the 64-bit ABIs:
 io_object_t / mach_port_t are 32-bit (never c_void_p), kern_return_t is

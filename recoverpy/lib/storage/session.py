@@ -1,4 +1,4 @@
-"""Opened source session: the single owner of a native transport (§16.4, §26.2).
+"""Opened source session: the single owner of a native transport.
 
 - One transport per session, never reopened or duplicated. Scan, preview
   and direct export reads all go through the same session and are

@@ -1,4 +1,4 @@
-"""Btrfs destinations on synthetic sysfs/procfs (reference §15.3)."""
+"""Btrfs destinations on synthetic sysfs/procfs."""
 
 import errno
 import os

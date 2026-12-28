@@ -1,4 +1,4 @@
-"""Linux destination proof on synthetic sysfs/procfs (§15.2–3, §29)."""
+"""Linux destination proof on synthetic sysfs/procfs."""
 
 import os
 import stat

@@ -1,4 +1,4 @@
-"""Save the selection to a new file (reference §21.3).
+"""Save the selection to a new file.
 
 Runs on a worker. The selection is never cleared here: the caller resets it
 only after a SAVED outcome. Nothing is ever deleted after a failure.

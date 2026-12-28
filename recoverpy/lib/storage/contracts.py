@@ -1,4 +1,4 @@
-"""Variation points of the storage layer (reference §25.3, §32.2).
+"""Variation points of the storage layer.
 
 Protocols exist only where implementations really differ: native transports
 and backends per platform, and the reader consumed by search and export.
@@ -74,7 +74,7 @@ class StorageBackend(Protocol):
 
 class TopologyProbe(Protocol):
     """Observes whether a pinned destination directory shares storage with a
-    raw source of this platform (reference §15.2). Never opens the source."""
+    raw source of this platform. Never opens the source."""
 
     def prove(
         self, source: tuple[int, ...], directory_fd: int, context: tuple[object, ...]

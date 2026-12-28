@@ -1,4 +1,4 @@
-"""Display forms of recovered bytes and untrusted names (reference §16.5, §20.4)."""
+"""Display forms of recovered bytes and untrusted names."""
 
 import random
 
@@ -15,7 +15,7 @@ from recoverpy.lib.text.text_processing import (
 
 
 def test_bytes_around_binary_data_never_look_contiguous():
-    # v2 rendered b"a\xffb" and b"a\x00b" as "ab" (reference §16.5 table).
+    # v2 rendered b"a\xffb" and b"a\x00b" as "ab".
     assert printable_line(b"a\xffb") == "a\ufffdb"
     assert printable_line(b"a\x00b") == f"a{UNREADABLE}b"
     assert printable_line(b"a\x1b[31mb") == f"a{UNREADABLE}[31mb"

@@ -1,4 +1,4 @@
-"""Bounded positional reads over a native transport (reference §14.4, §22.2).
+"""Bounded positional reads over a native transport.
 
 Contract:
 - transfers are planned by `geometry.plan_read` (aligned, at most 8 MiB each);

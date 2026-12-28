@@ -1,4 +1,4 @@
-"""ctypes implementation of `windows.api.Api` (reference §8, §14.6, §16.2).
+"""ctypes implementation of `windows.api.Api`.
 
 Loaded only on Windows (the DLLs are resolved in the constructor). Fixed
 width types only (LLP64: no c_long), `argtypes`/`restype` on every function,

@@ -1,4 +1,4 @@
-"""Windows source/destination storage proof (reference §8.6, §14.6, §15.2, §15.4).
+"""Windows source/destination storage proof.
 
 The destination is a handle the destination adapter pinned (the directory,
 then the created file itself). Its volume comes from the final path of that

@@ -1,4 +1,4 @@
-"""Smoke test of the installed `recoverpy` command in a real terminal (G7).
+"""Smoke test of the installed `recoverpy` command in a real terminal.
 
 Run with the interpreter of the environment where the artifact is installed:
 

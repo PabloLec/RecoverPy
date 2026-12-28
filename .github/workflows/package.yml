@@ -1,7 +1,7 @@
 name: Package smoke
 
 # Build the wheel and sdist once, then install those exact files on every OS
-# outside the checkout and run the artifact smoke (reference §20.8, gate G7).
+# outside the checkout and run the artifact smoke.
 # No secret, no publication: this workflow only proves the artifacts. It runs
 # when what is packaged, started or displayed changes, on the machines chosen
 # by scripts/qualification/ci_scope.py; "[full ci]" works as in pytest.yml.

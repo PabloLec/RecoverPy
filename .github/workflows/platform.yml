@@ -31,8 +31,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The measures compare with the v2 base, extracted with git archive.
-          fetch-depth: ${{ matrix.performance && '0' || '1' }}
 
       - name: Install uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -133,8 +131,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      # Diagnostic only (reference §11.5): timings never gate, a crash or a
-      # wrong state does.
+      # Diagnostic only: timings never gate, a crash or a wrong state does.
       - name: Measure the search
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.performance }}
         run: uv run --no-sync python scripts/qualification/perf_bench.py --mib 256 --repeat 3 --markdown "${{ runner.temp }}/perf.md"

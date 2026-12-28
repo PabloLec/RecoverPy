@@ -1,4 +1,4 @@
-"""Grouped exact scanner (reference §16.5, §19.2–19.3).
+"""Grouped exact scanner.
 
 Yields the first accepted match of each display block, in offset order. A
 match is accepted when the anchor bytes start there and, for a multi-line

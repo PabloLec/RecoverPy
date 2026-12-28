@@ -1,4 +1,4 @@
-"""Headless controller route on a real image file (R04 exit criterion).
+"""Headless controller route on a real image file.
 
 image -> open -> search -> pause/resume -> preview -> Add -> stop -> close,
 with fault injection, without any UI framework.

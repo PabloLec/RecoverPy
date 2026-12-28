@@ -1,10 +1,10 @@
-"""Pure decoders of Windows native replies (reference §14.6, §16.2, §21.2, §23.4).
+"""Pure decoders of Windows native replies.
 
 No ctypes call and no Windows dependency: every function takes the bytes a
 native call wrote and the count it reported, and either returns bounded,
 consistent values or raises `Malformed`. Nothing is read past the reported
 count, partial records are never returned and no structure is cast before
-its length is checked. Layout offsets are the x64/arm64 SDK ones (§23.2).
+its length is checked. Layout offsets are the x64/arm64 SDK ones.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ BUS_NAMES = {
     17: "nvme",
 }
 # Buses whose disk is a plausible physical endpoint as the OS sees it. A
-# controller may still hide an aggregate: this is a hint, not a proof (§15.4).
+# controller may still hide an aggregate: this is a hint, not a proof.
 DIRECT_BUSES = frozenset({1, 2, 3, 4, 7, 10, 11, 12, 13, 17})
 VIRTUAL_BUSES = frozenset({14, 15})  # a disk whose bytes may be a file
 

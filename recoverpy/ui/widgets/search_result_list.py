@@ -1,4 +1,4 @@
-"""Paged list of search hits (one bounded page of rows at a time, §20.5)."""
+"""Paged list of search hits (one bounded page of rows at a time)."""
 
 from __future__ import annotations
 

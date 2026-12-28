@@ -1,4 +1,4 @@
-"""Search through unreadable ranges, on explicit request only (reference §24.4).
+"""Search through unreadable ranges, on explicit request only.
 
 The normal scan (`scanner.scan_grouped`) stops at the first read error. This
 one is started by the user after such a failure: when a window cannot be
@@ -6,7 +6,7 @@ read, it is split in two aligned halves, left first, down to the minimum
 read unit; a unit that still fails is an unreadable range (a gap). Nothing
 is ever invented for a gap: no zero, no padding, and no match spans it.
 
-Rules kept from the reference:
+Rules:
 - only a read error of the media (`ErrorKind.READ_ERROR`) is isolated, and
   only while the source is still the one that was opened (`confirm`); any
   other failure ends the scan as before;

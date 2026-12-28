@@ -163,7 +163,7 @@ def launch(*, debug: bool, source: str | None = None) -> int:
     try:
         app.run()
     finally:
-        # The process exits only once every owned worker returned (§20.1).
+        # The process exits only once every owned worker returned.
         controller.shutdown()
         controller.wait_idle()
         if ring is not None:

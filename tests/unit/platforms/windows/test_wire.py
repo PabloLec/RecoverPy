@@ -1,4 +1,4 @@
-"""Windows reply decoders against independently built byte fixtures (§16.2, §23.4)."""
+"""Windows reply decoders against independently built byte fixtures."""
 
 import random
 from struct import pack, pack_into
@@ -187,7 +187,7 @@ def test_retry_grows_only_on_size_codes():
         wire.retry(lambda _n: (_ for _ in ()).throw(NativeError(122, "x")), cap=16384)
 
 
-# One targeted defect per case, applied to a reply that decodes (§28.2 W).
+# One targeted defect per case, applied to a reply that decodes.
 def _gpt_with(**changes):
     out = bytearray(_gpt())
     second = 48 + 144

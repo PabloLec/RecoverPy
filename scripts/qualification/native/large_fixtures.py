@@ -1,4 +1,4 @@
-"""Disks larger than 8 GiB that cost a few MiB, for the native bench (§22.3, §22.4).
+"""Disks larger than 8 GiB that cost a few MiB, for the native bench.
 
     python large_fixtures.py sparse <new folder>   # Linux, macOS
     python large_fixtures.py vhd <new folder>      # Windows

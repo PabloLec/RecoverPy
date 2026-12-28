@@ -1,6 +1,6 @@
 """Pick an image file to open or a destination folder (returns via dismiss).
 
-Any location is reachable (reference §6.2): the path can be typed or pasted,
+Any location is reachable: the path can be typed or pasted,
 the tree can go up to the filesystem root, and a list of places given by the
 application leads to the other disks. The chosen path is returned verbatim; it
 is validated when it is used (open or save), never here.

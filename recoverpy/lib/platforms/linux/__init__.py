@@ -1,1 +1,1 @@
-"""Linux adapters (environment; the raw backend arrives in R06)."""
+"""Linux adapters: devices, storage proof and environment."""

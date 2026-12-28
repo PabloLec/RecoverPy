@@ -1,4 +1,4 @@
-"""Raw-source export consent: fresh proof at every stage (§15.2, §29.3)."""
+"""Raw-source export consent: fresh proof at every stage."""
 
 
 import pytest

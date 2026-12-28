@@ -1,4 +1,4 @@
-"""Bounded Windows inventory over the `Api` protocol (reference §8.1, §14.6, §23.4).
+"""Bounded Windows inventory over the `Api` protocol.
 
 Disks come from the GUID_DEVINTERFACE_DISK interface list (never by probing
 PhysicalDrive0..N), volumes from FindFirstVolumeW/FindNextVolumeW (closed

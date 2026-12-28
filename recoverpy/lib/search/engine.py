@@ -1,4 +1,4 @@
-"""One search run over an opened source (reference §16.4, §20.5, §24.3, §30.3).
+"""One search run over an opened source.
 
 A run owns one non-daemon producer thread: read a window under a short
 lease, release it, match, then admit hits one at a time through the result

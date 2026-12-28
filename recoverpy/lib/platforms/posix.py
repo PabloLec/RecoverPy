@@ -1,7 +1,7 @@
 """Primitives shared by the Linux and Darwin adapters only.
 
 `PosixDestination` pins the parent directory with an O_DIRECTORY descriptor
-and creates the output relative to it (§15.7, §21.3): a renamed or replaced
+and creates the output relative to it: a renamed or replaced
 parent never receives the payload. It creates exclusively, never follows a
 final symlink, syncs and closes exactly once, and never deletes a failed
 output.

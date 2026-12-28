@@ -1,4 +1,4 @@
-"""mountinfo/fdinfo parsers (reference §14.5, §29.5)."""
+"""mountinfo/fdinfo parsers."""
 
 import random
 
