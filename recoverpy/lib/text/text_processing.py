@@ -80,7 +80,7 @@ def printable_ratio(data: bytes, form: TextForm = UTF8, offset: int = 0) -> floa
     text = form.decode(data, offset, "replace")[1]
     if not text:
         return 0.0
-    readable = sum(1 for char in text if char in "\n\t" or (char.isprintable() and char != _INVALID))
+    readable = sum(1 for char in text if char in "\r\n\t" or (char.isprintable() and char != _INVALID))
     return readable / len(text)
 
 

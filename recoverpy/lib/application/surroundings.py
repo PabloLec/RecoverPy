@@ -15,11 +15,15 @@ from dataclasses import dataclass
 
 from recoverpy.lib.application.models import Surroundings
 from recoverpy.lib.storage.errors import ErrorKind, StorageError
-from recoverpy.lib.text.text_processing import TextForm, printable_ratio
+from recoverpy.lib.text.text_processing import UTF8, TextForm, printable_ratio
 
-# Low enough for text read with the wrong encoding (one letter in five wrong),
-# far above bytes drawn at random.
+# Share of readable letters in a block of text. In UTF-8, low enough for text read
+# with the wrong encoding (one letter in five wrong), far above the 0.5 that bytes
+# drawn at random reach. In the other encodings almost any byte is a letter: random
+# or compressed data reaches 0.93, and text stays above 0.99.
 _TEXT_RATIO = 0.8
+_TEXT_RATIO_ELSEWHERE = 0.95
+_TELLING_BYTES = 64  # fewer may be read both as UTF-8 and as UTF-16
 _FIRST_WINDOW = 8  # blocks: most files are small
 _LARGEST_WINDOW_BYTES = 256 << 10
 
@@ -106,4 +110,18 @@ def _is_text(block: bytes, form: TextForm, offset: int) -> bool:
     if form.codec == "utf-8":
         while start < min(3, end) and block[start] & 0xC0 == 0x80:
             start += 1
-    return start == end or printable_ratio(block[start:end], form, offset + start) >= _TEXT_RATIO
+    if start == end:
+        return True
+    ratio = printable_ratio(block[start:end], form, offset + start)
+    if form.codec == "utf-8":
+        return ratio >= _TEXT_RATIO
+    return ratio >= _TEXT_RATIO_ELSEWHERE and not _is_utf8_instead(block[:end], form)
+
+
+def _is_utf8_instead(data: bytes, form: TextForm) -> bool:
+    """Two letters of a UTF-8 file make a Chinese one in UTF-16."""
+    return (
+        form.unit == 2
+        and len(data) >= _TELLING_BYTES
+        and printable_ratio(data, UTF8) >= _TEXT_RATIO
+    )

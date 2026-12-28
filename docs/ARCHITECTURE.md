@@ -93,7 +93,9 @@ What each system can prove:
   (`ß`, `SS`) only matches as typed: the overlap between reads relies on it.
 - **UTF-16 is decoded on the parity of the match**: on a disk it may start at an odd offset.
 - **Selecting a whole file is a proposal.** Its blocks are followed until an empty one, binary
-  data, or the zeros that end a file. Files that touch look like one.
+  data, or the zeros that end a file. Files that touch look like one. In UTF-16 and
+  Windows-1252 almost any byte is a letter: the bar is higher there, or compressed data would
+  pass for text.
 - **A text export joins consecutive blocks without a separator**: a line cut between two
   blocks is whole again.
 - **Screens light up, they do not slide.** A terminal moves things by whole lines, and each

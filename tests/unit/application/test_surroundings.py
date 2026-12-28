@@ -1,6 +1,7 @@
 """Finding the blocks of text around one, on small disks written by hand."""
 
 import random
+import zlib
 
 import pytest
 
@@ -112,3 +113,43 @@ def test_ascii_in_utf16_big_endian_starts_with_a_zero_and_is_text():
     body = ("key = value\n" * 20).encode("utf-16-be")
     disk = Disk([EMPTY, body.ljust(-(-len(body) // SIZE) * SIZE, b"\0"), EMPTY])
     assert span(around(disk, 2, TextForm("utf-16-be", 2))) == (1, -(-len(body) // SIZE))
+
+
+FORMS = [TextForm("cp1252"), TextForm("utf-16-le", 2), TextForm("utf-16-be", 2)]
+
+
+def sectors(data):
+    data = data.ljust(-(-len(data) // 512) * 512, b"\0")
+    return [data[start : start + 512] for start in range(0, len(data), 512)]
+
+
+def span_on_a_disk(blocks, index, form):
+    data = b"".join(blocks)
+    reader = BlockReader(lambda first, count: data[first * 512 : (first + count) * 512], 512, len(blocks))
+    return span(find_surroundings(reader, index, blocks[index], form, 1000))
+
+
+@pytest.mark.parametrize("form", FORMS, ids=lambda form: form.codec)
+def test_compressed_data_is_not_text_where_any_byte_is_a_letter(form):
+    # Found on a USB stick: what a deleted file leaves in the last cluster of
+    # another one came with it.
+    letters = random.Random(5)
+    words = " ".join(str(letters.random()) for _ in range(40_000)).encode()
+    noise = sectors(zlib.compress(words, 9))[:-1]
+    text = sectors(("Une ligne accentuée, déjà.\r\n" * 90).encode(form.codec))
+    disk = [*noise, *text, *noise]
+    first = len(noise)
+    assert len(noise) > 500
+    assert span_on_a_disk(disk, first, form) == (first, first + len(text) - 1)
+    for index in range(first):  # none of them alone
+        assert span_on_a_disk([noise[index], text[0], text[-1]], 1, form) == (1, 2)
+
+
+@pytest.mark.parametrize("form", FORMS[1:], ids=lambda form: form.codec)
+@pytest.mark.parametrize("line", ["une ligne accentuée\n", "这是一个被删除的文件。\n"])
+def test_a_utf8_neighbour_is_not_part_of_a_utf16_file(form, line):
+    neighbour = sectors(b"another file, in UTF-8: caf\xc3\xa9\n" * 60)[:-1]
+    text = sectors((line * 100).encode(form.codec))
+    disk = [*neighbour, *text, *neighbour]
+    first = len(neighbour)
+    assert span_on_a_disk(disk, first + 1, form) == (first, first + len(text) - 1)
