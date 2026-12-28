@@ -269,3 +269,15 @@ async def test_a_device_can_be_given_by_its_path():
         await pilot.press("ctrl+s")
         await until(pilot, lambda: asked != [])
     assert asked == ["sda"]
+
+
+@pytest.mark.asyncio
+async def test_the_last_device_is_chosen_with_one_key():
+    app = RecoverpyApp(_devices_controller([(f"sd{letter}", None) for letter in "abcdef"]))
+    async with app.run_test(size=(120, 40)) as pilot:
+        await until(pilot, lambda: len(app.screen.query_one(SourceList).sources) == 6)
+        devices = app.screen.query_one(SourceList)
+        devices.focus()
+        await pilot.press("end")
+        await until(pilot, lambda: devices.query(ChoiceMark).last().has_class("-chosen"))
+        assert devices.selected().label == "sdf"

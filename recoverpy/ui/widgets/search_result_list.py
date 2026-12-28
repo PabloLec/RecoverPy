@@ -8,11 +8,12 @@ from typing import Any, ClassVar
 
 from textual.binding import Binding, BindingType
 from textual.content import Content
-from textual.widgets import Label, ListItem, ListView
+from textual.widgets import Label, ListItem
 
 from recoverpy.lib.search.models import Hit, ResultRow
 from recoverpy.lib.text.text_processing import UTF8, TextForm, printable_line
 from recoverpy.ui import motion
+from recoverpy.ui.widgets.choice_list import ChoiceList
 from recoverpy.ui.widgets.rounded import RoundRow
 
 # Cells reserved around the preview text besides the block digits: row accent
@@ -95,7 +96,7 @@ def _build_row(row: ResultRow, key: str, form: TextForm) -> _ResultRow:
     return built
 
 
-class SearchResultList(ListView):
+class SearchResultList(ChoiceList):
     """Shows one page of retained hits; never one widget per retained hit."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -153,10 +154,8 @@ class SearchResultList(ListView):
                 motion.fade_in(row.list_item, duration=motion.BASE)
 
     def selected_hit(self) -> Hit | None:
-        if self.highlighted_child is None:
-            return None
         index = self.index
-        if not 0 <= index < len(self._rows):
+        if index is None or not 0 <= index < len(self._rows):
             return None
         return self._rows[index].hit
 

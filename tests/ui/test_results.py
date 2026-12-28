@@ -218,3 +218,25 @@ def test_the_disk_map_places_what_matters():
     assert disk_map.cells(10) == ["unreadable", "read", "found", *["read"] * 2, *["unread"] * 5]
     disk_map.show(read=100, size=100, found=[], unreadable=[(0, 10)])
     assert disk_map.cells(10)[2:] == ["found", *["read"] * 7]
+
+
+@pytest.mark.asyncio
+async def test_navigation_keys_move_the_choice_and_not_only_the_view(tmp_path):
+    image = tmp_path / "many.img"
+    image.write_bytes(b"".join(b"line %04d".ljust(512, b".") % i for i in range(60)))
+    app = make_app(image)
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = await start_search(pilot, "line")
+        results = screen._result_list
+        await until(pilot, lambda: len(results.hits) == 60)
+        await pilot.press("end")
+        assert results.index == 59
+        await pilot.press("pageup")
+        assert 0 < results.index < 59
+        await pilot.press("home")
+        assert results.index == 0
+        await pilot.press("pagedown")
+        assert 0 < results.index < 59
+        await pilot.press("end", "enter")
+        await until(pilot, lambda: isinstance(app.screen, ResultScreen))
+        assert app.screen._block_index == 59

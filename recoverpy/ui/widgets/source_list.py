@@ -6,11 +6,12 @@ from typing import Any
 
 from textual.content import Content
 from textual.message import Message
-from textual.widgets import Label, ListView
+from textual.widgets import Label
 
 from recoverpy.lib.storage.models import AccessState, MountState, SourceDescriptor
 from recoverpy.lib.text.text_processing import printable_label
 from recoverpy.ui.formatting import format_size
+from recoverpy.ui.widgets.choice_list import ChoiceList
 from recoverpy.ui.widgets.live_label import LiveLabel
 from recoverpy.ui.widgets.rounded import RoundRow
 
@@ -91,7 +92,7 @@ class ChoiceMark(LiveLabel):
         self.set_class(chosen, "-chosen")
 
 
-class SourceList(ListView):
+class SourceList(ChoiceList):
     """The highlighted device is the chosen one, unless an image is."""
 
     class Submitted(Message):
@@ -131,6 +132,10 @@ class SourceList(ListView):
 
     def action_select_cursor(self) -> None:
         self.post_message(self.Submitted())
+
+    def choose(self, index: int) -> None:
+        super().choose(index)
+        self.post_message(self.Chosen())
 
     def action_cursor_down(self) -> None:
         super().action_cursor_down()
