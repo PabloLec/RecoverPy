@@ -62,3 +62,22 @@ def test_windows_code_wins_over_errno():
 def test_invalidating_kinds():
     assert StorageError(ErrorKind.DEVICE_CHANGED, Stage.READ).invalidates_session
     assert not StorageError(ErrorKind.READ_ERROR, Stage.READ).invalidates_session
+
+
+@pytest.mark.parametrize(
+    ("domain", "code", "reason"),
+    [
+        (Domain.ERRNO, errno.ENOSPC, "full"),
+        (Domain.ERRNO, errno.EACCES, "not allowed"),
+        (Domain.ERRNO, errno.ENOENT, "does not exist"),
+        (Domain.ERRNO, errno.EROFS, "read-only"),
+        (Domain.WIN32, 112, "full"),
+        (Domain.WIN32, 5, "not allowed"),
+    ],
+)
+def test_a_failed_save_says_what_to_do_about_it(domain, code, reason):
+    error = StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, domain=domain, code=code)
+    assert reason in error.user_message
+    # errno 5 is an input/output error, not the access denied of Windows.
+    unknown = StorageError(ErrorKind.OUTPUT_ERROR, Stage.EXPORT, domain=Domain.ERRNO, code=errno.EIO)
+    assert unknown.user_message == "The output file could not be written."

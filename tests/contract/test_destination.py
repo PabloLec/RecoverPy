@@ -57,6 +57,15 @@ def test_symlink_with_the_output_name_is_not_followed(destination, tmp_path):
     assert not report.created and victim.read_bytes() == b"SOURCE"
 
 
+@posix_only
+def test_a_folder_reached_through_a_link_is_used(destination, tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    report = destination.write_new(str(tmp_path / "link"), NAME, b"new", never)
+    assert report.error is None and report.path is not None
+    assert (tmp_path / "real" / NAME).read_bytes() == b"new"
+
+
 def test_missing_directory_or_file_creates_nothing(destination, tmp_path):
     report = destination.write_new(str(tmp_path / "missing"), NAME, b"x", never)
     assert not report.created and report.error is not None

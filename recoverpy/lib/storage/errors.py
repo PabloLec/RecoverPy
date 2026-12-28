@@ -151,7 +151,12 @@ class StorageError(Exception):
 
     @property
     def user_message(self) -> str:
-        return _USER_MESSAGES[self.kind]
+        message = _USER_MESSAGES[self.kind]
+        if self.kind is ErrorKind.OUTPUT_ERROR and self.code is not None:
+            for domain, codes, reason in _OUTPUT_REASONS:
+                if self.domain is domain and self.code in codes:
+                    return f"{message} {reason}"
+        return message
 
     @property
     def invalidates_session(self) -> bool:
@@ -180,6 +185,24 @@ _WIN_UNSUPPORTED = frozenset({1, 50})
 _WIN_INVALID = frozenset({24, 87, 122, 234})
 _WIN_TIMEOUT = frozenset({121, 1460})
 _WIN_READ = frozenset({23, 27, 30, 1117})
+
+# What the user can do about a file that could not be written.
+_FULL, _NOT_ALLOWED, _GONE, _READ_ONLY = (
+    "The disk is full.",
+    "You are not allowed to write in this folder.",
+    "This folder does not exist (anymore).",
+    "This disk is read-only.",
+)
+_OUTPUT_REASONS = (
+    (Domain.ERRNO, _errno_set("ENOSPC", "EDQUOT"), _FULL),
+    (Domain.ERRNO, _DENIED, _NOT_ALLOWED),
+    (Domain.ERRNO, _MISSING, _GONE),
+    (Domain.ERRNO, _errno_set("EROFS"), _READ_ONLY),
+    (Domain.WIN32, frozenset({39, 112}), _FULL),
+    (Domain.WIN32, _WIN_DENIED, _NOT_ALLOWED),
+    (Domain.WIN32, _WIN_MISSING, _GONE),
+    (Domain.WIN32, frozenset({19}), _READ_ONLY),
+)
 
 
 def classify(

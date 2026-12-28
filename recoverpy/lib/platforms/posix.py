@@ -66,6 +66,9 @@ class PosixDestination:
     ) -> WriteReport:
         if not is_portable_basename(name):
             raise ValueError("invalid output name")
+        # The folder may be reached through links (`~/Documents` moved elsewhere):
+        # they are followed once, here. What they lead to is then pinned.
+        directory = os.path.realpath(directory)
         flags = os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_DIRECTORY", 0)
         try:
             parent = os.open(directory, flags | getattr(os, "O_NOFOLLOW", 0))
