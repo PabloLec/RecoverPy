@@ -113,8 +113,8 @@ interface driven as in the tests, the stick open to it for reading only.
   come with it; the results are those of the corrected version.
 - **Destination**: another partition of the stick is refused, and nothing is written there; the
   internal disk (ext4 on LVM on LUKS) is proven distinct.
-- **Disconnected during a search**: the search fails at once, the stick leaves the list, the
-  application goes on.
+- **Disconnected during a search** (switched off by the system): the search fails at once and
+  says that the source was removed, the stick leaves the list, the application goes on.
 
 ## The interface and the package
 

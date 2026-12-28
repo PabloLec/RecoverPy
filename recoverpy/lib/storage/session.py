@@ -7,7 +7,7 @@
 - `request_close` is non-blocking and idempotent; `finish_close` runs once,
   off the UI thread, after every in-flight read has really returned.
 - A failed read asks whether the source is still there: a disk that was
-  unplugged first answers with the same error as a bad sector.
+  unplugged answers with the same error as a bad sector, or with no data.
 - After an invalidation (media changed, removed, proof lost) no new I/O is
   started; the invalidation is terminal for the session.
 """
@@ -34,6 +34,7 @@ _HEALTH_ERRORS = {
 
 # The system takes a moment to withdraw a disk whose reads already fail.
 REMOVAL_SECONDS = 0.5
+_MAY_BE_REMOVED = frozenset({ErrorKind.READ_ERROR, ErrorKind.SHORT_READ})
 
 ROLE_SCAN = "scan"
 ROLE_PREVIEW = "preview"
@@ -206,7 +207,7 @@ class OpenedSource:
     def _explained(self, error: StorageError) -> StorageError:
         """The failure of a read, or the removal of the source behind it."""
         self._invalidate_for(error)
-        if error.kind is not ErrorKind.READ_ERROR:
+        if error.kind not in _MAY_BE_REMOVED:
             return error
         state = self._observe_and_record()
         if state is HealthState.VALID and not self._read_failed:

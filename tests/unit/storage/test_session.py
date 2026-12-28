@@ -195,10 +195,10 @@ def test_waiting_roles_alternate_instead_of_starving():
     assert order == ["preview", "scan"]
 
 
-def _failing(observations):
+def _failing(observations, kind=ErrorKind.READ_ERROR):
     """A session whose reads fail, and what it sees of the source each time."""
     transport = FakeTransport()
-    transport.read_error = StorageError(ErrorKind.READ_ERROR, Stage.READ, offset=0, length=512)
+    transport.read_error = StorageError(kind, Stage.READ, offset=0, length=512)
     seen = iter(observations)
 
     def observe():
@@ -213,10 +213,11 @@ def _failing(observations):
     return OpenedSource(info, transport, wait=waits.append), waits
 
 
+@pytest.mark.parametrize("kind", [ErrorKind.READ_ERROR, ErrorKind.SHORT_READ])
 @pytest.mark.parametrize("answers_first", [0, 1])
-def test_a_read_that_fails_because_the_disk_was_unplugged_says_so(answers_first):
+def test_a_read_that_fails_because_the_disk_was_unplugged_says_so(answers_first, kind):
     gone = StorageError(ErrorKind.NO_MEDIA, Stage.IDENTITY)
-    source, waits = _failing([*[BASE] * answers_first, gone])
+    source, waits = _failing([*[BASE] * answers_first, gone], kind)
     with pytest.raises(StorageError) as raised:
         source.read_exact(0, 512)
     assert raised.value.kind is ErrorKind.SOURCE_REMOVED
