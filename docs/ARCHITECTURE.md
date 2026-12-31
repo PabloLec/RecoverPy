@@ -89,6 +89,11 @@ What each system can prove:
 - **Unreadable ranges are skipped only on request.** A failing disk may not survive the
   retries. A window that fails is split down to a sector; no match crosses a gap; the
   effort is bounded.
+- **An image file is read as plain bytes.** A VHD, VMDK, QCOW2 or DMG is not unpacked: the
+  system must attach it first.
+- **A source is never opened again by itself.** If a device is removed and another takes its
+  name, the session stops, and the old entry is refused until the list is refreshed. A mounted
+  filesystem keeps writing: a preview may differ from what the search read.
 - **Ignoring case keeps the length of the match.** A letter whose other case takes more bytes
   (`ß`, `SS`) only matches as typed: the overlap between reads relies on it.
 - **UTF-16 is decoded on the parity of the match**: on a disk it may start at an odd offset.
