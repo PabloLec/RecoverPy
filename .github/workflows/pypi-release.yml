@@ -56,7 +56,11 @@ jobs:
     needs: [ tests, package ]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions: {}
+    # There is no token to steal: PyPI trusts this file, in this environment,
+    # which GitHub only opens to version tags.
+    environment: pypi
+    permissions:
+      id-token: write
     steps:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -82,9 +86,7 @@ jobs:
           test "$(ls recoverpy-* | wc -l)" = "$(wc -l <<< "$CHECKSUMS")"
 
       - name: Publish on PyPI
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
-        run: uv publish dist/recoverpy-*
+        run: uv publish --trusted-publishing always dist/recoverpy-*
 
   github_release:
     needs: pypi_release

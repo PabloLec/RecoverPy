@@ -167,8 +167,10 @@ What keeps others out:
   that was tested. Those of forks never get a secret or a right to write.
 - A new version is a week old before it is proposed, except to fix a vulnerability. A package
   that RecoverPy did not depend on is never released alone.
-- The machines that run dependencies have no secret. The one that holds the PyPI token runs
-  neither RecoverPy nor its dependencies, and checks the files against the build.
+- There is no PyPI token: PyPI trusts `pypi-release.yml` alone, in the `pypi` environment, that
+  GitHub only opens to version tags. The machines that run dependencies have no secret. The one
+  that publishes runs neither RecoverPy nor its dependencies, and checks the files against the
+  build.
 - What builds the package is fixed by hash (`packaging/build-requirements.txt`), actions by
   commit, and only a version tag that is on `main` is published.
 
