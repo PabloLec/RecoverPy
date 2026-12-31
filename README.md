@@ -1,7 +1,8 @@
 <div align="center">
-  <img src="docs/assets/logo.png" alt="RecoverPy" width="auto">
-  <h2>RecoverPy</h2>
-  <em>Scan raw partitions and recover data by inspecting disk blocks directly.</em>
+  <img src="https://raw.githubusercontent.com/PabloLec/RecoverPy/main/docs/assets/logo.svg" alt="RecoverPy" width="auto">
+
+  <h3>Deleted a file? Its content may still be on the disk.</h3>
+  <em>Search a disk for what you remember of it, and save what is left.</em>
 
   <br><br>
   ![GitHub release](https://img.shields.io/github/v/release/pablolec/recoverpy?style=flat-square)
@@ -10,141 +11,82 @@
   ![Tests](https://github.com/PabloLec/recoverpy/actions/workflows/pytest.yml/badge.svg?branch=main)
 </div>
 
----
-
-## 🎬 Demo
-
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="RecoverPy Demo">
+  <img src="https://raw.githubusercontent.com/PabloLec/RecoverPy/main/docs/assets/demo.gif" alt="RecoverPy lists the disks of a computer, finds on one of them the .env file that was just deleted, by the name of a variable, and saves it on another.">
 </p>
 
-## 🔎 Overview
+When a file is deleted, its content often stays on the disk until something else takes its place. RecoverPy reads the disk directly, finds what you are looking for, and lets you save it somewhere safe.
 
-When a file is deleted, its metadata disappears first. The underlying disk blocks often remain intact until they are reused.
+* 💻 Works on **Linux, Windows and macOS**, on disks, partitions, USB sticks and disk images.
+* 🔒 Opens the disk **read-only**, and refuses to save on it.
+* 📄 Saves a whole text file at once, or the exact blocks you pick.
 
-RecoverPy scans raw partition data directly and searches for byte patterns across the entire device. If the blocks have not been overwritten, fragments of deleted files can still be located by their content.
+## 🚀 Quick start
 
-It lets you inspect matching blocks, navigate adjacent ones, and extract what remains in a straightforward way.
-
-If the blocks are gone, recovery is impossible. If they are still there, RecoverPy helps you retrieve them.
-
----
-
-## 🧭 What you can do
-
-* Search a partition or disk image for a specific string.
-* Inspect the disk blocks where matches are found.
-* Move across adjacent blocks to recover fragmented data.
-* Select and save useful content.
-
-RecoverPy does not attempt to interpret filesystem structures or restore filenames. It focuses on exposing what remains on disk and making it accessible.
-
----
-
-## 📦 Installation
-
-### Requirements
-
-- Linux
-- Python 3.11+
-
-Accessing raw block devices typically requires `sudo`.
-
-### Using `uv`
+With [uv](https://docs.astral.sh/uv/), there is nothing to install:
 
 ```bash
-sudo uvx recoverpy
-````
+uvx recoverpy
+```
 
-Or install locally:
+Reading a disk usually needs administrator rights:
+
+* **Linux, macOS**: `sudo "$(which uvx)" recoverpy`
+* **Windows**: run `uvx recoverpy` in a terminal opened with *Run as administrator*
+
+> **Just lost a file?** Stop using that disk: anything written to it, even a download, can overwrite your data. If it is your system disk, run RecoverPy from another system, such as a live USB stick.
+
+<details>
+<summary>Install it for good</summary>
+
+RecoverPy needs Python 3.11 or newer. Pick one:
 
 ```bash
 uv tool install recoverpy
-sudo recoverpy
-```
-
-### Using pip
-
-```bash
+pipx install recoverpy
 python -m pip install recoverpy
-sudo recoverpy
 ```
 
----
+Then run `recoverpy`, or `sudo "$(which recoverpy)"` to read disks on Linux and macOS.
 
-## ▶️ Usage
+</details>
 
-Start RecoverPy:
+## 🔎 Recover a file
+
+1. **Choose** a disk in the list, or open a disk image.
+2. **Type** something the file contained. A name, a key or part of a sentence works better than a common word.
+3. **Open** a result to see what surrounds it.
+4. **Select** the whole file with <kbd>F</kbd>, or block by block with <kbd>A</kbd>.
+5. **Save** with <kbd>S</kbd>, on another disk. RecoverPy refuses to save on the disk you are searching, and asks you when it cannot tell.
+
+Too many results? Filter them with <kbd>F</kbd>, or group the copies with <kbd>G</kbd>. Press <kbd>?</kbd> at any time to see all the shortcuts.
+
+You can also give the source directly:
 
 ```bash
-sudo recoverpy
+recoverpy --source disk.img
 ```
 
-1. Select a partition.
-2. Enter a distinctive search string.
-3. Start the scan.
-4. Open a result.
-5. Inspect and navigate blocks.
-6. Save useful content.
+## ⚠️ What to expect
 
-Using a unique identifier, configuration key, or sentence fragment generally produces better results than common words.
+* **Overwritten data is gone.** On an SSD, deleted data can be erased within moments (TRIM).
+* **You search by content**, as text or as hexadecimal bytes, so you need to know a piece of it. Photos, compressed and encrypted files hold no readable words. File names are not recovered.
+* **A large file can be scattered** over the disk, and found in several pieces.
+* **Encrypted disks** (BitLocker, FileVault, LUKS) must be unlocked first. The internal disk of a recent Mac may stay unreadable.
+* **A failing disk** should be copied first, with [GNU ddrescue](https://www.gnu.org/software/ddrescue/) for example. Then search the copy.
 
----
+RecoverPy is tested on all three systems at every release, with virtual disks. On Linux, it also recovered files from a real USB stick. If something goes wrong with your disk, [tell us](https://github.com/PabloLec/RecoverPy/issues).
 
-## ⚙️ How it works
+On macOS, if a disk is refused even with `sudo`, give your terminal *Full Disk Access* in *System Settings › Privacy & Security*.
 
-RecoverPy operates directly on the raw byte stream of a block device.
+## 📚 Going further
 
-The selected partition is opened in read-only mode and scanned sequentially using fixed-size chunks. The scanner processes the stream incrementally, keeping a small overlap between chunks to ensure that matches spanning chunk boundaries are not missed.
-
-Pattern matching is performed at the byte level. For every match, RecoverPy records the exact absolute offset within the device. This offset becomes the reference point for block inspection and navigation.
-
-Block reads are performed using explicit offsets rather than relying on filesystem abstractions. This allows precise access to adjacent blocks without loading large portions of the device into memory.
-
-The entire scan is streaming-based and memory-bounded: RecoverPy never loads the full partition into memory.
-
----
-
-## ⚠️ Limitations
-
-RecoverPy works on raw data. It does not reconstruct files automatically or infer file boundaries.
-
-Results may be partial or fragmented. If the underlying blocks have already been overwritten, recovery is not possible.
-
-Accessing block devices typically requires sudo. To reduce the risk of further overwriting, avoid writing to the target partition during recovery and unmount it when possible.
-
----
+* [What is new in version 3](https://github.com/PabloLec/RecoverPy/blob/main/CHANGELOG.md)
+* [How it works](https://github.com/PabloLec/RecoverPy/blob/main/docs/ARCHITECTURE.md)
+* [What was tested, on which systems and disks, and what was not](https://github.com/PabloLec/RecoverPy/blob/main/docs/QUALIFICATION.md)
 
 ## 🤝 Contributing
 
-If you run into a bug or think something could be improved, feel free to open an issue. And if you’d like to work on it yourself, pull requests are always appreciated.
+A bug, an idea, or a file you got back? [Open an issue](https://github.com/PabloLec/RecoverPy/issues). To work on the code, start with the [contributing guide](https://github.com/PabloLec/RecoverPy/blob/main/CONTRIBUTING.md).
 
----
-
-## 🛠 Development
-
-Project structure:
-
-* `recoverpy/ui/` — Textual interface
-* `recoverpy/lib/search/` — streaming search engine
-* `recoverpy/lib/storage/` — block and device access
-* `recoverpy/lib/text/` — decoding utilities
-* `tests/` — unit and integration tests
-
-### Setup
-
-```bash
-uv sync --dev
-```
-
-### Run locally
-
-```bash
-sudo uv run recoverpy
-```
-
-### Run tests
-
-```bash
-uv run pytest -q
-```
+RecoverPy is free software, under the [GNU GPL v3](https://github.com/PabloLec/RecoverPy/blob/main/LICENSE).

@@ -17,3 +17,7 @@ flake-report
 cov_htmltests
 .idea/
 .scannerwork/
+.ui-preview/
+.claude/
+scripts/qualification/native/product_abi.h
+mutants/

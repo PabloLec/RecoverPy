@@ -1,0 +1,14 @@
+#search-columns { height: 1fr; }
+#results-card { width: 1fr; height: 1fr; }
+
+.search-block {
+    padding-right: 2; /* a margin would shorten the highlighted line */
+    text-align: right;
+    color: $foreground-muted;
+}
+
+.search-line { width: 1fr; }
+.search-copies { width: auto; color: $mark-line; }
+
+#results-filter { margin-bottom: $gap; }
+.-short #results-filter { margin-bottom: 0; }

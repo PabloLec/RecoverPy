@@ -1,62 +1,126 @@
 name: Run tests
 
+# Cheapest first: static checks, then Linux, then the macOS and Windows machines
+# the change concerns (see scripts/qualification/ci_scope.py). Every test, Python
+# version and architecture: run it by hand, or push a commit whose message
+# contains "[full ci]". That full run is required before a merge; a release calls it.
+
 on:
   push:
-    branches: [ main ]
+    branches: [ main, v3 ]
+    paths-ignore: [ "docs/**", "demo/**", "*.md" ]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.ref }}  # the workflow is the caller, if any
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  # Ruff, and pyright strict on the product and the qualification scripts,
+  # once per target platform (the POSIX adapters are not Windows code).
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
-    strategy:
-      matrix:
-        # Non end-of-life Python versions supported by Textual.
-        python-version: [ "3.11", "3.12", "3.13", "3.14" ]
-      fail-fast: false
-    env:
-      IS_GITHUB_RUNNER: "true"
+      actions: read  # last successful run
+    outputs:
+      linux: ${{ steps.scope.outputs.linux }}
+      others: ${{ steps.scope.outputs.others }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Install uv and Python
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: ${{ matrix.python-version }}
-          # Only trusted runs on main may write the cache (prevents cache poisoning from PRs).
-          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          python-version: "3.12"
+          save-cache: false
 
       - name: Install dependencies
-        run: |
-          uv sync --locked --no-build
-          sudo apt-get install -y progress
+        run: uv sync --locked --no-build
 
-      - name: Run tests
-        run: uv run pytest
+      - name: Ruff
+        run: uv run --no-sync ruff check recoverpy scripts tests
+
+      - name: Pyright for Linux
+        run: uv run --no-sync pyright --pythonplatform Linux
+
+      - name: Pyright for macOS
+        run: uv run --no-sync pyright --pythonplatform Darwin
+
+      - name: Pyright for Windows
+        run: |
+          uv run --no-sync pyright --pythonplatform Windows $(git ls-files 'recoverpy/*.py' 'scripts/*.py' \
+            | grep -v -e /platforms/linux/ -e /platforms/darwin/ -e /platforms/posix.py -e /posix_pty.py)
+
+      # Compared with the last commit proven by this workflow, so that the
+      # changes of a failed or cancelled run stay in scope.
+      - name: Choose the machines
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          full=""
+          case "$EVENT" in
+            pull_request) base=$PULL_REQUEST_BASE ;;
+            push)
+              if git log -1 --format=%B | grep -qF '[full ci]'; then full="--full"; fi
+              base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pytest.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' || true)
+              ;;
+            *) full="--full" ;;  # by hand, or called by a release
+          esac
+          python3 scripts/qualification/ci_scope.py qualify --base "${base:-}" $full | tee -a "$GITHUB_OUTPUT"
+
+  linux:
+    needs: lint
+    uses: ./.github/workflows/platform.yml
+    permissions:
+      contents: read
+    with:
+      matrix: ${{ needs.lint.outputs.linux }}
+
+  others:
+    needs: [ lint, linux ]
+    if: needs.lint.outputs.others != '[]'
+    uses: ./.github/workflows/platform.yml
+    permissions:
+      contents: read
+    with:
+      matrix: ${{ needs.lint.outputs.others }}
 
   # Runs without checking out or executing any PR code; the token is only used to call the GitHub API.
   automerge-dependabot:
     runs-on: ubuntu-latest
-    needs: test
+    needs: [ lint, linux, others ]
     permissions: {}
     if: >-
-      github.event_name == 'pull_request'
+      !failure() && !cancelled()
+      && github.event_name == 'pull_request'
       && github.event.pull_request.user.login == 'dependabot[bot]'
       && github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: Enable auto-merge for Dependabot PRs
-        run: gh pr merge --auto --merge "$PR_URL"
+        # A new major version of Textual can change the interface in ways no test
+        # sees, and what is merged gets released: a person looks at it first.
+        run: |
+          if [[ "$TITLE" =~ ^Bump\ textual\ from\ ([0-9]+)\..*\ to\ ([0-9]+)\. ]] \
+              && [ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]; then
+            echo "::notice::A new major version of Textual: to be merged by hand"
+            exit 0
+          fi
+          gh pr merge --auto --merge --match-head-commit "$TESTED" "$PR_URL"
         env:
+          TESTED: ${{ github.event.pull_request.head.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.DEPENDABOT_TOKEN }}

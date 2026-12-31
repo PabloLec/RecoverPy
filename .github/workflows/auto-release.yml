@@ -1,0 +1,50 @@
+name: Automatic release
+
+# When an update of a dependency reached main, release a patch version: see
+# scripts/release.py, which decides. It also runs again what GitHub had no
+# machine for. Run by hand, it only tells what it would do, unless `act` is checked.
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ pyproject.toml ]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      act:
+        description: Really do it (only tell otherwise)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: automatic-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'PabloLec/RecoverPy' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write       # branch and tag of the version
+      pull-requests: write  # main only accepts pull requests
+      actions: write        # start the publication, run failed jobs again
+      issues: write         # tell the maintainer when a release needs them
+    steps:
+      - name: Checkout main and its tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Take the next step
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.act && '--dry-run' || '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/release.py run $DRY_RUN | tee -a "$GITHUB_STEP_SUMMARY"

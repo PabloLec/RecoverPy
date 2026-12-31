@@ -1,55 +1,108 @@
-"""Reusable modal screen helpers for user-facing messages and confirmations."""
+"""Dialogs: a message, a question, the keyboard shortcuts."""
 
-from typing import Callable, List, Optional
+from __future__ import annotations
 
-from textual.app import App, ComposeResult
-from textual.containers import Grid, Horizontal
+from collections.abc import Iterable
+from typing import ClassVar, Literal, TypeVar
+
+from textual.app import ComposeResult
+from textual.binding import Binding, BindingType
+from textual.containers import Horizontal, HorizontalGroup
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Button, Label
 
-from recoverpy.log.logger import log
+from recoverpy.ui import motion
+from recoverpy.ui.widgets.rounded import Card, PillButton
+
+ResultT = TypeVar("ResultT")
 
 
-class Modal(ModalScreen[None]):
-    def __init__(self, name: str, message: str, callback: Optional[Callable] = None):  # type: ignore
-        super().__init__(name=name)
-        self._message_label = Label(message, id="modal-message")
-        self._callback = callback or self.app.pop_screen
-        self._is_error = "error" in name
+class _Dialog(ModalScreen[ResultT]):
+    """A title, a body, then buttons; the first one has the focus.
+
+    Messages may embed paths or device names: markup is never interpreted.
+    """
+
+    def __init__(self, name: str, title: str, message: str, kind: str) -> None:
+        super().__init__(name=name, classes=f"-{kind}")
+        self._title = title
+        self._message = message
+
+    def body(self) -> Iterable[Widget]:
+        yield Label(self._message, id="modal-message", markup=False)
+
+    def buttons(self) -> Iterable[Button]:
+        raise NotImplementedError
 
     def compose(self) -> ComposeResult:
-        grid_components: List[Widget] = [
-            self._message_label,
-            Horizontal(
-                Button("OK", id="ok-button", variant="primary"),
-                id="modal-button-container",
-            ),
-        ]
+        with Card(id="modal"):
+            yield Label(self._title, id="modal-title", markup=False)
+            yield from self.body()
+            yield Horizontal(*self.buttons(), id="modal-buttons")
 
-        if self._is_error:
-            grid_components.insert(
-                0, Label("An error occurred:", id="modal-error-label")
+    def on_mount(self) -> None:
+        self.query(Button).first().focus()
+        motion.bring_in([self.query_one("#modal")])
+
+
+class MessageModal(_Dialog[None]):
+    """Something to read, closed with Enter or Escape."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "close", "Close", show=False)]
+
+    def __init__(
+        self,
+        name: str,
+        title: str,
+        message: str = "",
+        kind: Literal["primary", "success", "error"] = "primary",
+    ) -> None:
+        super().__init__(name, title, message, kind)
+
+    def buttons(self) -> Iterable[Button]:
+        yield PillButton("OK", id="ok-button", variant="primary")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss()
+
+    def action_close(self) -> None:
+        self.dismiss()
+
+
+class HelpModal(MessageModal):
+    """The shortcuts of the screen below, as (key, action) rows."""
+
+    def __init__(self, name: str, shortcuts: list[tuple[str, str]]) -> None:
+        super().__init__(name, "Keyboard shortcuts")
+        self._shortcuts = shortcuts
+
+    def body(self) -> Iterable[Widget]:
+        for key, action in self._shortcuts:
+            yield HorizontalGroup(
+                Label(key, classes="shortcut-key", markup=False), Label(action, markup=False)
             )
 
-        yield Grid(*grid_components, id="modal-container")
-        log.info("Modal screen composed")
 
-    def on_button_pressed(self) -> None:
-        self._callback()
+class ConfirmModal(_Dialog[bool]):
+    """Yes/No question. Dismisses with True only on explicit confirmation."""
 
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape", "answer(False)", "Cancel", show=False),
+    ]
 
-async def install_and_push_modal(
-    app: App[None],
-    name: str,
-    message: str,
-    callback: Optional[Callable[[], None]] = None,
-) -> None:
-    try:
-        app.uninstall_screen(app.get_screen(name))
-    except KeyError:
-        pass
-    
-    modal = Modal(name, message=message, callback=callback)
-    app.install_screen(modal, name)
-    await app.push_screen(name)
+    def __init__(self, title: str, message: str, confirm_label: str) -> None:
+        super().__init__("confirm-modal", title, message, "warning")
+        self._confirm_label = confirm_label
+
+    def buttons(self) -> Iterable[Button]:
+        yield PillButton("Cancel", id="cancel-button")
+        yield PillButton(self._confirm_label, id="confirm-button", variant="warning")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss(event.button.id == "confirm-button")
+
+    def action_answer(self, answer: bool) -> None:
+        self.dismiss(answer)

@@ -1,0 +1,6 @@
+#picker-card { height: 1fr; }
+#path-row { height: $control; margin-bottom: $gap; }
+#path-places { width: 28; }
+
+.-short #path-row { height: 1; margin-bottom: 0; }
+.-narrow #path-places { display: none; }

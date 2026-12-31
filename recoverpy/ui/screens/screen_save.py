@@ -1,123 +1,178 @@
-"""Screen used to confirm save."""
+"""Save the selection into a new file of a folder chosen by the user."""
 
 from __future__ import annotations
 
-from typing import Optional, cast
+from typing import Any, ClassVar
 
+from textual import events, on
 from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
-from textual.message import Message
-from textual.screen import Screen
-from textual.widgets import Button, Label
+from textual.binding import Binding, BindingType
+from textual.containers import Horizontal
+from textual.widgets import Button, Label, RadioButton, RadioSet
 
-from recoverpy.lib.saver import Saver
-from recoverpy.log.logger import log
-from recoverpy.ui.screens.screen_path_edit import PathEditScreen
+from recoverpy.lib.application.models import ControllerSnapshot, SaveStart
+from recoverpy.lib.export.models import ExportFormat, SaveKind, SaveOutcome
+from recoverpy.lib.text.text_processing import printable_label
+from recoverpy.ui.formatting import format_size, plural
+from recoverpy.ui.host import sync_bindings
+from recoverpy.ui.screens.modal import ConfirmModal, MessageModal
+from recoverpy.ui.screens.page import PageScreen
+from recoverpy.ui.screens.screen_path_picker import PathPickerScreen
+from recoverpy.ui.widgets.actions import Action, ActionBar
+from recoverpy.ui.widgets.rounded import Card, RoundLabel
 
 
-class SaveScreen(Screen[None]):
-    BINDINGS = [
-        Binding("e", "edit_save_path", "Edit path"),
+def describe_outcome(outcome: SaveOutcome) -> str:
+    written = f"{outcome.written:,} of {outcome.expected:,} bytes"
+    path = printable_label(outcome.path) if outcome.path else None
+    if outcome.kind is SaveKind.SAVED:
+        return path or ""
+    reason = outcome.error.user_message if outcome.error else ""
+    if outcome.kind is SaveKind.NOT_CREATED:
+        return f"Nothing was saved. {reason} Your selection is kept.".strip()
+    where = path or "a location that could not be confirmed"
+    if outcome.kind is SaveKind.PARTIAL:
+        return (
+            f"The save stopped after {written}. The incomplete file was kept at {where}. "
+            f"{reason} Your selection is kept."
+        )
+    return (
+        f"All {outcome.expected:,} bytes were sent, but the save could not be confirmed "
+        f"({where}). {reason} Your selection is kept."
+    )
+
+
+def outcome_dialog(outcome: SaveOutcome) -> MessageModal:
+    message = describe_outcome(outcome)
+    if outcome.kind is SaveKind.SAVED:
+        return MessageModal("save-modal", "Saved", message, "success")
+    return MessageModal("save-error-modal", "Not saved", message, "error")
+
+
+class SaveScreen(PageScreen[None]):
+    LAYOUT = "-form"
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("e", "choose_folder", "Browse"),
         Binding("s", "save", "Save"),
-        Binding("b", "go_back", "Go back"),
+        Binding("b,escape", "go_back", "Back", key_display="b"),
     ]
+    ACTIONS = (
+        Action("go_back", "Back", "b", back=True),
+        Action("save", "Save", "s", "primary"),
+    )
 
-    class Saved(Message):
-        def __init__(self, save_path: str) -> None:
-            super().__init__()
-            self.save_path = save_path
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._format = ExportFormat.TEXT
+        self._saving = False
+        self._has_blocks = False
+        self._contiguous = True
 
-    def __init__(self, *args, **kwargs) -> None:  # type: ignore
-        super().__init__(*args, **kwargs)
-        self._saver: Optional[Saver] = None
-        self._save_path_label = Label("", id="save-path-label")
-        self._edit_save_path_button = Button(
-            "Edit save path", id="edit-save-path-button", variant="primary"
-        )
-
-    def compose(self) -> ComposeResult:
-        yield Vertical(
-            Label("Current save path:", id="save-path-title-label"),
-            self._save_path_label,
-            id="save-path-container",
-        )
-        yield Horizontal(
-            Button("Go back", id="go-back-button", variant="default"),
-            self._edit_save_path_button,
-            Button("Save", id="save-button", variant="success"),
-            id="action-buttons-container",
-        )
-        log.debug("save - Save screen composed")
+    def compose_body(self) -> ComposeResult:
+        self._folder = RoundLabel("No folder", id="save-folder", classes="-empty", markup=False)
+        self._show_folder()
+        self._text_choice = RadioButton("Text", value=True, id="format-text")
+        self._binary_choice = RadioButton("Exact bytes", id="format-binary")
+        self._card = Card(title="Save", id="save-card", classes="-form")
+        with self._card:
+            with Horizontal(classes="form-row"):
+                yield Label("Folder", classes="form-label")
+                yield self._folder
+                yield ActionBar(Action("choose_folder", "Browse", "e"))
+            with Horizontal(classes="form-row"):
+                yield Label("Format", classes="form-label")
+                yield RadioSet(self._text_choice, self._binary_choice, id="save-format")
 
     def on_mount(self) -> None:
-        self.set_focus(self._edit_save_path_button)
-
-    def set_saver(self, saver: Saver) -> None:
-        self._saver = saver
-        self._update_save_path_label()
-
-    def _update_save_path_label(self) -> None:
-        if self._saver:
-            self._save_path_label.update(str(self._saver.save_path))
-            log.info(f"save - Save path set to {self._saver.save_path}")
+        if self._app.save_folder is None:
+            self.query_one("#choose-folder-button", Button).focus()
         else:
-            log.error("save - Saver not set for path setting")
+            self._focus_save()
 
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        actions = {
-            "go-back-button": self._handle_go_back,
-            "edit-save-path-button": self._handle_edit_save_path,
-            "save-button": self._handle_save,
-        }
+    # ---------------------------------------------------------------- snapshot
+    async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
+        summary = snapshot.selection
+        if summary.count:
+            self._card.note = f"{plural(summary.count, 'block')}, {format_size(summary.total_bytes)}"
+        self._contiguous = summary.contiguous
+        self._binary_choice.disabled = not summary.contiguous
+        if not summary.contiguous and self._format is ExportFormat.BINARY:
+            self._text_choice.value = True
+        self._saving = snapshot.saving
+        self._has_blocks = summary.count > 0
+        sync_bindings(self, self._can_save())
 
-        button_id = event.button.id
-        if button_id in actions:
-            await actions[button_id]()
+    async def show_outcome(self, outcome: SaveOutcome) -> None:
+        if outcome.confirmation is not None:
+            # Nothing was created: ask for this exact destination evidence.
+            self._ask_consent(outcome.confirmation)
+            return
+        if outcome.kind is SaveKind.SAVED:
+            self.dismiss()
+        await self.app.push_screen(outcome_dialog(outcome))
 
-    async def _handle_go_back(self) -> None:
-        log.info("save - Go back button pressed")
-        self.app.pop_screen()
+    # ----------------------------------------------------------------- actions
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
+        binary = event.pressed.id == "format-binary"
+        self._format = ExportFormat.BINARY if binary else ExportFormat.TEXT
 
-    async def _handle_edit_save_path(self) -> None:
-        log.info("save - Edit save path button pressed")
-        if self._saver:
-            cast(PathEditScreen, self.app.get_screen("path_edit")).set_selected_dir(
-                str(self._saver.save_path)
-            )
-        await self.app.push_screen("path_edit")
+    def _show_folder(self) -> None:
+        folder = self._app.save_folder
+        if folder is not None:
+            self._folder.update(printable_label(folder))
+            self._folder.remove_class("-empty")
 
-    async def _handle_save(self) -> None:
-        if self._saver:
-            log.info("save - Save button pressed")
-            self._saver.save_results()
-            self.app.pop_screen()
-            if self._saver.last_saved_file:
-                self.app.post_message(
-                    self.Saved(str(self._saver.save_path / self._saver.last_saved_file))
-                )
-        else:
-            log.error("save - Saver not set for saving")
-            self.notify("Nothing to save yet.", severity="warning")
+    def _can_save(self) -> bool:
+        return self._has_blocks and self._app.save_folder is not None and not self._saving
 
-    async def on_path_edit_screen_confirm(self, event: PathEditScreen.Confirm) -> None:
-        if self._saver:
-            self._saver.set_save_path(event.selected_dir)
-            self._update_save_path_label()
-        else:
-            log.error("save - Saver not set for path editing")
-            self.notify("Saver is not initialized.", severity="error")
+    @on(events.Click, "#save-folder")
+    async def action_choose_folder(self) -> None:
+        def chosen(path: str | None) -> None:
+            if path is not None:
+                self._app.save_folder = path
+                self._show_folder()
+                sync_bindings(self, self._can_save())
+                self.call_after_refresh(self._focus_save)
 
-    async def action_go_back(self) -> None:
-        await self._handle_go_back()
+        self.app.push_screen(PathPickerScreen("directory", self._app.save_folder), chosen)
 
-    async def action_edit_save_path(self) -> None:
-        await self._handle_edit_save_path()
+    def _focus_save(self) -> None:
+        self.query_one("#save-button", Button).focus()
 
     async def action_save(self) -> None:
-        await self._handle_save()
+        if self._can_save():
+            self._start_save(consent=None)
+
+    def _start_save(self, *, consent: str | None) -> None:
+        directory = self._app.save_folder
+        if directory is None:
+            return
+        result = self._app.controller.save_selection(directory, self._format, consent=consent)
+        if result is SaveStart.STARTED:
+            self._saving = True
+            sync_bindings(self, self._can_save())
+        else:
+            self.notify(result.value.capitalize() + ".", severity="warning")
+
+    def _ask_consent(self, digest: str) -> None:
+        def answered(answer: bool | None) -> None:
+            if answer:
+                self._start_save(consent=digest)
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Save in this folder?",
+                "It may be on the disk being recovered: saving there can overwrite the "
+                "data you are looking for. Prefer another disk.",
+                "Save anyway",
+            ),
+            answered,
+        )
+
+    async def action_go_back(self) -> None:
+        self.dismiss()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "save" and self._saver is None:
+        if action == "save" and not self._can_save():
             return None
         return True

@@ -1,0 +1,211 @@
+name: Package smoke
+
+# Build the wheel and sdist once, then install those exact files on every OS
+# outside the checkout and run the artifact smoke.
+# No secret, no publication: this workflow only proves the artifacts. It runs
+# when what is packaged, started or displayed changes, on the machines chosen
+# by scripts/qualification/ci_scope.py; "[full ci]" works as in pytest.yml.
+# The releases call it, on every machine, and publish the artifacts it proved.
+
+on:
+  push:
+    branches: [ main, v3 ]
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - README.md
+      - recoverpy/*
+      - recoverpy/ui/**
+      - recoverpy/lib/platforms/*
+      - scripts/qualification/*
+      - packaging/**
+      - .github/workflows/package.yml
+  pull_request:
+    paths:
+      - pyproject.toml
+      - uv.lock
+      - README.md
+      - recoverpy/*
+      - recoverpy/ui/**
+      - recoverpy/lib/platforms/*
+      - scripts/qualification/*
+      - packaging/**
+      - .github/workflows/package.yml
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      checksums:
+        description: The SHA256SUMS of the artifacts, that no later job can change
+        value: ${{ jobs.build.outputs.checksums }}
+
+permissions: {}
+
+concurrency:
+  group: package-${{ github.workflow }}-${{ github.ref }}  # the workflow is the caller, if any
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read  # last successful run
+    outputs:
+      all: ${{ steps.scope.outputs.all }}
+      checksums: ${{ steps.manifest.outputs.checksums }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Build wheel and sdist
+        run: uv build --no-sources --out-dir dist --build-constraints packaging/build-requirements.txt --require-hashes
+
+      - name: Check manifests and record hashes
+        id: manifest
+        run: |
+          python3 - <<'EOF'
+          import tarfile, tomllib, zipfile
+          from pathlib import Path
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          wheel = Path(f"dist/recoverpy-{version}-py3-none-any.whl")
+          sdist = Path(f"dist/recoverpy-{version}.tar.gz")
+          names = zipfile.ZipFile(wheel).namelist()
+          meta = zipfile.ZipFile(wheel).read(f"recoverpy-{version}.dist-info/METADATA").decode()
+          assert f"\nVersion: {version}\n" in meta, "METADATA version"
+          assert not [n for n in names if n.split("/")[0] not in ("recoverpy", f"recoverpy-{version}.dist-info")]
+          sheets = {p.as_posix() for p in Path("recoverpy/ui/css").glob("*.tcss")}
+          assert sheets and sheets <= set(names), "style sheets"
+          assert f"recoverpy-{version}/pyproject.toml" in tarfile.open(sdist).getnames()
+          Path("dist/VERSION").write_text(version)
+          print(version, len(names), "wheel entries")
+          EOF
+          cd dist && sha256sum recoverpy-* | tee SHA256SUMS
+          { echo "checksums<<EOF"; cat SHA256SUMS; echo EOF; } >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Compared with the last commit proven by this workflow, so that the
+      # changes of a failed or cancelled run stay in scope.
+      - name: Choose the machines
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          full=""
+          case "$EVENT" in
+            pull_request) base=$PULL_REQUEST_BASE ;;
+            push)
+              if git log -1 --format=%B | grep -qF '[full ci]'; then full="--full"; fi
+              base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/package.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' || true)
+              ;;
+            *) full="--full" ;;  # by hand, or called by a release
+          esac
+          python3 scripts/qualification/ci_scope.py package --base "${base:-}" $full | tee -a "$GITHUB_OUTPUT"
+
+  smoke:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.build.outputs.all) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout the smoke scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/qualification/artifact_smoke.py
+            scripts/qualification/driver.py
+            scripts/qualification/image_route.py
+            scripts/qualification/terminal_smoke.py
+            scripts/qualification/terminals.py
+            scripts/qualification/posix_pty.py
+            scripts/qualification/conpty.py
+          sparse-checkout-cone-mode: false
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: false
+
+      - name: Download the built artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+
+      - name: Install the exact artifact in a fresh environment
+        env:
+          DIST: ${{ runner.temp }}/dist
+          ENV_DIR: ${{ runner.temp }}/env
+          KIND: ${{ matrix.artifact }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then DIST=$(cygpath -u "$DIST"); ENV_DIR=$(cygpath -u "$ENV_DIR"); fi
+          (cd "$DIST" && sha256sum -c SHA256SUMS)
+          uv venv "$ENV_DIR"
+          if [ "$RUNNER_OS" = "Windows" ]; then PY="$ENV_DIR/Scripts/python.exe"; else PY="$ENV_DIR/bin/python"; fi
+          if [ "$KIND" = "wheel" ]; then FILE=$(ls "$DIST"/*.whl); else FILE=$(ls "$DIST"/*.tar.gz); fi
+          uv pip install --python "$PY" "$FILE"
+          uv pip check --python "$PY"
+          echo "PY=$PY" >> "$GITHUB_ENV"
+
+      - name: Run the artifact smoke outside the checkout
+        env:
+          DIST: ${{ runner.temp }}/dist
+        run: |
+          SCRIPT="$GITHUB_WORKSPACE/scripts/qualification/artifact_smoke.py"
+          if [ "$RUNNER_OS" = "Windows" ]; then DIST=$(cygpath -u "$DIST"); fi
+          cd "$RUNNER_TEMP"
+          "$PY" -I "$SCRIPT" --version "$(cat "$DIST/VERSION")" --checkout "$GITHUB_WORKSPACE"
+
+      - name: Run the installed command in a real terminal (pty, ConPTY)
+        run: |
+          cd "$RUNNER_TEMP"
+          "$PY" -I "$GITHUB_WORKSPACE/scripts/qualification/terminal_smoke.py"
+
+  arch:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: archlinux:latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the built artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Build, install and start the Arch package
+        run: bash packaging/aur/check.sh dist/recoverpy-*.tar.gz

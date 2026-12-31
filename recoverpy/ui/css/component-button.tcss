@@ -1,0 +1,56 @@
+/* Pills. One main action per screen has the colour of the brand. */
+
+Button {
+    width: auto;
+    min-width: 8;
+    height: $control;
+    padding: 0 3; /* and one column on each side, from Textual (line-pad) */
+    border: none;
+    color: $foreground;
+    text-style: bold;
+    background: $panel;
+    transition: background 150ms out_cubic;
+}
+
+Button:hover, Button:focus {
+    border: none;
+    background: $foreground 28%;
+    background-tint: transparent;
+    text-style: bold;
+}
+
+Button.-primary { border: none; color: $on-mark; background: $primary; }
+Button.-primary:hover, Button.-primary:focus {
+    border: none;
+    color: $on-mark;
+    background: $primary-lighten-2;
+}
+
+Button.-warning { border: none; color: $background; background: $warning; }
+Button.-warning:hover, Button.-warning:focus {
+    border: none;
+    color: $background;
+    background: $warning-lighten-2;
+}
+
+Button.-active { border: none; tint: transparent; }
+
+Button:disabled, Button.-primary:disabled {
+    color: $foreground-muted;
+    text-opacity: 60%;
+    background: $surface-lighten-1;
+}
+
+
+/* Actions of a screen: leaving on the left, the main one last on the right. */
+ActionBar { height: $control; margin: $gap 0; padding: 0 1; }
+ActionBar > Button { margin-left: 1; }
+ActionBar > Button:first-child { margin-left: 0; }
+.spacer { width: 1fr; height: 1; }
+.-compact ActionBar > Button { margin-left: 0; padding: 0 2; } /* round ends set them apart */
+.-low ActionBar { margin: 0 0 $gap 0; }
+
+/* Action of a field, beside it. */
+.card ActionBar { width: auto; margin: 0 0 0 $gap-x; padding: 0; }
+
+.-narrow ActionBar, .-short ActionBar { display: none; } /* they are in the footer */

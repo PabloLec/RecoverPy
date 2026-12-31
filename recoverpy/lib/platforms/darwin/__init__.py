@@ -1,0 +1,1 @@
+"""macOS (Darwin) adapters."""

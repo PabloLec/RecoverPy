@@ -1,212 +1,343 @@
-"""Screen displaying search results."""
+"""Search screen: state of the scan and paged results (driven by snapshots)."""
 
 from __future__ import annotations
 
-from asyncio import Task, create_task
+from math import ceil
+from typing import Any, ClassVar, Final
 
+from textual import on
 from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
-from textual.message import Message
-from textual.screen import Screen
-from textual.timer import Timer
-from textual.widgets import Button, Label
+from textual.binding import Binding, BindingType
+from textual.containers import Horizontal
+from textual.widgets import ListView
 
-from recoverpy.lib.search.search_engine import SearchEngine
-from recoverpy.lib.storage.block_device_metadata import DeviceIOError
+from recoverpy.lib.application.models import ControllerSnapshot, SourcePhase
+from recoverpy.lib.search.models import (
+    MAX_PAGE_SIZE,
+    RunSnapshot,
+    ScanState,
+    SearchTerms,
+    ViewPage,
+)
+from recoverpy.lib.text.text_processing import TextForm
 from recoverpy.log.logger import log
-from recoverpy.models.search_result import SearchResult
+from recoverpy.ui.host import sync_bindings
+from recoverpy.ui.screens.modal import ConfirmModal
+from recoverpy.ui.screens.page import PageScreen
+from recoverpy.ui.widgets.actions import Action
+from recoverpy.ui.widgets.live_label import LiveLabel
+from recoverpy.ui.widgets.result_filter import ResultFilter
+from recoverpy.ui.widgets.rounded import Card
+from recoverpy.ui.widgets.scan_card import ScanCard
 from recoverpy.ui.widgets.search_result_list import SearchResultList
 
+_WHOLE_SOURCE: Final = (ScanState.COMPLETED, ScanState.COMPLETED_WITH_GAPS)
+_MAP_PAGES_PER_TICK: Final = 5
+_PAUSED: Final = (ScanState.PAUSED, ScanState.PAUSING)
 
-class SearchScreen(Screen[None]):
-    BINDINGS = [
-        Binding("o", "open_result", "Open result"),
-        Binding("p", "toggle_pause", "Pause/resume"),
-        Binding("q", "exit_screen", "Exit"),
+
+class SearchScreen(PageScreen[None]):
+    LAYOUT = "-workspace"
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("enter", "open_result", "Open", show=False),
+        Binding("p", "pause", "Pause"),
+        Binding("p", "resume", "Resume"),
+        Binding("x", "stop", "Stop"),
+        Binding("f", "filter", "Filter"),
+        Binding("g", "group", "Group copies"),
+        Binding("g", "ungroup", "Ungroup copies"),
+        Binding("l", "release_lot", "Clear and continue"),
+        Binding("u", "skip_unreadable", "Skip unreadable parts"),
+        Binding("left_square_bracket", "previous_page", "Previous page", key_display="["),
+        Binding("right_square_bracket", "next_page", "Next page", key_display="]"),
+        Binding("b,escape", "back", "New search", key_display="b"),
     ]
+    ACTIONS = (
+        Action("back", "New search", "b", back=True),
+        Action("pause", "Pause", "p"),
+        Action("resume", "Resume", "p"),
+        Action("stop", "Stop", "x"),
+        Action("release_lot", "Clear and continue", "l"),
+        Action("skip_unreadable", "Skip unreadable parts", "u"),
+        Action("open_result", "Open", "⏎", "primary"),
+    )
 
-    class Start(Message):
-        def __init__(self, searched_string: str, selected_partition: str) -> None:
-            super().__init__()
-            self.searched_string = searched_string
-            self.selected_partition = selected_partition
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._terms = SearchTerms("")
+        self._pending = False  # the search waits for the source
+        self._skip_unreadable = False
+        self._run: RunSnapshot | None = None
+        self._view: ViewPage | None = None
+        self._grouped = False
+        self._page = 0
+        self._epoch = 0
+        self._started = False
+        self._mapped = 0
 
-    class Open(Message):
-        def __init__(self, inode: int, block_size: int, partition: str) -> None:
-            super().__init__()
-            self.inode = inode
-            self.block_size = block_size
-            self.partition = partition
+    def compose_body(self) -> ComposeResult:
+        self._scan_card = ScanCard()
+        self._results_card = Card(title="Results", id="results-card")
+        self._no_match = LiveLabel("No match", id="no-match", classes="empty")
+        self._no_match.display = False
+        self._filter = ResultFilter(id="results-filter")
+        self._result_list = SearchResultList()
+        with Horizontal(id="search-columns"):
+            with self._results_card:
+                yield self._filter
+                yield self._no_match
+                yield self._result_list
+            yield self._scan_card
 
-    class InfoContainer(Horizontal):
-        def __init__(self, *args, **kwargs) -> None:  # type: ignore
-            super().__init__(classes="info-container", *args, **kwargs)
+    def on_screen_suspend(self) -> None:
+        self._scan_card.pause_animation()
 
-    def __init__(self, *args, **kwargs) -> None:  # type: ignore
-        self._progress_timer: Timer | None = None
-        self._consumer_task: Task[None] | None = None
-        self._search_error_notified = False
-        super().__init__(*args, **kwargs)
+    def on_screen_resume(self) -> None:
+        self._scan_card.resume_animation()
 
-    def compose(self) -> ComposeResult:
-        self._search_result_list = SearchResultList()
-        self._search_status_label = Label("Waiting...", id="search-status")
-        self._result_count_label = Label("0", id="result-count")
-        self._progress_title_label = Label("- progress -", id="progress-title")
-        self._progress_label = Label("0.00%", id="progress")
-        self._open_button = Button(
-            label="Open", id="open-button", disabled=True, variant="primary"
-        )
-        self._pause_button = Button(
-            label="Pause", id="pause-button", disabled=True, variant="default"
-        )
+    # ------------------------------------------------------------------- start
+    def begin(self, terms: SearchTerms, *, skip_unreadable: bool = False) -> None:
+        """Prepare for a new search; it starts once the source is open."""
+        self._terms = terms
+        self._pending = True
+        self._skip_unreadable = skip_unreadable
+        self._run = None
+        self._view = None
+        self._grouped = False
+        self._filter.close()
+        self._page = 0
+        self._epoch = 0
+        self._started = False
+        self._mapped = 0
+        self._scan_card.reset()
+        self._result_list.form = TextForm(terms.encoding.codec, terms.encoding.unit)
+        self._result_list.highlight = self._app.searched
+        self._no_match.display = False
 
-        yield self._search_result_list
-        yield Vertical(
-            self.InfoContainer(self._progress_title_label),
-            self.InfoContainer(self._progress_label),
-            self.InfoContainer(Label("- status -", id="status-title")),
-            self.InfoContainer(self._search_status_label),
-            self.InfoContainer(Label("- result count -", id="result-count-title")),
-            self.InfoContainer(self._result_count_label),
-            id="info-bar",
-        )
-        yield self._open_button
-        yield self._pause_button
-        yield Button("Exit", id="exit-button", variant="error")
-        log.debug("search - Search screen composed")
-
-    async def on_search_screen_start(self, message: Start) -> None:
-        self._search_error_notified = False
-        try:
-            self.search_engine = SearchEngine(
-                message.selected_partition, message.searched_string
+    # ---------------------------------------------------------------- snapshot
+    async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
+        controller = self._app.controller
+        if snapshot.phase is SourcePhase.FAILED:
+            error = snapshot.open_error
+            self.notify(
+                error.user_message if error else "The source could not be opened.",
+                severity="error",
             )
-        except DeviceIOError as error:
-            log.error(f"search - {error}")
-            self.notify(error.user_message, severity="error")
-            self.app.pop_screen()
+            self._pending = False
+            controller.close_source()
+            self.dismiss()
             return
-        self._search_status_label.update("Searching...")
-        self._pause_button.disabled = False
-        self._pause_button.label = "Pause"
-        self.set_focus(self._search_result_list)
-        await self._start_search_engine()
+        if snapshot.phase is SourcePhase.OPEN and self._pending:
+            if not self.settled:
+                return  # the search would slow the entrance of the screen down
+            self._pending = False
+            if controller.start_search(
+                self._terms.text,
+                encoding=self._terms.encoding,
+                ignore_case=self._terms.ignore_case,
+                skip_unreadable=self._skip_unreadable,
+            ):
+                self._started = True
+                self._scan_card.start()
+                self.set_focus(self._result_list)
+                # This snapshot predates the new run: show it from the next one.
+                return
+            self.notify("The search could not start.", severity="error")
+        run = snapshot.run
+        if run is None or not self._started:
+            return
+        self._run = run
+        await self._refresh_results(run)
+        self._refresh_state(run)
+        if snapshot.health is not None and snapshot.health.name != "VALID":
+            self._scan_card.show_notice("The source changed or was removed.", error=True)
 
-    async def _start_search_engine(self) -> None:
-        await self.search_engine.start_search()
-        # UI consumes formatted results asynchronously while scan workers run
-        # in background threads managed by SearchEngine.
-        self._consumer_task = create_task(
-            self._search_result_list.start_consumer(
-                self.search_engine.formatted_results_queue
-            )
+    async def _refresh_results(self, run: RunSnapshot) -> None:
+        if run.retention_epoch != self._epoch:
+            self._epoch = run.retention_epoch
+            self._page = 0
+            self._mapped = 0
+        view = self._app.controller.results(self._page)
+        if view is None:
+            return
+        self._view = view
+        await self._result_list.show_page((run.run_id, view.version, view.number), view.rows)
+        self._results_card.note = self._describe_view(run, view)
+        nothing_found = run.state in _WHOLE_SOURCE and run.counters.admitted == 0
+        all_filtered_out = 0 < run.counters.retained == view.examined and view.total == 0
+        self._no_match.display = nothing_found or all_filtered_out
+
+    def _describe_view(self, run: RunSnapshot, view: ViewPage) -> str:
+        parts = []
+        if run.counters.discarded:
+            parts.append(f"{run.counters.discarded:,} cleared")
+        if self._filter.value.strip() or self._grouped:
+            parts.append(f"{view.total:,} of {run.counters.retained:,}")
+        if self._pages() > 1:
+            parts.append(f"page {view.number + 1}/{self._pages()}")
+        return "   ".join(parts)
+
+    def _pages(self) -> int:
+        return max(1, ceil(self._view.total / MAX_PAGE_SIZE)) if self._view is not None else 1
+
+    def _refresh_state(self, run: RunSnapshot) -> None:
+        self._scan_card.show(run, self._new_offsets())
+        self._sync_bindings()
+
+    def _new_offsets(self) -> list[int]:
+        """Where the new results are; the many of a large page come over a few ticks."""
+        found: list[int] = []
+        for _ in range(_MAP_PAGES_PER_TICK):
+            number, start = divmod(self._mapped, MAX_PAGE_SIZE)
+            page = self._app.controller.page(number)
+            rows = page.rows[start:] if page is not None else ()
+            found += [hit.offset for hit in rows]
+            self._mapped += len(rows)
+            if start + len(rows) < MAX_PAGE_SIZE:
+                break
+        return found
+
+    @property
+    def status_text(self) -> str:
+        return self._scan_card.status
+
+    # ----------------------------------------------------------------- actions
+    def on_list_view_highlighted(self) -> None:
+        self._sync_bindings()
+
+    def _sync_bindings(self) -> None:
+        run = self._run
+        sync_bindings(
+            self,
+            self._result_list.selected_hit() is not None,
+            run.state if run is not None else None,
+            run is not None and run.counters.retained > 0,
+            self._pages(),
+            self._page,
+            self._grouped,
         )
-        self._progress_timer = self.set_interval(0.1, self._update_progress_labels)
 
-    def _update_progress_labels(self) -> None:
-        if self.search_engine.search_progress.error_message:
-            self._search_status_label.update("Failed")
-            if not self._search_error_notified:
-                self._search_error_notified = True
-                self.notify(
-                    self.search_engine.search_progress.error_message,
-                    severity="error",
-                )
-            if self._progress_timer:
-                self._progress_timer.stop()
-                self._progress_timer = None
-
-        self._result_count_label.update(
-            str(self.search_engine.search_progress.result_count)
-        )
-        self._progress_label.update(
-            f"{self.search_engine.search_progress.progress_percent:.2f}%"
-        )
-        if self.search_engine.is_paused():
-            self._search_status_label.update("Paused")
-        elif int(self.search_engine.search_progress.progress_percent) < 100:
-            self._search_status_label.update("Searching...")
-        if int(self.search_engine.search_progress.progress_percent) >= 100:
-            self._search_status_label.update("Completed")
-            self._pause_button.disabled = True
-            if self._progress_timer:
-                self._progress_timer.stop()
-                self._progress_timer = None
-
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        actions = {
-            "exit-button": self._handle_exit_button,
-            "open-button": self._handle_open_button,
-            "pause-button": self._handle_pause_button,
-        }
-
-        button_id = event.button.id
-        if button_id in actions:
-            await actions[button_id]()
-
-    async def _handle_exit_button(self) -> None:
-        log.info("search - User clicked exit button")
-        self.search_engine.stop_search()
-        self.app.exit()
-        exit()
-
-    async def _handle_open_button(self) -> None:
-        log.info("search - User clicked open button")
-        selected_search_result = self._get_selected_search_result()
-        log.info(f"search - Opening inode {selected_search_result.inode}")
-        self.app.post_message(
-            self.Open(
-                selected_search_result.inode,
-                self.search_engine.search_params.block_size,
-                self.search_engine.search_params.partition,
-            )
-        )
-
-    async def _handle_pause_button(self) -> None:
-        if self.search_engine.is_paused():
-            self.search_engine.resume_search()
-            self._pause_button.label = "Pause"
-            self._search_status_label.update("Searching...")
-        else:
-            self.search_engine.pause_search()
-            self._pause_button.label = "Resume"
-            self._search_status_label.update("Paused")
-
-    def _get_selected_search_result(self) -> SearchResult:
-        return self._search_result_list.search_results[
-            self._search_result_list.get_index()
-        ]
-
-    async def on_list_view_highlighted(self) -> None:
-        self._open_button.disabled = False
-
-    def on_unmount(self) -> None:
-        if self._progress_timer:
-            self._progress_timer.stop()
-            self._progress_timer = None
-        if self._consumer_task:
-            self._consumer_task.cancel()
-            self._consumer_task = None
-        if hasattr(self, "search_engine"):
-            self.search_engine.stop_search()
-
+    @on(ListView.Selected)
     async def action_open_result(self) -> None:
-        await self._handle_open_button()
+        hit = self._result_list.selected_hit()
+        if hit is not None:
+            log.info("search - Opening a result")
+            await self._app.open_result(hit)
 
-    async def action_exit_screen(self) -> None:
-        await self._handle_exit_button()
+    def action_pause(self) -> None:
+        self._app.controller.pause()
 
-    async def action_toggle_pause(self) -> None:
-        if hasattr(self, "search_engine"):
-            await self._handle_pause_button()
+    def action_resume(self) -> None:
+        self._app.controller.resume()
+
+    def action_stop(self) -> None:
+        self._app.controller.stop()
+
+    def action_release_lot(self) -> None:
+        run = self._run
+        if run is None or run.state is not ScanState.PAUSED_LIMIT:
+            return
+        epoch = run.retention_epoch
+
+        def answered(confirmed: bool | None) -> None:
+            if confirmed and not self._app.controller.release_results(epoch):
+                self.notify("The results changed; nothing was cleared.", severity="warning")
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Clear these results?",
+                f"The {run.counters.retained:,} results leave the list, then the search "
+                "continues. Selected blocks are kept.",
+                "Clear and continue",
+            ),
+            answered,
+        )
+
+    def _can_skip(self) -> bool:
+        return not self._pending and self._app.controller.can_skip_unreadable()
+
+    def action_skip_unreadable(self) -> None:
+        def answered(confirmed: bool | None) -> None:
+            if confirmed and self._can_skip():
+                log.info("search - Searching again, skipping unreadable ranges")
+                self.begin(self._terms, skip_unreadable=True)
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Search again without the unreadable parts?",
+                "Reading a failing disk can damage it further. If the data matters, copy "
+                "the disk to an image first (GNU ddrescue), then search the image.",
+                "Search again",
+            ),
+            answered,
+        )
+
+    async def _show_page(self, page: int) -> None:
+        if self._run is not None and 0 <= page < self._pages():
+            self._page = page
+            await self._refresh_results(self._run)
+
+    async def _change_view(self) -> None:
+        self._app.controller.show_results(self._filter.value, grouped=self._grouped)
+        self._page = 0
+        if self._run is not None:
+            await self._refresh_results(self._run)
+        self._sync_bindings()
+
+    def action_filter(self) -> None:
+        self._filter.open()
+
+    @on(ResultFilter.Changed)
+    async def _filter_changed(self) -> None:
+        await self._change_view()
+
+    @on(ResultFilter.Left)
+    def _filter_left(self) -> None:
+        self.set_focus(self._result_list)
+
+    async def action_group(self) -> None:
+        self._grouped = True
+        await self._change_view()
+
+    async def action_ungroup(self) -> None:
+        self._grouped = False
+        await self._change_view()
+
+    async def action_next_page(self) -> None:
+        await self._show_page(self._page + 1)
+
+    async def action_previous_page(self) -> None:
+        await self._show_page(self._page - 1)
+
+    def action_back(self) -> None:
+        log.info("search - Back to a new search")
+        self._pending = False
+        self._app.controller.close_source()
+        self.dismiss()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "open_result" and self._open_button.disabled:
-            return None
-        if action == "toggle_pause" and (
-            not hasattr(self, "search_engine") or self._pause_button.disabled
-        ):
-            return None
+        # None greys an action out; False hides what does not apply now.
+        run = self._run
+        if action == "open_result":
+            return True if self._result_list.selected_hit() is not None else None
+        active = run is not None and not run.state.terminal
+        paused = run is not None and run.state in _PAUSED
+        if action == "pause":
+            return active and not paused
+        if action == "resume":
+            return paused
+        if action == "stop":
+            return active
+        if action == "skip_unreadable":
+            return self._can_skip()
+        if action == "release_lot":
+            return run is not None and run.state is ScanState.PAUSED_LIMIT
+        if action == "previous_page":
+            return self._page > 0
+        if action == "next_page":
+            return self._page + 1 < self._pages()
+        if action in ("filter", "group", "ungroup"):
+            if run is None or not run.counters.retained:
+                return False
+            return action == "filter" or self._grouped is (action == "ungroup")
         return True

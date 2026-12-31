@@ -8,8 +8,8 @@ dependencies = [
     "textual==8.2.8",
 ]
 name = "recoverpy"
-version = "2.3.0"
-description = "A TUI to recover overwritten or deleted data."
+version = "3.0.0"
+description = "A TUI to search disks, partitions and disk images for lost or deleted data."
 readme = "README.md"
 keywords = [
     "data",
@@ -35,6 +35,8 @@ keywords = [
     "grep",
     "linux",
     "unix",
+    "windows",
+    "macos",
     "education",
     "teaching",
     "training",
@@ -48,6 +50,8 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
     "Environment :: Console",
     "Environment :: Console :: Curses",
     "Intended Audience :: End Users/Desktop",
@@ -67,21 +71,20 @@ classifiers = [
     "Topic :: System :: Systems Administration",
     "Topic :: Terminals",
     "Topic :: Utilities",
-    "Typing :: Typed",
-    "Framework :: AsyncIO",
 ]
 
 [project.urls]
 homepage = "https://github.com/PabloLec/recoverpy"
 repository = "https://github.com/PabloLec/recoverpy"
 documentation = "https://github.com/PabloLec/recoverpy#readme"
+changelog = "https://github.com/PabloLec/recoverpy/blob/main/CHANGELOG.md"
+issues = "https://github.com/PabloLec/recoverpy/issues"
 
 [project.scripts]
-recoverpy = "recoverpy.__init__:main"
+recoverpy = "recoverpy.cli:main"
 
 [dependency-groups]
 dev = [
-    "isort>=5.13.2",
     "pyright>=1.1.392.post0",
     "pytest-asyncio>=0.24.0",
     "pytest>=8.3.4",
@@ -89,10 +92,17 @@ dev = [
     "pytest-mock>=3.14.0",
     "pytest-cov>=5.0.0",
 ]
+mutation = [
+    "mutmut>=3.10.0",
+]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# Not needed to build or test the package.
+[tool.hatch.build.targets.sdist]
+exclude = ["/.github", "/.whitesource", "/demo/mouse", "/docs/assets"]
 
 [[tool.uv.index]]
 name = "testpypi"
@@ -101,14 +111,43 @@ publish-url = "https://test.pypi.org/legacy/"
 explicit = true
 
 [tool.pyright]
-include = ["recoverpy"]
-exclude = []
+include = ["recoverpy", "scripts", "demo/computer.py"]
+extraPaths = ["demo"] # its disks are also those of scripts/ui_preview.py
+# Windows only: type-checked by the Windows pass of the lint job.
+exclude = ["scripts/qualification/conpty.py"]
 typeCheckingMode = "strict"
 reportUnknownArgumentType = "none"
 reportUnknownMemberType = "none"
 
 [tool.pytest.ini_options]
-markers = [
-    "incremental",
-]
 asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+# A test that hangs ends the run and shows what each thread was doing; else a
+# CI job waits for its own limit and says nothing.
+faulthandler_timeout = 120
+faulthandler_exit_on_timeout = true
+
+# Mutation testing of the pure core: `uv run --group mutation
+# mutmut run`, weekly in CI (`mutation.yml`). Messages are not mutated: a test
+# pinning an error text proves nothing about the bytes.
+[tool.mutmut]
+source_paths = [
+    "recoverpy/lib/search/scanner.py",
+    "recoverpy/lib/search/query.py",
+    "recoverpy/lib/search/tolerant.py",
+    "recoverpy/lib/storage/geometry.py",
+    "recoverpy/lib/storage/reader.py",
+    "recoverpy/lib/storage/health.py",
+    "recoverpy/lib/export/selection.py",
+    "recoverpy/lib/export/policy.py",
+    "recoverpy/lib/export/service.py",
+    "recoverpy/lib/platforms/regular.py",
+    "recoverpy/lib/platforms/windows/wire.py",
+    "recoverpy/lib/platforms/linux/btrfs.py",
+    "recoverpy/lib/platforms/linux/proof.py",
+    "recoverpy/lib/platforms/linux/sysfs.py",
+    "recoverpy/lib/text/text_processing.py",
+]
+pytest_add_cli_args_test_selection = ["tests/unit", "tests/contract"]
+also_copy = ["recoverpy", "scripts", "tests"]
+disable_mutation_types = ["string.lower", "string.upper", "string.wrap", "string.method.swap"]

@@ -1,0 +1,60 @@
+/* The page: one centred column holding the top bar, the content and the keys.
+
+   Colours and the spacing scale ($gutter, $gap...) are in recoverpy/ui/theme.py.
+   Files: base, then one per component, then one per screen.
+   Sizes of terminal, set by the application on each screen:
+     -narrow < 80 <= -compact < 100 <= -wide     columns
+     -short  < 24 <= -low     < 34  <= -tall     lines */
+
+Screen {
+    align: center top;
+    background: $background;
+    color: $foreground;
+}
+
+* {
+    scrollbar-size-vertical: 1;
+    scrollbar-color: $foreground 25%;
+    scrollbar-color-hover: $foreground 40%;
+    scrollbar-color-active: $mark-line;
+    scrollbar-background: $surface;
+    scrollbar-background-hover: $surface;
+    scrollbar-background-active: $surface;
+}
+
+#frame { width: 100%; max-width: $frame-width; height: 100%; }
+#page { height: 1fr; padding: 0 $gutter; }
+
+.-form #page { align: center middle; }
+.-form #page > * { max-width: $form-width; }
+.-home #frame { max-width: $home-width; }
+.-home #page { align: center middle; }
+
+.-narrow #page { padding: 0; }
+.-short #page { align: center top; }
+
+.empty { width: 1fr; height: 1; padding: 0 1; color: $foreground-muted; }
+
+/* What is outside the cards starts at their edge, one column inside them. */
+TopBar {
+    height: 3;
+    padding: 1 3;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.-narrow TopBar { padding: 1 1; }
+.-short TopBar { height: 1; padding: 0 3; }
+.-short.-narrow TopBar { padding: 0 1; }
+
+Footer { padding: 0 $gutter; background: $background; }
+.-narrow Footer { padding: 0; }
+
+FooterKey { margin-right: 1; background: $background; }
+FooterKey .footer-key--key { background: $background; color: $foreground; }
+FooterKey .footer-key--description { background: $background; color: $foreground-muted; }
+
+/* Only what went wrong. */
+Toast { padding: 1 2; background: $panel; border-left: outer $mark-line; }
+Toast.-warning { border-left: outer $warning; }
+Toast.-error { border-left: outer $error; }

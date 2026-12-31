@@ -1,0 +1,28 @@
+ModalScreen { align: center middle; background: $background 75%; }
+
+#modal {
+    width: 64;
+    max-width: 94%;
+    max-height: 94%;
+    padding: 2 5;
+    background: $panel;
+    overflow-y: auto;
+}
+
+#modal-title { margin-bottom: 1; text-style: bold; }
+ModalScreen.-success #modal-title { color: $success; }
+ModalScreen.-warning #modal-title { color: $warning; }
+ModalScreen.-error #modal-title { color: $error; }
+
+#modal-message { width: 1fr; height: auto; }
+.shortcut-key { width: 10; text-style: bold; }
+
+#modal-buttons { height: auto; margin-top: 1; align-horizontal: right; }
+#modal-buttons > Button { margin-left: 1; background: $foreground 14%; }
+#modal-buttons > Button:focus { background: $foreground 28%; }
+#modal-buttons > Button.-primary { background: $primary; }
+#modal-buttons > Button.-primary:focus { background: $primary-lighten-2; }
+#modal-buttons > Button.-warning { background: $warning; }
+#modal-buttons > Button.-warning:focus { background: $warning-lighten-2; }
+
+.-short #modal { padding: 1 3; }

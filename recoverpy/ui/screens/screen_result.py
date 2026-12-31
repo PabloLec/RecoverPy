@@ -1,163 +1,269 @@
-"""Screen displaying recovered block content."""
+"""Block viewer: browse the blocks around a result and select those to save."""
 
 from __future__ import annotations
 
-from typing import Optional, cast
+from collections.abc import Callable
+from typing import Any, ClassVar
 
+from rich.text import Text
 from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.containers import Horizontal
-from textual.screen import Screen
-from textual.widgets import Button, Label, RichLog
+from textual.binding import Binding, BindingType
+from textual.widgets import Label, RichLog
 
-from recoverpy.lib.saver import Saver
-from recoverpy.lib.storage.byte_range_reader import (BlockExtractionError,
-                                                     read_block)
-from recoverpy.lib.text.text_processing import decode_result, get_printable
-from recoverpy.log.logger import log
-from recoverpy.ui.screens.screen_save import SaveScreen
+from recoverpy.lib.application.models import (
+    ControllerSnapshot,
+    Preview,
+    SourcePhase,
+    Surroundings,
+)
+from recoverpy.lib.export.models import AddResult
+from recoverpy.lib.search.models import Hit
+from recoverpy.lib.storage.models import HealthState
+from recoverpy.lib.text.text_processing import printable_block
+from recoverpy.ui import motion
+from recoverpy.ui.formatting import plural
+from recoverpy.ui.host import sync_bindings
+from recoverpy.ui.screens.modal import ConfirmModal
+from recoverpy.ui.screens.page import PageScreen
+from recoverpy.ui.widgets.actions import Action
+from recoverpy.ui.widgets.rounded import Card
+
+_UNPRINTABLE = r"·+"
 
 
-class ResultScreen(Screen[None]):
-    BINDINGS = [
-        Binding("left", "previous", "Previous"),
-        Binding("right", "next", "Next"),
-        Binding("a", "add_block", "Add block"),
+class ResultScreen(PageScreen[None]):
+    LAYOUT = "-workspace"
+    BINDINGS: ClassVar[list[BindingType]] = [
+        # Priority: the focusable RichLog would otherwise swallow left/right.
+        Binding("left", "previous", "Previous", priority=True),
+        Binding("right", "next", "Next", priority=True),
+        Binding("a", "select_block", "Select"),
+        Binding("a", "unselect_block", "Unselect"),
+        Binding("f", "select_file", "Select file"),
+        Binding("f", "unselect_file", "Unselect file"),
         Binding("s", "save", "Save"),
-        Binding("b", "go_back", "Go back"),
+        Binding("b,escape", "go_back", "Back", key_display="b"),
     ]
+    ACTIONS = (
+        Action("go_back", "Back", "b", back=True),
+        Action("select_block", "Select", "a"),
+        Action("unselect_block", "Unselect", "a"),
+        Action("select_file", "Select file", "f"),
+        Action("unselect_file", "Unselect file", "f"),
+        Action("save", "Save", "s", "primary"),
+    )
 
-    def __init__(self, *args, **kwargs) -> None:  # type: ignore
-        super().__init__(*args, **kwargs)
-        self._saver = Saver()
-        self._partition = ""
-        self._block_size = 0
-        self._inode = 0
-        self._inode_label = Label("", id="inode-label")
-        self._block_count_label = Label("0 block selected", id="block-count")
-        self._block_content = RichLog(markup=False, wrap=True)
-        self._raw_block_content: Optional[str] = None
-        self._save_button = Button(
-            label="Save", id="save-button", disabled=True, variant="success"
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._block_index = 0
+        self._block_count = 0
+        self._hit: Hit | None = None
+        self._preview: Preview | None = None
+        self._ticket: int | None = None
+        self._finding_file = False
+        self._selected_count = 0
+        self._offset = ""
+
+    def compose_body(self) -> ComposeResult:
+        # Recovered data is untrusted: markup stays disabled.
+        self._content = RichLog(markup=False, wrap=True, min_width=1, id="block-content")
+        self._card = Card(self._content, title="Block", id="block-card")
+        self._changed = Label("Changed since the search", id="block-changed")
+        yield self._changed
+        yield self._card
+
+    def on_mount(self) -> None:
+        self._changed.display = False
+        self.set_focus(self._content)
+
+    def open_hit(self, hit: Hit) -> None:
+        self._hit = hit
+        self._navigate(hit.block_index)
+
+    def _navigate(self, block_index: int) -> None:
+        hit = self._hit if self._hit and self._hit.block_index == block_index else None
+        self._block_index = block_index
+        self._preview = None
+        self._finding_file = False
+        self._ticket = self._app.controller.request_preview(block_index, hit)
+        self._card.title = f"Block {block_index}"
+        self._card.note = ""
+        self._refresh_actions()
+
+    # ---------------------------------------------------------------- snapshot
+    async def apply_snapshot(self, snapshot: ControllerSnapshot) -> None:
+        if snapshot.source is not None:
+            self._block_count = snapshot.source.block_count()
+        self._selected_count = snapshot.selection.count
+        invalid = snapshot.health is not None and snapshot.health is not HealthState.VALID
+        if invalid or snapshot.phase is not SourcePhase.OPEN:
+            if self._ticket is not None or self._preview is not None:
+                self._show_error("The source changed or was closed: blocks can no longer be read.")
+        elif snapshot.preview_error is not None and self._ticket is not None:
+            self._show_error(snapshot.preview_error.user_message)
+        preview = snapshot.preview
+        if preview is not None and preview.ticket == self._ticket and self._preview is not preview:
+            self._show_preview(preview)
+        if self._finding_file and snapshot.surroundings is not None:
+            self._finding_file = False
+            self._select_found_file(snapshot.surroundings)
+        self._refresh_actions()
+
+    def _show_preview(self, preview: Preview) -> None:
+        self._preview = preview
+        self._content.clear()
+        self._content.write(self._styled(printable_block(preview.data, preview.form, preview.offset)))
+        self._card.remove_class("-error")
+        self._offset = f"offset {preview.offset:,} (0x{preview.offset:x})"
+        self._changed.display = preview.changed_since_scan
+        motion.fade_in(self._content)
+
+    def _styled(self, block: str) -> Text:
+        """The searched text stands out, what is not text fades."""
+        colors = self.app.theme_variables
+        text = Text(block)
+        text.highlight_regex(_UNPRINTABLE, colors["border"])
+        if self._app.searched is not None:
+            found = f"bold {colors['on-mark']} on {colors['primary']}"
+            text.highlight_regex(self._app.searched, found)
+        return text
+
+    def _show_error(self, message: str) -> None:
+        self._ticket = None
+        self._preview = None
+        self._finding_file = False
+        self._content.clear()
+        self._content.write(message)
+        self._card.add_class("-error")
+        self._offset = ""
+        self._changed.display = False
+
+    def _is_selected(self) -> bool:
+        return self._preview is not None and self._app.controller.preview_is_selected()
+
+    def _refresh_actions(self) -> None:
+        selected = self._is_selected()
+        if selected and not self._card.has_class("-selected"):
+            self._card.acknowledge()
+        self._card.set_class(selected, "-selected")
+        count = f"{self._selected_count:,} selected" if self._selected_count else ""
+        self._card.note = "   ".join(part for part in (count, self._offset) if part)
+        # One main action at a time: select a block, then save the selection.
+        self._actions_bar.emphasize("save" if self._selected_count else "select_block")
+        sync_bindings(
+            self,
+            self._block_index,
+            self._block_count,
+            self._preview is None,
+            selected,
+            self._app.controller.surroundings_are_selected(),
+            self._finding_file,
+            self._selected_count > 0,
         )
-        self._add_block_button = Button(
-            "Add block", id="add-block-button", variant="primary"
+
+    # ----------------------------------------------------------------- actions
+    def action_previous(self) -> None:
+        self._navigate(self._block_index - 1)
+
+    def action_next(self) -> None:
+        self._navigate(self._block_index + 1)
+
+    def action_unselect_block(self) -> None:
+        self._unselect(self._app.controller.remove_preview_from_selection)
+
+    def action_unselect_file(self) -> None:
+        self._unselect(self._app.controller.remove_surroundings_from_selection)
+
+    def _unselect(self, remove: Callable[[], bool]) -> None:
+        if not remove():
+            self.notify("The selection cannot change while saving.", severity="warning")
+        self._refresh_actions()
+
+    def action_select_block(self) -> None:
+        self._select(self._app.controller.add_preview_to_selection)
+
+    def action_select_file(self) -> None:
+        """Select the blocks of text around this one, once they are found."""
+        self._finding_file = self._app.controller.request_surroundings()
+        self._refresh_actions()
+
+    def _select_found_file(self, found: Surroundings) -> None:
+        controller = self._app.controller
+        self._select(controller.add_surroundings_to_selection)
+        if not controller.surroundings_are_selected():
+            return
+        if found.limited:
+            self.notify("The file goes on: the selection is full.", severity="warning")
+        elif found.unreadable:
+            self.notify("The file may go on after an unreadable block.", severity="warning")
+
+    def _select(self, add: Callable[..., AddResult]) -> None:
+        result = add()
+        if result is AddResult.CONFLICT:
+            self._confirm_replace(add)
+        elif result is AddResult.OTHER_SOURCE:
+            self._confirm_new_selection(add)
+        elif result not in (AddResult.ADDED, AddResult.ALREADY_SELECTED):
+            self.notify(result.value.capitalize() + ".", severity="warning")
+        self._refresh_actions()
+
+    def _confirm_replace(self, add: Callable[..., AddResult]) -> None:
+        def answered(confirmed: bool | None) -> None:
+            if confirmed:
+                add(replace=True)
+                self._refresh_actions()
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Replace what is selected?",
+                "It was selected with other bytes than those read now.",
+                "Replace",
+            ),
+            answered,
         )
 
-    def compose(self) -> ComposeResult:
-        yield Horizontal(self._inode_label, id="inode-label-container")
-        yield Horizontal(self._block_content, id="block-content-container")
-        yield Horizontal(
-            self._block_count_label,
-            id="block-count-container",
+    def _confirm_new_selection(self, add: Callable[..., AddResult]) -> None:
+        count = self._app.controller.selection.summary().count
+
+        def answered(confirmed: bool | None) -> None:
+            if confirmed and self._app.controller.discard_selection():
+                add()
+                self._refresh_actions()
+
+        self.app.push_screen(
+            ConfirmModal(
+                "Start a new selection?",
+                f"{plural(count, 'block')} of a previous search will be discarded without being saved.",
+                "Discard",
+            ),
+            answered,
         )
-        yield Horizontal(
-            Button("Go back", id="go-back-button", variant="default"),
-            id="go-back-button-container",
-        )
-        yield Horizontal(
-            Button("Previous", id="previous-button", variant="default"),
-            self._add_block_button,
-            Button("Next", id="next-button", variant="default"),
-            id="block-buttons-container",
-        )
-        yield Horizontal(self._save_button, id="save-button-container")
-        log.debug("result - Result screen composed")
-
-    def set(self, partition: str, block_size: int, inode: int) -> None:
-        self._saver.reset_results()
-        self._save_button.disabled = True
-        self._partition = partition
-        self._block_size = block_size
-        self._inode = inode
-        self._update_ui()
-        self._block_count_label.update("0 block selected")
-        self.set_focus(self._add_block_button)
-
-    def _update_ui(self) -> None:
-        self._update_inode_label()
-        self._update_block_content()
-
-    def _update_inode_label(self) -> None:
-        self._inode_label.update(f"Result for inode {self._inode}")
-
-    def _update_block_content(self) -> None:
-        self._block_content.clear()
-        try:
-            self._raw_block_content = decode_result(
-                read_block(self._partition, self._block_size, self._inode)
-            )
-            self._block_content.write(get_printable(self._raw_block_content))
-            log.info("Block content updated")
-        except BlockExtractionError as error:
-            self._raw_block_content = None
-            log.error(f"Cannot read block {self._inode}: {error}")
-            self._block_content.write(f"Cannot read block {self._inode}")
-            self.notify(error.user_message, severity="error")
-
-    async def on_button_pressed(self, event: Button.Pressed) -> None:
-        button_id = event.button.id
-        actions = {
-            "go-back-button": self._handle_go_back,
-            "previous-button": self._handle_previous,
-            "add-block-button": self._handle_add_block,
-            "next-button": self._handle_next,
-            "save-button": self._handle_save,
-        }
-
-        if button_id in actions:
-            await actions[button_id]()
-
-    async def _handle_go_back(self) -> None:
-        log.info("Go back button pressed")
-        self.app.pop_screen()
-
-    async def _handle_previous(self) -> None:
-        if self._inode > 0:
-            log.info("Previous button pressed")
-            self._inode -= 1
-            self._update_ui()
-
-    async def _handle_add_block(self) -> None:
-        if self._raw_block_content:
-            log.info("Add block button pressed")
-            self._saver.add_result(self._inode, self._raw_block_content)
-            count = self._saver.get_blocks_to_save_count()
-            self._block_count_label.update(
-                f"{count} block{'s' if count > 1 else ''} selected"
-            )
-            self._save_button.disabled = False
-
-    async def _handle_next(self) -> None:
-        log.info("Next button pressed")
-        self._inode += 1
-        self._update_ui()
-
-    async def _handle_save(self) -> None:
-        log.info("Save button pressed")
-        cast(SaveScreen, self.app.get_screen("save")).set_saver(self._saver)
-        await self.app.push_screen("save")
-
-    async def action_go_back(self) -> None:
-        await self._handle_go_back()
-
-    async def action_previous(self) -> None:
-        await self._handle_previous()
-
-    async def action_add_block(self) -> None:
-        await self._handle_add_block()
-
-    async def action_next(self) -> None:
-        await self._handle_next()
 
     async def action_save(self) -> None:
-        await self._handle_save()
+        await self._app.open_save()
+
+    def action_go_back(self) -> None:
+        self.dismiss()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action == "previous" and self._inode <= 0:
-            return None
-        if action == "save" and self._save_button.disabled:
-            return None
-        if action == "add_block" and not self._raw_block_content:
-            return None
-        return True
+        # None greys an action out; False hides what does not apply now.
+        enabled: bool | None = True
+        if action == "previous":
+            enabled = self._block_index > 0
+        elif action == "next":
+            enabled = not self._block_index + 1 >= self._block_count > 0
+        elif action == "save":
+            enabled = self._selected_count > 0
+        elif action == "select_block":
+            if self._is_selected():
+                return False
+            enabled = self._preview is not None
+        elif action == "unselect_block":
+            return self._is_selected()
+        elif action == "select_file":
+            if self._app.controller.surroundings_are_selected():
+                return False
+            enabled = self._preview is not None and not self._finding_file
+        elif action == "unselect_file":
+            return self._app.controller.surroundings_are_selected()
+        return enabled or None

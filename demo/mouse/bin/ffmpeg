@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stands before the real ffmpeg in the PATH of VHS: draws the mouse pointer once
+# the frames are recorded, before VHS makes the video with them.
+set -eu
+
+for argument in "$@"; do
+    case $argument in
+    */frame-cursor-*.png)
+        frames=$(dirname "$argument")
+        if [ ! -e "$frames/pointer-drawn" ]; then
+            /opt/mouse/bin/python /demo/mouse/draw.py "$frames"
+            touch "$frames/pointer-drawn"
+        fi
+        ;;
+    esac
+done
+exec /usr/bin/ffmpeg "$@"
