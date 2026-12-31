@@ -37,7 +37,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: package-${{ github.workflow }}-${{ github.ref }}  # the workflow is the caller, if any
   cancel-in-progress: true
 
 jobs:

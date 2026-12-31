@@ -55,6 +55,7 @@ _COMMON = (
     ("packaging/", NONE),
     ("scripts/ui_preview.py", NONE),
     ("scripts/check.sh", NONE),
+    ("scripts/release.py", NONE),
     ("scripts/qualification/architecture_guard.py", NONE),
     ("scripts/qualification/check_test_isolation.py", NONE),
     ("scripts/qualification/ci_scope.py", NONE),

@@ -3,7 +3,7 @@ name: Run tests
 # Cheapest first: static checks, then Linux, then the macOS and Windows machines
 # the change concerns (see scripts/qualification/ci_scope.py). Every test, Python
 # version and architecture: run it by hand, or push a commit whose message
-# contains "[full ci]". That full run is required before a merge or a release.
+# contains "[full ci]". That full run is required before a merge; a release calls it.
 
 on:
   push:
@@ -11,11 +11,12 @@ on:
     paths-ignore: [ "docs/**", "demo/**", "*.md" ]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.ref }}  # the workflow is the caller, if any
   cancel-in-progress: true
 
 jobs:
@@ -71,12 +72,12 @@ jobs:
         run: |
           full=""
           case "$EVENT" in
-            workflow_dispatch) full="--full" ;;
             pull_request) base=$PULL_REQUEST_BASE ;;
             push)
               if git log -1 --format=%B | grep -qF '[full ci]'; then full="--full"; fi
               base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pytest.yml/runs?branch=$GITHUB_REF_NAME&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' || true)
               ;;
+            *) full="--full" ;;  # by hand, or called by a release
           esac
           python3 scripts/qualification/ci_scope.py qualify --base "${base:-}" $full | tee -a "$GITHUB_OUTPUT"
 
@@ -109,7 +110,16 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: Enable auto-merge for Dependabot PRs
-        run: gh pr merge --auto --merge "$PR_URL"
+        # A new major version of Textual can change the interface in ways no test
+        # sees, and what is merged gets released: a person looks at it first.
+        run: |
+          if [[ "$TITLE" =~ ^Bump\ textual\ from\ ([0-9]+)\..*\ to\ ([0-9]+)\. ]] \
+              && [ "${BASH_REMATCH[1]}" != "${BASH_REMATCH[2]}" ]; then
+            echo "::notice::A new major version of Textual: to be merged by hand"
+            exit 0
+          fi
+          gh pr merge --auto --merge "$PR_URL"
         env:
+          TITLE: ${{ github.event.pull_request.title }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.DEPENDABOT_TOKEN }}

@@ -140,11 +140,31 @@ Memory does not grow with the source. A block is shown in about 1 ms.
 
 ## Release
 
-1. Full run green on the commit to release.
+1. Full run green on the commit to merge.
 2. Version in `pyproject.toml`, date in `CHANGELOG.md`.
-3. A GitHub release whose tag is the version (`3.0.0`) starts `pypi-release.yml`. It builds the
-   package once, tests it on every system, and sends these very files to PyPI, then updates
+3. A GitHub release whose tag is the version (`3.0.0`) starts `pypi-release.yml`. It runs every
+   test, builds the package once, tries it on every system, and sends these very files to PyPI, then updates
    the AUR package. A tag that is not the version stops it; a *pre-release* does not start it.
+
+### Updates of the dependencies
+
+These are released without anyone, as a patch version. Dependabot opens the pull request, a
+week after the new version came out; it is merged once its tests pass; then
+`auto-release.yml` (`scripts/release.py`) raises the version, writes the changelog, tags, and
+starts `pypi-release.yml`, which creates the GitHub release once the package is on PyPI.
+
+- Only what users install counts, so `dependencies` in `pyproject.toml`: a new Ruff or a new
+  GitHub action releases nothing.
+- A new **major** version of Textual waits for a person: the tests do not see everything.
+- If `recoverpy/` changed since the last version, nothing is released: an issue says that a
+  release is waiting. A version raised by hand is never tagged by the workflow.
+- Every six hours, it runs again what failed, mostly for want of a macOS machine. After
+  8 attempts an issue asks for help. A publication that was cancelled stays stopped.
+
+To see what it would do, run *Automatic release* by hand: it only tells, unless `act` is
+checked. To stop it, disable that workflow in the Actions tab.
+
+### Rehearsals
 
 `test-pypi-release.yml` rehearses the same steps on test.pypi.org. `aur-release.yml`, run by
 hand, rehearses the sending to the AUR with the real key, up to the last step. The Arch package
