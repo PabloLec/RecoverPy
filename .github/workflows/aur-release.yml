@@ -41,7 +41,7 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           archive="recoverpy-$version.tar.gz"
           mkdir dist
-          curl --fail --silent --show-error --location --retry 10 --retry-delay 15 --retry-all-errors \
+          curl --fail --silent --show-error --location --proto '=https' --retry 10 --retry-delay 15 --retry-all-errors \
             --output "dist/$archive" \
             "https://files.pythonhosted.org/packages/source/r/recoverpy/$archive"
 

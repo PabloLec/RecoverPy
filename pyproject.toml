@@ -102,7 +102,7 @@ build-backend = "hatchling.build"
 
 # Not needed to build or test the package.
 [tool.hatch.build.targets.sdist]
-exclude = ["/.github", "/.whitesource", "/demo/mouse", "/docs/assets"]
+exclude = ["/.github", "/.sonarcloud.properties", "/.whitesource", "/demo/mouse", "/docs/assets"]
 
 [[tool.uv.index]]
 name = "testpypi"
