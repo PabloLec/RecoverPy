@@ -91,7 +91,7 @@ class FakeGitHub:
 def git(root, *args):
     done = subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *args],
-        cwd=root, check=True, capture_output=True, text=True,
+        cwd=root, check=True, capture_output=True, text=True, encoding="utf-8",
     )  # fmt: skip
     return done.stdout.strip()
 
@@ -105,16 +105,16 @@ class Project:
             git(self.root, "config", name, value)
         git(self.root, "remote", "add", "origin", str(folder / "origin.git"))
         (self.root / "recoverpy").mkdir()
-        (self.root / "recoverpy" / "cli.py").write_text("")
-        (self.root / "uv.lock").write_text(LOCK)
-        (self.root / "CHANGELOG.md").write_text("# Changelog\n\n## 3.0.0 — 2027-01-01\n\nNew.\n")
+        (self.root / "recoverpy" / "cli.py").write_text("", "utf-8")
+        (self.root / "uv.lock").write_text(LOCK, "utf-8")
+        (self.root / "CHANGELOG.md").write_text("# Changelog\n\n## 3.0.0 — 2027-01-01\n\nNew.\n", "utf-8")
         self.commit()
         git(self.root, "tag", "3.0.0")
         self.github = FakeGitHub(self.root)
 
     def commit(self, version="3.0.0", textual="8.2.8", ruff="0.17.8"):
         (self.root / "pyproject.toml").write_text(
-            PYPROJECT.format(version=version, textual=textual, ruff=ruff)
+            PYPROJECT.format(version=version, textual=textual, ruff=ruff), "utf-8"
         )
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "--allow-empty", "-m", "change")
@@ -128,7 +128,7 @@ class Project:
 
     @property
     def version(self):
-        return tomllib.loads((self.root / "pyproject.toml").read_text())["project"]["version"]
+        return tomllib.loads((self.root / "pyproject.toml").read_text("utf-8"))["project"]["version"]
 
 
 @pytest.fixture
@@ -165,7 +165,7 @@ def test_a_version_raised_by_hand_is_left_alone(repo, textual):
 
 
 def test_code_that_waits_is_never_released(repo):
-    (repo.root / "recoverpy" / "cli.py").write_text("new = True\n")
+    (repo.root / "recoverpy" / "cli.py").write_text("new = True\n", "utf-8")
     repo.commit(textual="8.2.9")
     repo.run()
     assert repo.github.told == ["A release is waiting for you after 3.0.0"]
