@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 — unreleased
+## 3.0.0 — 2026-12-31
 
 RecoverPy 3 is a rewrite: it runs on Linux, Windows and macOS, searches faster, reads
 devices without any external command, and never saves on the disk being recovered without
