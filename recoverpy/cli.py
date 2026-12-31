@@ -24,7 +24,7 @@ def _version() -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="recoverpy",
-        description="Search raw disks, partitions and disk images for lost text.",
+        description="Search raw disks, partitions and disk images for lost or deleted data.",
     )
     parser.add_argument(
         "-d",

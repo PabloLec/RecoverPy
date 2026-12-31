@@ -9,7 +9,7 @@ dependencies = [
 ]
 name = "recoverpy"
 version = "3.0.0"
-description = "A TUI to search disks, partitions and disk images for lost or deleted text."
+description = "A TUI to search disks, partitions and disk images for lost or deleted data."
 readme = "README.md"
 keywords = [
     "data",

@@ -3,7 +3,7 @@
 pkgname=python-recoverpy
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc="Search disks, partitions and disk images for lost or deleted text"
+pkgdesc="Search disks, partitions and disk images for lost or deleted data"
 arch=('any')
 url="https://github.com/PabloLec/RecoverPy"
 license=('GPL-3.0-only')

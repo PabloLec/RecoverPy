@@ -1,8 +1,8 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/PabloLec/RecoverPy/main/docs/assets/logo.svg" alt="RecoverPy" width="auto">
 
-  <h3>Deleted a file? Its text may still be on the disk.</h3>
-  <em>Search a disk for the words you remember, and save what is left of the file.</em>
+  <h3>Deleted a file? Its content may still be on the disk.</h3>
+  <em>Search a disk for what you remember of it, and save what is left.</em>
 
   <br><br>
   ![GitHub release](https://img.shields.io/github/v/release/pablolec/recoverpy?style=flat-square)
@@ -15,11 +15,11 @@
   <img src="https://raw.githubusercontent.com/PabloLec/RecoverPy/main/docs/assets/demo.gif" alt="RecoverPy lists the disks of a computer, finds on one of them the .env file that was just deleted, by the name of a variable, and saves it on another.">
 </p>
 
-When a file is deleted, its content often stays on the disk until something else takes its place. RecoverPy reads the disk directly, finds the text you are looking for, and lets you save it somewhere safe.
+When a file is deleted, its content often stays on the disk until something else takes its place. RecoverPy reads the disk directly, finds what you are looking for, and lets you save it somewhere safe.
 
 * 💻 Works on **Linux, Windows and macOS**, on disks, partitions, USB sticks and disk images.
 * 🔒 Opens the disk **read-only**, and refuses to save on it.
-* 📄 Selects a whole text file at once, or block by block.
+* 📄 Saves a whole text file at once, or the exact blocks you pick.
 
 ## 🚀 Quick start
 
@@ -54,7 +54,7 @@ Then run `recoverpy`, or `sudo "$(which recoverpy)"` to read disks on Linux and 
 ## 🔎 Recover a file
 
 1. **Choose** a disk in the list, or open a disk image.
-2. **Type** some text the file contained. A name, a key or part of a sentence works better than a common word.
+2. **Type** something the file contained. A name, a key or part of a sentence works better than a common word.
 3. **Open** a result to see what surrounds it.
 4. **Select** the whole file with <kbd>F</kbd>, or block by block with <kbd>A</kbd>.
 5. **Save** with <kbd>S</kbd>, on another disk. RecoverPy refuses to save on the disk you are searching, and asks you when it cannot tell.
@@ -70,7 +70,7 @@ recoverpy --source disk.img
 ## ⚠️ What to expect
 
 * **Overwritten data is gone.** On an SSD, deleted data can be erased within moments (TRIM).
-* **It is made for text**, not for photos, nor for what is inside compressed or encrypted files. File names are not recovered.
+* **You search by content**, as text or as hexadecimal bytes, so you need to know a piece of it. Photos, compressed and encrypted files hold no readable words. File names are not recovered.
 * **A large file can be scattered** over the disk, and found in several pieces.
 * **Encrypted disks** (BitLocker, FileVault, LUKS) must be unlocked first. The internal disk of a recent Mac may stay unreadable.
 * **A failing disk** should be copied first, with [GNU ddrescue](https://www.gnu.org/software/ddrescue/) for example. Then search the copy.
