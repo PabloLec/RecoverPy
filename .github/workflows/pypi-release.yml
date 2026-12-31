@@ -25,6 +25,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: The tag is on main
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - name: The tag is the version of the package
         env:
@@ -66,9 +70,16 @@ jobs:
           name: dist
           path: dist
 
+      # Against the sums of the job that built them: the machines that tried the
+      # package ran its dependencies, so what they could reach is not trusted.
       - name: Check them
         working-directory: dist
-        run: sha256sum -c SHA256SUMS
+        env:
+          CHECKSUMS: ${{ needs.package.outputs.checksums }}
+        run: |
+          test -n "$CHECKSUMS"
+          sha256sum --strict -c <<< "$CHECKSUMS"
+          test "$(ls recoverpy-* | wc -l)" = "$(wc -l <<< "$CHECKSUMS")"
 
       - name: Publish on PyPI
         env:

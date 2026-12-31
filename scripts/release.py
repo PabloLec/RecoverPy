@@ -31,6 +31,7 @@ from typing import Any, Protocol
 
 PUBLISH_WORKFLOW = "pypi-release.yml"
 MAINTAINER = "PabloLec"
+ROBOT, DEPENDABOT = "github-actions[bot]", "dependabot[bot]"
 # GitHub sometimes has no macOS machine for hours: with a run every six hours, two days.
 PUBLISH_ATTEMPTS = 8
 UPDATE_ATTEMPTS = 4
@@ -52,6 +53,10 @@ def next_patch(version: str) -> str:
 
 def project(pyproject: str) -> dict[str, Any]:
     return tomllib.loads(pyproject)["project"]
+
+
+def names(requirements: list[str]) -> set[str]:
+    return {re.split(r"[^\w.-]", requirement, maxsplit=1)[0] for requirement in requirements}
 
 
 def updates(before: list[str], after: list[str]) -> list[str]:
@@ -124,7 +129,7 @@ class Forge(Protocol):
     """What the releases ask of GitHub."""
 
     def merged_release(self, version: str) -> str | None: ...
-    def merge_release(self, version: str, body: str) -> str: ...
+    def merge_release(self, version: str, commit: str, body: str) -> str: ...
     def tag(self, version: str, commit: str) -> None: ...
     def is_released(self, version: str) -> bool: ...
     def publication(self, version: str) -> Run | None: ...
@@ -150,28 +155,38 @@ class GitHub:
             for run in self._api(path)["workflow_runs"]
         ]
 
+    def _pull_requests(self, author: str, query: str) -> list[dict[str, Any]]:
+        """Those that `author` opened from this repository. Anyone can open one from a fork,
+        with the name of our next branch."""
+        return [
+            pull
+            for pull in self._api(f"pulls?per_page=100&{query}")
+            if pull["user"]["login"] == author
+            and pull["head"]["repo"] is not None
+            and pull["head"]["repo"]["id"] == pull["base"]["repo"]["id"]
+        ]
+
+    def _releases_of(self, version: str, state: str) -> list[dict[str, Any]]:
+        head = f"{{owner}}:{branch_of(version)}"
+        return self._pull_requests(ROBOT, f"base=main&head={head}&state={state}")
+
     def merged_release(self, version: str) -> str | None:
         """The commit that raised the version, if this script did it."""
-        found = json.loads(
-            _run(
-                "gh", "pr", "list", "--state", "merged", "--base", "main",
-                "--head", branch_of(version), "--author", "app/github-actions",
-                "--json", "mergeCommit",
-            )
-        )  # fmt: skip
-        return found[0]["mergeCommit"]["oid"] if found else None
+        merged = [pull for pull in self._releases_of(version, "closed") if pull["merged_at"]]
+        return merged[0]["merge_commit_sha"] if merged else None
 
-    def merge_release(self, version: str, body: str) -> str:
-        branch = branch_of(version)
-        opened = _run("gh", "pr", "list", "--head", branch, "--json", "number", "--jq", ".[].number")
-        if not opened:
-            _run("gh", "pr", "create", "--base", "main", "--head", branch,
-                 "--title", f"Release {version}", "--body", body)  # fmt: skip
-        _run("gh", "pr", "merge", branch, "--merge")
-        commit = self.merged_release(version)
-        if commit is None:
-            raise SystemExit(f"the pull request of {version} is not merged yet")
-        return commit
+    def merge_release(self, version: str, commit: str, body: str) -> str:
+        opened = self._releases_of(version, "open")
+        pull = opened[0] if opened else self._api(
+            "pulls", "-f", "base=main", "-f", f"head={branch_of(version)}",
+            "-f", f"title=Release {version}", "-f", f"body={body}",
+        )  # fmt: skip
+        # Refused if the branch no longer is what was pushed.
+        merged = self._api(
+            f"pulls/{pull['number']}/merge", "--method", "PUT",
+            "-f", "merge_method=merge", "-f", f"sha={commit}",
+        )  # fmt: skip
+        return merged["sha"]
 
     def tag(self, version: str, commit: str) -> None:
         self._api("git/refs", "-f", f"ref=refs/tags/{version}", "-f", f"sha={commit}")
@@ -192,13 +207,11 @@ class GitHub:
 
     def update_runs(self) -> list[Run]:
         """The CI runs of the pull requests that Dependabot has open."""
-        heads = json.loads(
-            _run("gh", "pr", "list", "--author", "app/dependabot", "--json", "headRefOid")
-        )
+        pulls = self._pull_requests(DEPENDABOT, "state=open")
         return [
             run
-            for head in heads
-            for run in self._runs(f"actions/runs?event=pull_request&head_sha={head['headRefOid']}")
+            for pull in pulls
+            for run in self._runs(f"actions/runs?event=pull_request&head_sha={pull['head']['sha']}")
         ]
 
     def tell(self, title: str, body: str) -> None:
@@ -270,6 +283,12 @@ class Releaser:
             return f"Nothing to release: the dependencies are those of {released}."
         listing = "\n".join(changes)
         version = next_patch(released)
+        if names(before["dependencies"]) != names(after["dependencies"]):
+            return self._tell(
+                f"A release is waiting for you after {released}",
+                f"RecoverPy does not depend on the same packages any more:\n\n{listing}\n\n"
+                "Only new versions of the same packages are released automatically.",
+            )
         if self._git("diff", "--name-only", released, "HEAD", "--", "recoverpy"):
             return self._tell(
                 f"A release is waiting for you after {released}",
@@ -285,7 +304,8 @@ class Releaser:
         self._git("checkout", "--quiet", "-B", branch)
         self._git("commit", "--quiet", "--all", "--message", f"chore: release {version}")
         self._git("push", "--quiet", "--force", "origin", branch)
-        return self._start(version, self._forge.merge_release(version, listing))
+        commit = self._git("rev-parse", "HEAD")
+        return self._start(version, self._forge.merge_release(version, commit, listing))
 
     def _start(self, version: str, commit: str | None = None) -> str:
         if not self._dry_run:

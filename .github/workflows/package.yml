@@ -33,6 +33,10 @@ on:
       - .github/workflows/package.yml
   workflow_dispatch:
   workflow_call:
+    outputs:
+      checksums:
+        description: The SHA256SUMS of the artifacts, that no later job can change
+        value: ${{ jobs.build.outputs.checksums }}
 
 permissions: {}
 
@@ -49,6 +53,7 @@ jobs:
       actions: read  # last successful run
     outputs:
       all: ${{ steps.scope.outputs.all }}
+      checksums: ${{ steps.manifest.outputs.checksums }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,9 +67,10 @@ jobs:
           enable-cache: false
 
       - name: Build wheel and sdist
-        run: uv build --no-sources --out-dir dist
+        run: uv build --no-sources --out-dir dist --build-constraints packaging/build-requirements.txt --require-hashes
 
       - name: Check manifests and record hashes
+        id: manifest
         run: |
           python3 - <<'EOF'
           import tarfile, tomllib, zipfile
@@ -83,6 +89,7 @@ jobs:
           print(version, len(names), "wheel entries")
           EOF
           cd dist && sha256sum recoverpy-* | tee SHA256SUMS
+          { echo "checksums<<EOF"; cat SHA256SUMS; echo EOF; } >> "$GITHUB_OUTPUT"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

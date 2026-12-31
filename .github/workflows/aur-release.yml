@@ -53,7 +53,7 @@ jobs:
 
       - name: Build the version to rehearse
         if: ${{ !inputs.publish }}
-        run: uv build --sdist --no-sources --out-dir dist
+        run: uv build --sdist --no-sources --out-dir dist --build-constraints packaging/build-requirements.txt --require-hashes
 
       - name: Send the package
         env:

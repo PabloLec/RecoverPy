@@ -161,6 +161,17 @@ starts `pypi-release.yml`, which creates the GitHub release once the package is 
 - Every six hours, it runs again what failed, mostly for want of a macOS machine. After
   8 attempts an issue asks for help. A publication that was cancelled stays stopped.
 
+What keeps others out:
+
+- Only pull requests that Dependabot opened from this repository are merged, at the very commit
+  that was tested. Those of forks never get a secret or a right to write.
+- A new version is a week old before it is proposed, except to fix a vulnerability. A package
+  that RecoverPy did not depend on is never released alone.
+- The machines that run dependencies have no secret. The one that holds the PyPI token runs
+  neither RecoverPy nor its dependencies, and checks the files against the build.
+- What builds the package is fixed by hash (`packaging/build-requirements.txt`), actions by
+  commit, and only a version tag that is on `main` is published.
+
 To see what it would do, run *Automatic release* by hand: it only tells, unless `act` is
 checked. To stop it, disable that workflow in the Actions tab.
 

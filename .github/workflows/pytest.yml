@@ -118,8 +118,9 @@ jobs:
             echo "::notice::A new major version of Textual: to be merged by hand"
             exit 0
           fi
-          gh pr merge --auto --merge "$PR_URL"
+          gh pr merge --auto --merge --match-head-commit "$TESTED" "$PR_URL"
         env:
+          TESTED: ${{ github.event.pull_request.head.sha }}
           TITLE: ${{ github.event.pull_request.title }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.DEPENDABOT_TOKEN }}

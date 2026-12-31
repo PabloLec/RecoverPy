@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from release import (
     PUBLISH_ATTEMPTS,
     UPDATE_ATTEMPTS,
+    GitHub,
     Releaser,
     Run,
     notes,
@@ -56,7 +57,8 @@ class FakeGitHub:
     def merged_release(self, version):
         return self.merged.get(version)
 
-    def merge_release(self, version, body):
+    def merge_release(self, version, commit, body):
+        assert commit == git(self.root, "rev-parse", f"origin/release/{version}")
         git(self.root, "checkout", "-q", "main")
         git(self.root, "merge", "-q", "--no-ff", "-m", "merge", f"origin/release/{version}")
         self.merged[version] = git(self.root, "rev-parse", "HEAD")
@@ -169,6 +171,47 @@ def test_code_that_waits_is_never_released(repo):
     assert repo.github.told == ["A release is waiting for you after 3.0.0"]
     assert repo.tags == ["3.0.0"]
     assert repo.version == "3.0.0"
+
+
+def test_another_package_is_never_released_alone(repo):
+    repo.commit(textual='8.2.9",\n    "textuaI==1.0.0')
+    repo.run()
+    assert repo.github.told == ["A release is waiting for you after 3.0.0"]
+    assert repo.tags == ["3.0.0"]
+
+
+def _pull(number, login, repository, merged="2027-01-01"):
+    return {
+        "number": number, "user": {"login": login}, "merged_at": merged,
+        "merge_commit_sha": f"commit-{number}",
+        "head": {"repo": repository and {"id": repository}, "sha": f"head-{number}"},
+        "base": {"repo": {"id": 1}},
+    }  # fmt: skip
+
+
+def test_a_pull_request_of_someone_else_is_never_taken_for_ours(monkeypatch):
+    calls = []
+    pulls = [
+        _pull(1, "attacker", 2),
+        _pull(2, "github-actions[bot]", 2),  # the robot of a fork
+        _pull(3, "github-actions[bot]", None),  # a deleted fork
+        _pull(4, "attacker", 1),
+    ]
+
+    def api(_self, path, *options):
+        calls.append((path, options))
+        if path.startswith("pulls?"):
+            return pulls
+        return {"number": 9} if path == "pulls" else {"sha": "merged"}
+
+    monkeypatch.setattr(GitHub, "_api", api)
+    assert GitHub().merged_release("3.0.1") is None
+    assert GitHub().merge_release("3.0.1", "abc", "") == "merged"
+    path, options = calls[-1]
+    assert path == "pulls/9/merge"
+    assert "sha=abc" in options
+    pulls.append(_pull(5, "github-actions[bot]", 1))
+    assert GitHub().merged_release("3.0.1") == "commit-5"
 
 
 def test_a_release_interrupted_after_its_merge_is_taken_up(repo):
