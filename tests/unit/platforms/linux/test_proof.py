@@ -106,10 +106,11 @@ def test_changed_source_incarnation_or_bad_procfs_is_unknown(tmp_path, directory
 
 def test_digest_binds_the_request(tmp_path, directory):
     probe = _probe(tmp_path, directory, (8, 16), b"ext4")
-    assert probe.prove(SDA1, directory, CTX).digest == probe.prove(SDA1, directory, CTX).digest
-    assert probe.prove(SDA1, directory, CTX).digest != probe.prove(SDA1, directory, ("o",)).digest
+    first, second = (probe.prove(SDA1, directory, CTX).digest for _ in range(2))
+    assert first == second
+    assert first != probe.prove(SDA1, directory, ("o",)).digest
     # Another source with the same destination is another proof.
-    assert probe.prove(SDA1, directory, CTX).digest != probe.prove((8, 2, 101), directory, CTX).digest
+    assert first != probe.prove((8, 2, 101), directory, CTX).digest
 
 
 @pytest.mark.parametrize(
