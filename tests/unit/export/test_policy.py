@@ -42,7 +42,8 @@ def test_generated_names_are_portable_and_unique_by_token():
     now = datetime(2026, 12, 7, 9, 5, 3)
     assert output_name(ExportFormat.TEXT, now, "0a1b2c3d") == "recoverpy-20261207-090503-0a1b2c3d.txt"
     assert output_name(ExportFormat.BINARY, now, "0a1b2c3d").endswith(".bin")
-    assert output_name(ExportFormat.TEXT, now) != output_name(ExportFormat.TEXT, now)
+    first, second = (output_name(ExportFormat.TEXT, now) for _ in range(2))
+    assert first != second
     with pytest.raises(ValueError):
         output_name(ExportFormat.TEXT, now, "../x")
     assert is_portable_basename(output_name(ExportFormat.TEXT, now))

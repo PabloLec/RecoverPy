@@ -56,7 +56,7 @@ jobs:
       # against the real SDK headers at compile time (no disk access).
       - name: Generate the product header
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native }}
-        run: uv run --no-project python scripts/qualification/native/product_abi.py scripts/qualification/native
+        run: uv run --no-sync python scripts/qualification/native/product_abi.py scripts/qualification/native
 
       - name: Linux SDK (gcc)
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.native && runner.os == 'Linux' }}
