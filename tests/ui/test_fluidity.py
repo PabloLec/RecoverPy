@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pytest
+from textual.widgets import Footer
+from textual.widgets._footer import FooterKey
 
 from recoverpy.lib.search.models import MAX_PAGE_SIZE
 from recoverpy.ui.screens.modal import HelpModal
@@ -114,15 +116,20 @@ async def test_the_keys_are_built_again_only_when_they_change(tmp_path, monkeypa
         screen = await start_search(pilot)
         await in_place(pilot)
         keys = screen.query_one(Keys)
-        built = []
-        compose = keys.compose
-        monkeypatch.setattr(keys, "compose", lambda: built.append(1) or compose())
+        await until(pilot, lambda: any(key.action == "group" for key in keys.query(FooterKey)))
+        # What asks for them to be built: the building comes later, and that of an
+        # earlier change could still be on its way. A failure shows the keys.
+        asked = []
+        build = Footer.bindings_changed
+        monkeypatch.setattr(
+            Footer, "bindings_changed", lambda self, of: asked.append(self._to_show()) or build(self, of)
+        )
         for _ in range(3):
             screen.refresh_bindings()
             await pilot.pause()
-        assert built == []
+        assert asked == []
         await pilot.press("g")  # "Group copies" becomes "Ungroup copies"
-        await until(pilot, lambda: len(built) == 1)
+        await until(pilot, lambda: len(asked) == 1)
 
 
 @pytest.mark.asyncio
